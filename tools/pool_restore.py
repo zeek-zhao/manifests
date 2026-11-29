@@ -193,11 +193,15 @@ def main(argv=None):
     p.add_argument("--out", default="restore", help="还原输出目录")
     args = p.parse_args(argv)
 
-    repo_path, pools_man, entry, tar_p = fetch_repo_tar(
-        args.image, args.meta, args.repo, key=args.key, decoder=args.decoder)
-    target = Path(args.out) / (entry.get("path") or entry.get("tar"))  # path=新 schema；tar=demo 历史版
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(tar_p, target)
+    work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
+    try:
+        repo_path, pools_man, entry, tar_p = fetch_repo_tar(
+            args.image, args.meta, args.repo, key=args.key, decoder=args.decoder, work=work)
+        target = Path(args.out) / (entry.get("path") or entry.get("tar"))  # path=新 schema；tar=demo 历史版
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tar_p, target)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     got = hashlib.sha256(target.read_bytes()).hexdigest()
     print("RESTORE_OK %s -> %s（sha256 %s… 对账一致）" % (args.repo, target, got[:16]))
     # pools-manifest.json 随还原落盘，便于二次对账与追溯

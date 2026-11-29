@@ -29,3 +29,9 @@
     那么 group-pool 使用 date -u +%Y%m%d 生成 tag
     而且 group-pool 不再使用 run 号默认 tag
     而且 consumer-kit 构建并推送 manifests:kit 固定 tag
+
+  @SC-M17-06
+  场景: 还原主流程共享 work 目录（F-26 悬挂引用回归）
+    当 检查还原主流程临时目录管理
+    那么 main 调用 fetch_repo_tar 时传递共享 work 目录
+    而且 main 在 copy 完成后统一清理共享 work

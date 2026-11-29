@@ -401,3 +401,21 @@ def then_gp_no_run(ctx):
 def then_ck_kit(ctx):
     ck = _M17["wf"]["ck"]
     assert "/manifests:kit" in ck and "docker push" in ck
+
+
+@step("when", r"检查还原主流程临时目录管理")
+def when_check_restore_main(ctx):
+    import pool_restore
+    src = Path(pool_restore.__file__).read_text(encoding="utf-8")
+    i = src.index("def main")
+    _M17["main_src"] = src[i:]
+
+
+@step("then", r"main 调用 fetch_repo_tar 时传递共享 work 目录")
+def then_main_work(ctx):
+    assert "work=work" in _M17["main_src"], "F-26：fetch_repo_tar 必须接收共享 work（自建自清会悬挂返回引用）"
+
+
+@step("then", r"main 在 copy 完成后统一清理共享 work")
+def then_main_cleanup(ctx):
+    assert "rmtree(work" in _M17["main_src"], "共享 work 需在 copy 后统一清理"
