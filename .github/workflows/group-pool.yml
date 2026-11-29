@@ -10,6 +10,9 @@
 name: group-pool
 
 on:
+  schedule:
+    # 每周一 02:23 UTC 全量重建（15 组 + 大仓白名单）；dispatch 可随时手动触发
+    - cron: "23 2 * * 1"
   workflow_dispatch:
     inputs:
       groups:
