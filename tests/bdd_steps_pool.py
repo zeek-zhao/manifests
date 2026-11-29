@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -1180,3 +1181,49 @@ def step_then_multigroup(ctx):
     s = ctx["script"]
     for want in ("多组模式", "每组默认全选", "逐组小结"):
         assert want in s, "缺多组模式要素: %s" % want
+
+@step("given", r"已就绪组缓存文件 内容为 (.+)")
+def given_groups_cache(ctx, text=None):
+    tmp = ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m29-"))
+    names = [x for x in (text or "").split(",") if x]
+    Path(tmp, ".groups.txt").write_text("\n".join(names), encoding="utf-8")
+
+
+@step("given", r"组仓数缓存 (.+?)=(\d+)(?: 与 (.+?)=(\d+))?")
+def given_group_counts(ctx, g1=None, n1=None, g2=None, n2=None):
+    tmp = ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m29-"))
+    for g, n in ((g1, n1), (g2, n2)):
+        if g:
+            Path(tmp, ".list-%s.txt" % g).write_text(
+                "\n".join("r%d:x" % i for i in range(int(n))), encoding="utf-8")
+
+
+@step("then", r"安装器含组菜单行打印（编号、组名、仓数齐备）")
+def then_group_menu_line(ctx):
+    src = ctx["script"]
+    assert re.search(r'echo "\$IDX\) \$g（', src), "组菜单行打印缺失（M27 回归）"
+
+
+@step("then", r"安装器含组菜单失败标注（0 仓或失败提示可见）")
+def then_group_menu_fail_visible(ctx):
+    src = ctx["script"]
+    assert re.search(r"清单获取失败\]", src) or "仓，清单获取失败" in src, "逐组行内失败标注缺失（全局分支不算）"
+
+
+@step("then", r"安装器含六步标题提示（仓库清单、勾选仓库、还原与落位）")
+def then_six_step_titles(ctx):
+    src = ctx["script"]
+    for kw in ("仓库清单", "勾选仓库", "还原与落位"):
+        assert kw in src, "缺提示语: %s" % kw
+
+
+@step("then", r"安装器含落位目标目录提示（mirror）")
+def then_place_hint(ctx):
+    src = ctx["script"]
+    assert "mirror" in src and "落位" in src
+
+
+@step("then", r"安装器含多组逐组小结与汇总提示（逐组小结、汇总）")
+def then_summary_hints(ctx):
+    src = ctx["script"]
+    assert "逐组小结" in src and "汇总" in src

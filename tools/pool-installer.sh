@@ -124,9 +124,16 @@ if [ -n "$GROUP_ARG" ]; then POOL_GROUPS=("$GROUP_ARG"); else
 fi
 [ "$LIST_ONLY" = 1 ] && { echo "--list-only: 结束"; exit 0; }
 declare -A GROUP_COUNTS=()
+IDX=0
 for g in "${POOL_GROUPS[@]}"; do
-  GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null
+  IDX=$((IDX+1))
+  GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
   GROUP_COUNTS[$g]=$(grep -c ':' "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
+  if [ "${GROUP_COUNTS[$g]}" = 0 ]; then
+    echo "$IDX) $g（0 仓，清单获取失败）"
+  else
+    echo "$IDX) $g（${GROUP_COUNTS[$g]} 仓）"
+  fi
 done
 if [ -n "$GROUP_ARG" ]; then
   SELECTED=("$GROUP_ARG"); MULTI=0
