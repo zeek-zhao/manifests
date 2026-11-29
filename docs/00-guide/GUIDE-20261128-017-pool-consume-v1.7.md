@@ -202,4 +202,3 @@ git clone file://$(pwd)/mirror/<仓>.git
 - 组全集（15 组，M19 起全量）：ai app blog devops esp linux log openharmony qt raspberrypi rk robot smoke tools vue。
   查询方式：①kit 内 README「可用镜像清单」节（构建时自 ghcr 实时生成）；②`curl https://ghcr.io/v2/zeek-zhao/manifests/tags/list`（需 token 交换）；③还原/落位后读 `pools-manifest.json`（各组内仓清单）。
 - LFS 内容镜像（白名单制）：`manifests:<组>-<仓>-lfs`（对象 OID=sha256 对账，`pool_restore.py --lfs` 回填）；白名单 `config/pool-lfs-whitelist.txt`。
-
