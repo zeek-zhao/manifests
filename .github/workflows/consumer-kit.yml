@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p kit
-          cp tools/pool_restore.py tools/pool_mirror.py pool-installer.sh kit/
+          cp tools/pool_restore.py tools/pool_mirror.py tools/pool-installer.sh kit/
           cp /tmp/imgcrypt-out/ctd-decoder kit/
       - name: 生成 README（可用镜像清单 = ghcr 实时查询）
         env:
