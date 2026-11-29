@@ -217,8 +217,8 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/manifests/image-pool-ghcr
 | v1.1 | 2026-11-29 | 占位符表述规范化，状态更新 |
 | v1.2 | 2026-11-29 | 离线消费工作流重写（kit 套件为主线）；smoke 组 6 仓实测矩阵；public 明文还原免 key |
 | v1.3 | 2026-11-29 | 新增「3.5 仓库本体落位」：git-mirror 布局 + pool_mirror 落位/repo XML 工作流（M15） |
-| v1.8 | 2026-11-29 | 新增「4.5 零克隆快速安装」：pool-installer.sh 六步交互、GHCR_BASE+realm 通道、密钥来源提示、落位询问（M23） |
-| v1.7 | 2026-11-29 | 版本号归一（v1.3 后文件名已递进至 v1.6 但头/变更记录未同步——治理漂移修正）；新增「3.6 大仓独立镜像（D3 浅仓）」：big 镜像消费方式与 shallow 语义（M20） |
+| v1.7 | 2026-11-29 | 版本号归一
+| v1.8 | 2026-11-29 | 新增「4.5 零克隆快速安装」：pool-installer.sh 六步交互、GHCR_BASE+realm 通道、密钥来源提示、落位询问（M23） |（v1.3 后文件名已递进至 v1.6 但头/变更记录未同步——治理漂移修正）；新增「3.6 大仓独立镜像（D3 浅仓）」：big 镜像消费方式与 shallow 语义（M20） |
 ## 可用镜像清单（与 kit 内 README 一致，M19）
 
 - 镜像池唯一包：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta*` 载荷 + `kit` 套件）。
