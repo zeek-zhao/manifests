@@ -182,3 +182,5 @@ git clone file://$(pwd)/mirror/<仓>.git
 | v1.1 | 2026-11-29 | 占位符表述规范化，状态更新 |
 | v1.2 | 2026-11-29 | 离线消费工作流重写（kit 套件为主线）；smoke 组 6 仓实测矩阵；public 明文还原免 key |
 | v1.3 | 2026-11-29 | 新增「3.5 仓库本体落位」：git-mirror 布局 + pool_mirror 落位/repo XML 工作流（M15） |
+变更记录：
+- v1.5（2026-11-29）：消费侧 FAQ 与边界澄清（消费机实测反馈）——①组镜像（含加密层）docker pull 在解包阶段失败属**预期行为**（daemon 无 ctd-decoder），还原/落位必须走 pool_restore.py/pool_mirror.py（ghcr HTTP API 直拉 blob 本地解密，不依赖 daemon）；仅 :kit 镜像可 docker pull+cp。②README.txt（kit 内）同步 FAQ。③tag 自动清理上线：CI 构建尾部自动保留「固定 tag+最近 3 个日期 tag」（SC-M17-07；本组旧日期 tag 自动删除，回滚窗口=最近 3 天）。

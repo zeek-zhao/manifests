@@ -419,3 +419,27 @@ def then_main_work(ctx):
 @step("then", r"main 在 copy 完成后统一清理共享 work")
 def then_main_cleanup(ctx):
     assert "rmtree(work" in _M17["main_src"], "共享 work 需在 copy 后统一清理"
+
+
+@step("given", r"组 \"([^\"]+)\" 的全部 tag (\[.*\])")
+def given_all_tags(ctx, group, payload):
+    _M17["tags_group"] = group
+    _M17["all_tags"] = json.loads(payload)
+
+
+@step("when", r"计算过期 tag（保留最近 (\d+) 个日期）")
+def when_prune(ctx, keep):
+    import pool_build as pb
+    _M17["prune"] = pb.tags_to_prune(_M17["all_tags"], _M17["tags_group"], keep=int(keep))
+
+
+@step("then", r"待删集合恰为 (\[.*\])")
+def then_prune_set(ctx, payload):
+    assert _M17["prune"] == json.loads(payload), _M17["prune"]
+
+
+@step("then", r"固定 tag 与其他组不受影响")
+def then_prune_safe(ctx):
+    pruned = set(_M17["prune"])
+    assert "app" not in pruned and "app-meta" not in pruned
+    assert not any(t.startswith("qt") for t in pruned)

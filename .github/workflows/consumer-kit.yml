@@ -52,10 +52,9 @@ jobs:
           cp tools/pool_restore.py tools/pool_mirror.py kit/
           cp "$RUNNER_TEMP/ctd-decoder" kit/
           cat > kit/README.txt <<'EOF'
-          manifests-pool 消费套件（离线工作流）
+          manifests 消费套件（离线工作流）
           ==========================================
-          前提：python3.10+（标准库）；JWE 私钥（管理员离线分发）；
-                目标组镜像已 docker pull（或可直连 ghcr.io）。
+          前提：python3.10+（标准库）；还原 private 仓库需 JWE 私钥（管理员离线分发）。
 
           一、解包本套件
             docker pull ghcr.io/zeek-zhao/manifests:kit
@@ -63,25 +62,38 @@ jobs:
             docker cp kit:/kit ./pool-kit && docker rm kit
             cd pool-kit && sha256sum -c checksums.txt
 
-          二、还原 private 仓库（加密层）
+          二、还原仓库（组镜像内仓库 tar；本工具直连 ghcr API，不需要 docker pull 组镜像）
             python3 pool_restore.py \
-              --image ghcr.io/zeek-zhao/manifests-pool-<组>:<tag> \
-              --meta  ghcr.io/zeek-zhao/manifests-pool-<组>:<tag>-meta \
+              --image ghcr.io/zeek-zhao/manifests:<组> \
+              --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
               --repo <仓库名> \
-              --key <私钥路径> \
-              --decoder ./ctd-decoder \
+              [--key <私钥路径> --decoder ./ctd-decoder] \
               --out restore/
             预期：RESTORE_OK <仓库> -> restore/pools/<组>/<仓库>.tar（sha256 … 对账一致）
+            说明：<组> 为固定 tag（始终最新成功构建）；要取历史版本用日期 tag：
+                  ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD>
+                  public 仓（明文层）无需 --key/--decoder。
 
-          三、取 public 仓库（明文层）：命令同上（无加密层时直接对账落盘）。
-          四、镜像仓库落位（M15 新增；池产物 format=git-mirror）
+          三、镜像仓库落位（池产物 format=git-mirror）
             python3 pool_mirror.py \
-              --image ghcr.io/zeek-zhao/manifests-pool-<组>:<tag> \
-              --meta  ghcr.io/zeek-zhao/manifests-pool-<组>:<tag>-meta \
+              --image ghcr.io/zeek-zhao/manifests:<组> \
+              --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
               --all --key <私钥> --decoder ./ctd-decoder \
               --mirror-root ~/mirror [--flat]
             预期：MIRROR_OK <仓> -> ~/mirror/<组>/<仓>.git；生成 mirror-manifest-<组>.txt
                   与 pool-manifest.xml（remote fetch 指向本地路径，repo sync --local-only 直接用）。
+
+          FAQ：
+          Q1  docker pull ghcr.io/zeek-zhao/manifests:<组> 报
+              "failed to get stream processor for ...encrypted: ctd-decoder not found"？
+          A1  这是预期行为，不是故障。组镜像含加密层（tar+gzip+encrypted），docker daemon
+              无法解包属正常。还原/落位请用本套件的 pool_restore.py / pool_mirror.py
+              （它们走 ghcr HTTP API 直拉层 blob 并本地解密，不依赖 docker daemon）。
+              只有 :kit 镜像（纯明文）可以直接 docker pull + docker cp。
+
+          Q2  --repo 指定的仓报"位于加密层，还原需 --key"？
+          A2  该仓属于 private 组（加密层），向管理员索取 JWE 私钥后加
+              --key <私钥> --decoder ./ctd-decoder 再执行。
 
           完整文档：GUIDE-20261128-017-pool-consume（manifests 仓库 docs/00-guide/）。
           EOF

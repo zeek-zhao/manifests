@@ -27,7 +27,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import re
 import time
+import base64
 import urllib.request
 from pathlib import Path
 
@@ -385,6 +387,18 @@ def tags_for(group, date_tag):
     }
 
 
+def tags_to_prune(all_tags, group, keep=3):
+    """保留策略：固定 tag 永不删；每组只保留最近 keep 个日期（池与 meta 同步）。
+
+    返回待删除 tag 列表；不属于该组、无日期后缀的 tag 一律不动。
+    """
+    rx = re.compile(r"^(%s)(-meta)?-(\d{8})$" % re.escape(group))
+    dated = sorted({rx.match(t).group(3) for t in all_tags if rx.match(t)}, reverse=True)
+    stale = set(dated[keep:])
+    return sorted(t for t in all_tags
+                  if (m := rx.match(t)) and m.group(3) in stale)
+
+
 def sync_stable(ctr_enc_fn, image, stable, user=None):
     """把日期 tag 引用复制为固定 tag 并推送（同 digest，registry 侧秒级）。"""
     ctr_enc_fn(None, ["images", "tag", image, stable])
@@ -443,3 +457,51 @@ if __name__ == "__main__":
     except RuntimeError as e:
         print("FATAL: %s" % e, file=sys.stderr)
         sys.exit(2)
+
+
+# ---- M18 ghcr 日期 tag 自动清理（保留策略落地）--------------------------
+
+def _ghcr_api_token(pat, repo):
+    """交换带 push scope 的 registry token（DELETE manifest 需要）。"""
+    basic = base64.b64encode(("zeek-zhao:%s" % pat).encode()).decode()
+    req = urllib.request.Request(
+        "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull,push" % repo,
+        headers={"Authorization": "Basic %s" % basic})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)["token"]
+
+
+def prune_stale_tags(group, keep=3, pat=None, repo="zeek-zhao/manifests"):
+    """列 manifests 包 tags，删除该组超出最近 keep 个日期的 tag（固定 tag 不动）。"""
+    tok = _ghcr_api_token(pat or gh_pat(), repo)
+    req = urllib.request.Request(
+        "https://ghcr.io/v2/%s/tags/list" % repo,
+        headers={"Authorization": "Bearer %s" % tok})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        all_tags = json.load(resp).get("tags", [])
+    stale = tags_to_prune(all_tags, group, keep=keep)
+    if not stale:
+        print("PRUNE_OK %s：无可清理（保留固定+最近 %d 个日期 tag）" % (group, keep))
+        return []
+    deleted = []
+    for tag in stale:
+        try:
+            head = urllib.request.Request(
+                "https://ghcr.io/v2/%s/manifests/%s" % (repo, tag),
+                headers={"Authorization": "Bearer %s" % tok,
+                         "Accept": "application/vnd.oci.image.manifest.v1+json, "
+                                   "application/vnd.oci.image.index.v1+json"})
+            with urllib.request.urlopen(head, timeout=30) as resp:
+                digest = resp.headers.get("Docker-Content-Digest")
+            if not digest:
+                continue
+            dele = urllib.request.Request(
+                "https://ghcr.io/v2/%s/manifests/%s" % (repo, digest),
+                headers={"Authorization": "Bearer %s" % tok}, method="DELETE")
+            urllib.request.urlopen(dele, timeout=30)
+            deleted.append(tag)
+            print("PRUNED %s (%s)" % (tag, digest[:18]))
+        except Exception as exc:  # noqa: BLE001 单 tag 失败不阻断
+            print("PRUNE_SKIP %s：%s" % (tag, exc))
+    print("PRUNE_OK %s：删除 %d 个过期 tag" % (group, len(deleted)))
+    return deleted
