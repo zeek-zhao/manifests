@@ -134,3 +134,10 @@
 - mirror 实测定论（诚实记录）：ghcr.nju.edu.cn 不支持 owner 路径（manifests 404）；daocloud ghcr 域（ghcr.m.daocloud.io）realm 换 token 成功但回源 500（对本项目镜像不可用）；1ms token 可换但 manifest 404（不经 ghcr owner）。**API 直拉 mirror 通道=尽力而为，直连首选**；GHCR_BASE 通道保留（realm 自动发现，未来可用站点零改动接入）。docker pull 加密镜像会在 register 层失败（invalid tar header），故 installer 的镜像获取仅走 kit（无加密层），组镜像还原一律 GHCR_BASE API+ctd-decoder。
 - 缺陷：_list_manifest 定义置于 __main__ 块之后致 NameError（挪位修复）；consumer-kit paths pool_mirror 重复行（应为 pool-installer.sh，修正）。
 - 治理：GUIDE-pool-consume v1.8（4.5 章）；TSK-20261129-022 状态收口。
+
+### A17.1 M23 实测收口（2026-11-29 续）
+
+- 交互全流程终验 PASS（本地 kit 演练）：组菜单 15 组（list_groups 经 realm 通道 tags/list）→选 smoke→仓库默认全选→全组还原（2 明文对账一致+4 加密逐个跳过+「密钥来源=管理者的备份仓库」汇总提示）→落位询问；exit=0。
+- 全组还原落地：pool_restore 无 --repo/--repos=还原该组全部仓；pools-manifest 数据源恒=组镜像尾层（meta 镜像仅含解密 payload——数据源误判一次已修）；EncryptedKeyRequired 专用异常（缺 key 跳过不中断）；--meta 可选（缺省=镜像名+-meta 派生）；--list-groups（stdout 纯组名）。
+- 缺陷与教训：F-29=GROUPS 是 bash 内置特殊数组（用户组 gid），installer 变量名撞车致「可选组: 2000 998」——改名 POOL_GROUPS；F-30=_meta_entries 数据源误用 meta 镜像（恒为组镜像尾层）；F-31=process substitution 下 python BrokenPipe/输出丢失（组列表改临时文件中转）；F-32=多锚点替换仅末段写盘（D-28 教训三度复发，EncryptedKeyRequired 类定义丢失补齐）；F-33=docker pull 无前缀引用默认 docker.io（PULL_REF 显式 ghcr.io 前缀）+ --kit-ref 本地演练参数与 pull 失败回退本地镜像。
+- mirror 通道结论不变：直连首选；GHCR_BASE+realm 自动发现保留扩展位。

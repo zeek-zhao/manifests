@@ -129,6 +129,8 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
 
     返回 (repo_path, pools_man, entry, tar_path)；work 为 None 时自建临时目录并自清。
     """
+    if meta is None:
+        meta = image.rsplit(":", 1)[0] + "-meta" + (":" + image.rsplit(":", 1)[1] if ":" in image else "")
     if ":" not in image.rsplit("/", 1)[-1] or ":" not in meta.rsplit("/", 1)[-1]:
         raise RuntimeError("镜像引用必须带 tag")
 
@@ -169,7 +171,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             "enc.keys.jwe" in str(layer.get("annotations") or {})
         if is_encrypted:
             if not key:
-                raise RuntimeError("仓库 %s 位于加密层，还原需 --key <JWE 私钥>" % repo)
+                raise EncryptedKeyRequired("仓库 %s 位于加密层，还原需 --key <JWE 私钥>" % repo)
             meta_tok = ghcr_token(meta_path)[0]
             meta_man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (meta_path, meta_ref), meta_tok)
             if "layers" not in meta_man and "manifests" in meta_man:
@@ -216,27 +218,69 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             shutil.rmtree(work, ignore_errors=True)
 
 
+class EncryptedKeyRequired(RuntimeError):
+    """M23：加密层还原缺 JWE 私钥（全组模式捕获→跳过并汇总提示）。"""
+
+
+def _fail(msg):
+    """stderr 错误输出（M23：--list-groups 等无 image 模式的参数校验）。"""
+    import sys as _sys
+    print("error: %s" % msg, file=_sys.stderr)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
+    p.add_argument("--image", default=None, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
     p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；--list 模式可省）")
     p.add_argument("--list", action="store_true", help="只列组/仓清单（名称/用途/加密标记），不还原")
+    p.add_argument("--list-groups", action="store_true", help="只打印组名全集（每行一个，供 installer 使用）")
     p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
     p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
+    # M23：repo/repos 均省=还原该组全部仓（installer 默认全选语义）
     p.add_argument("--jobs", type=int, default=4, help="多仓并行线程数（默认 4）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
     p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
     p.add_argument("--out", default="restore", help="还原输出目录")
     args = p.parse_args(argv)
 
+    if not args.image and not args.list_groups:
+        _fail("--image 必填（或使用 --list-groups / --list）")
+        return 2
+
+    if args.list_groups:
+        for g in list_groups():
+            print(g)
+        return 0
+
     if args.list:
         _list_manifest(args.image)
         return
-    repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else ([args.repo] if args.repo else [])
-    if not repos or (args.repo and args.repos):
-        p.error("--repo 与 --repos 二选一且必填其一")
-    if len(repos) == 1:
+    if args.repo and args.repos:
+        p.error("--repo 与 --repos 只能二选一")
+    if not args.repo and not args.repos:
+        # M23 全组还原（installer 默认全选）：从 pools-manifest 取该组全部仓
+        repos = None
+    else:
+        repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else [args.repo]
+    if repos is not None and len(repos) == 1:
         _restore_one(args, repos[0])
+        return
+    if repos is None:
+        # 全组还原（M23 installer 全选语义）：清单来自组镜像尾层，逐仓执行；加密缺 key 汇总跳过
+        tok, _m = ghcr_token("zeek-zhao/manifests")
+        repos = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or []]
+        if not repos:
+            p.error("全组还原失败：pools-manifest 清单为空")
+        skipped = []
+        for name in repos:
+            try:
+                _restore_one(args, name)
+            except EncryptedKeyRequired as exc:
+                skipped.append(name)
+                print("跳过 %s：%s" % (name, exc))
+        if skipped:
+            print("已跳过 %d 个加密仓（缺 --key）： %s" % (len(skipped), ", ".join(skipped)))
+            print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
         return
     # 多仓并行（M22/L3）：ThreadPoolExecutor，网络 IO 密集；每仓独立 work 子目录（ctd-decoder 无共享状态）
     from concurrent.futures import ThreadPoolExecutor
@@ -264,6 +308,55 @@ def _restore_one(args, repo):
     man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")
     print("manifest -> %s" % man_out)
 
+
+
+def _meta_entries(image, meta_image, token):
+    """全组还原（M23）：拉 meta 镜像尾层 pools-manifest.json 返回 repos 条目（不下载数据层）。"""
+    import gzip as _gzip
+    import io as _io
+    import tarfile as _tarfile
+    from urllib.request import Request as _Req, urlopen as _urlopen
+
+    def _norm(x):
+        x = x or image
+        if "/" not in x.rsplit(":", 1)[0]:
+            x = "ghcr.io/zeek-zhao/" + x
+        return x.replace("https://", "")
+
+    # pools-manifest 恒位于「组镜像」尾层（pools/<组>/pools-manifest.json）；meta 镜像只有解密 payload
+    meta_full = _norm(image)
+    repo_path = meta_full.rsplit(":", 1)[0].replace("ghcr.io/", "")
+    ref = meta_full.rsplit(":", 1)[1]
+    accept = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+              "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
+    man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), token, accept=accept)
+    if "manifests" in man:  # buildx attestation index：取非 unknown 平台唯一条目
+        cand = [m for m in man["manifests"]
+                if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
+        man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]), token, accept=accept)
+    tail = man["layers"][-1]
+    req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), headers={"Authorization": "Bearer %s" % token})
+    with _urlopen(req, timeout=300) as resp:
+        raw = resp.read()
+    data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+    with _tarfile.open(fileobj=_io.BytesIO(data)) as tf:
+        for n in tf.getnames():
+            if n.endswith("pools-manifest.json"):
+                return json.load(tf.extractfile(n)).get("repos", [])
+    return []
+
+
+def list_groups():
+    """tags/list 经 GHCR_BASE（realm 通道）解析组名全集（M23：installer 动态组菜单）。"""
+    repo_path = "zeek-zhao/manifests"
+    tok, _mode = ghcr_token(repo_path)
+    data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
+    groups = set()
+    for tag in data.get("tags", []):
+        if any(s in tag for s in ("-meta", "kit", "-big", "-lfs")) or tag.isdigit():
+            continue
+        groups.add(tag.rsplit("-", 1)[0] if tag.rsplit("-", 1)[-1].isdigit() else tag)
+    return sorted(groups)
 
 
 def _list_manifest(image):
