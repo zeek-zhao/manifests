@@ -471,7 +471,9 @@ def when_check_usage(ctx):
 
 @step("when", r"检查 pool-consume 手册文本")
 def when_check_consume(ctx):
-    ctx["consume"] = (_ROOT / "docs" / "00-guide" / "GUIDE-20261128-017-pool-consume-v1.6.md").read_text(encoding="utf-8")
+    # 文件名随版本递进（v1.6→v1.7…），门禁取 slug 前缀下最高版本，避免每次升版改门禁
+    cands = sorted((_ROOT / "docs" / "00-guide").glob("GUIDE-20261128-017-pool-consume-v*.md"))
+    ctx["consume"] = cands[-1].read_text(encoding="utf-8")
 
 @step("given", r"快照组全集 (\[.*\])")
 def given_snapshot_groups(ctx, payload):
