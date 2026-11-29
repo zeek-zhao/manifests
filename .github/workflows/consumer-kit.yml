@@ -10,6 +10,11 @@ name: consumer-kit
 
 on:
   workflow_dispatch:
+  workflow_run:
+    # 组池构建成功后自动刷新 kit 内 README 清单（须合 main 后注册生效）
+    workflows: [pool]
+    types: [completed]
+    branches: [main, image-pool-ghcr]
   push:
     branches:
       - image-pool-ghcr

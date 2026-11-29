@@ -100,6 +100,12 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
     """
     if ":" not in image.rsplit("/", 1)[-1] or ":" not in meta.rsplit("/", 1)[-1]:
         raise RuntimeError("镜像引用必须带 tag")
+
+    def _full(img):
+        """短名归一（M21/L5）：`manifests:smoke` → `ghcr.io/zeek-zhao/manifests:smoke`。"""
+        return img if "/" in img.rsplit(":", 1)[0] else "ghcr.io/zeek-zhao/" + img
+
+    image, meta = _full(image), _full(meta)
     repo_path = image.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
     meta_path = meta.rsplit(":", 1)[0].split("/", 1)[1]
     ref = image.rsplit(":", 1)[1]

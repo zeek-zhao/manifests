@@ -26,7 +26,7 @@ import pool_build  # noqa: E402
 import pool_lfs  # noqa: E402
 from pool_build import load_group, pure_name, redline_check, repo_url  # noqa: E402
 import pool_mirror  # noqa: E402
-from pool_scan import scan  # noqa: E402
+from pool_scan import scan, split_hits as scan_mod_split_hits  # noqa: E402
 
 
 # ---------------------------------------------------------------- pool_build
@@ -617,3 +617,172 @@ def then_big_tags(ctx, date_tag, stable):
                                date_tag=ctx["big_entry"]["date_tag"])
     assert tags["date"] == date_tag and tags["stable"] == stable, tags
 
+
+
+# ===== M21 治理守护（SC-M21-01~08，审计整改轮）=====
+
+_GUIDE_DIR = _ROOT / "docs" / "00-guide"
+
+
+def _doc_versions(path):
+    """解析单份 GUIDE：文件名版本 / 头部版本行首版本 / 变更记录末行版本（无变更节则 None）。"""
+    import re as _re
+    m = _re.search(r"-v(\d+\.\d+)\.md$", path.name)
+    fname_ver = m.group(1) if m else None
+    text = path.read_text(encoding="utf-8")
+    head_ver = None
+    hm = _re.search(r"\|\s*版本\s*\|\s*v(\d+\.\d+)", text)
+    if hm:
+        head_ver = hm.group(1)
+    last_ver = None
+    sec = _re.search(r"#+[^\n]*变更记录(.*?)(?=\n## |\Z)", text, _re.S)
+    if sec:
+        rows = _re.findall(r"\|\s*v(\d+\.\d+)\s*\|", sec.group(1))
+        if rows:
+            last_ver = rows[-1]
+    return {"file": path.name, "fname": fname_ver, "head": head_ver, "changelog": last_ver}
+
+
+@step("when", r"盘点治理文档版本")
+def when_scan_doc_versions(ctx):
+    root = Path(ctx.get("doc_root", _GUIDE_DIR))
+    ctx["doc_reports"] = [_doc_versions(p) for p in sorted(root.glob("GUIDE-*.md"))]
+
+
+@step("then", r"每份 GUIDE 文件名版本 头部版本 变更末行版本 三处一致")
+def then_doc_versions_consistent(ctx):
+    bad = []
+    for r in ctx["doc_reports"]:
+        if r["fname"] != r["head"]:
+            bad.append("%s: 文件名 v%s vs 头部 v%s" % (r["file"], r["fname"], r["head"]))
+        if r["changelog"] is not None and r["fname"] != r["changelog"]:
+            bad.append("%s: 文件名 v%s vs 变更末行 v%s" % (r["file"], r["fname"], r["changelog"]))
+    assert not bad, "版本漂移：\n" + "\n".join(bad)
+
+
+@step("then", r"报告含文件 (.+) 版本 (.+)")
+def then_report_contains(ctx, frag, ver):
+    hit = [r for r in ctx["doc_reports"] if frag in r["file"]]
+    assert hit and hit[0]["fname"] == ver.strip('"\'').lstrip("v"), (frag, ver, ctx["doc_reports"])
+
+
+@step("given", r"漂移坏样本 (\S+) 头部 (\S+) 变更 (\S+)")
+def given_drift_sample(ctx, fname_ver, head_ver, last_ver):
+    d = Path(ctx.setdefault("tmpdir", tempfile.mkdtemp(prefix="bdd-gov-")))
+    fname = "GUIDE-20260101-099-drift-demo-%s.md" % fname_ver
+    body = "| 版本 | %s |\n\n## 变更记录\n\n| %s | 初始 |\n" % (head_ver, last_ver)
+    (d / fname).write_text(body, encoding="utf-8")
+    ctx["doc_root"] = d
+    ctx["bad_file"] = fname
+    ctx["bad_versions"] = {fname_ver, head_ver, last_ver}
+
+
+@step("then", r"坏样本被报出且三值互异")
+def then_bad_caught(ctx):
+    hit = [r for r in ctx["doc_reports"] if r["file"] == ctx["bad_file"]]
+    assert hit, "坏样本未被扫描到"
+    r = hit[0]
+    vals = {r["fname"], r["head"], r["changelog"]}
+    assert len(vals) == 3, "坏样本三值应互异：%s" % r
+
+
+@step("given", r"tag 全集 (\[.*\])")
+def given_tag_set(ctx, payload):
+    ctx["tags"] = json.loads(payload)
+
+
+@step("when", r"计算 prune 扩展清单")
+def when_extra_prune(ctx):
+    ctx["extra_stale"] = pool_build.extra_stale_tags(ctx["tags"], keep=3)
+
+
+@step("then", r"扩展应删 (\[.*\])")
+def then_extra_stale(ctx, expected):
+    assert sorted(ctx["extra_stale"]) == sorted(json.loads(expected)), ctx["extra_stale"]
+
+
+@step("then", r"固定 tag 不在扩展清单")
+def then_stable_kept(ctx):
+    for s in ("robot-apollo-big", "kit", "app"):
+        assert s not in ctx["extra_stale"]
+
+
+@step("given", r"Excel 组全集 (\[.*\])")
+def given_excel_groups(ctx, payload):
+    ctx["excel_groups"] = json.loads(payload)
+
+
+@step("given", r"组清单内容 (\S+)")
+def given_groups_content(ctx, joined):
+    d = Path(ctx.setdefault("tmpdir", tempfile.mkdtemp(prefix="bdd-gov-")))
+    f = d / "pool-groups.txt"
+    f.write_text("\n".join(joined.split(":")) + "\n", encoding="utf-8")
+    ctx["groups_file"] = f
+
+
+@step("when", r"交叉校验组清单")
+def when_cross_check(ctx):
+    excel = set(ctx["excel_groups"])
+    listed = {ln.strip() for ln in ctx["groups_file"].read_text(encoding="utf-8").splitlines()
+              if ln.strip() and not ln.startswith("#")}
+    ctx["cross_extra"] = sorted(listed - excel)
+    ctx["cross_ok"] = not ctx["cross_extra"]
+
+
+@step("then", r"校验不通过 且 多余组 (\[.*\])")
+def then_cross_fail(ctx, expected):
+    assert not ctx["cross_ok"]
+    assert ctx["cross_extra"] == json.loads(expected), ctx["cross_extra"]
+
+
+@step("when", r"审视 CI 依赖配置")
+def when_check_ci(ctx):
+    ctx["ci"] = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"CI 依赖含 (.+) 与 (.+)")
+def then_ci_pinned(ctx, a, b):
+    a, b = a.strip('"\''), b.strip('"\'')
+    assert a in ctx["ci"] and b in ctx["ci"], (a, b)
+
+
+@step("given", r"扫描命中 清单 (\[.*\])")
+def given_scan_hits(ctx, payload):
+    ctx["scan_entries"] = json.loads(payload)
+
+
+@step("when", r"执行分层判定")
+def when_split_hits(ctx):
+    ctx["split"] = scan_mod_split_hits(ctx["scan_entries"])
+
+
+@step("then", r"明文层判 FAIL 且 加密层判 WARN")
+def then_split_verdict(ctx):
+    fails, warns = ctx["split"]
+    assert fails == ["a.tar :: .env"], fails
+    assert warns == ["b.tar :: id.pem"], warns
+
+
+@step("when", r"审视 excel-sync 与 kit 触发配置")
+def when_check_triggers(ctx):
+    wf = _ROOT / ".github" / "workflows"
+    ctx["excelsync"] = (wf / "excel-sync.yml").read_text(encoding="utf-8")
+    ctx["kit"] = (wf / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"excel-sync 含 (.+) 与 (.+) 且 kit 含 (.+) 与 (.+)")
+def then_trigger_mixed(ctx, a, b, c, d):
+    a, b, c, d = (x.strip('"\'') for x in (a, b, c, d))
+    assert a in ctx["excelsync"] and b in ctx["excelsync"], (a, b)
+    assert c in ctx["kit"] and d in ctx["kit"], (c, d)
+
+
+@step("when", r"审视 consumer-kit 触发配置")
+def when_check_kit_trigger(ctx):
+    ctx["kit"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"kit 含 (.+) 且含 (.+) 且含 (.+)")
+def then_kit_trigger(ctx, a, b, c):
+    a, b, c = (x.strip('"\'') for x in (a, b, c))
+    assert a in ctx["kit"] and b in ctx["kit"] and c in ctx["kit"], (a, b, c)
