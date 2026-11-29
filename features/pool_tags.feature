@@ -16,7 +16,7 @@
     当 执行固定标签同步（伪造 ctr-enc）
     那么 ctr 调用序列共 2 步
     而且 首步为 images tag 复制到 "ghcr.io/zeek-zhao/manifests:robot"
-    而且 次步为 images push 推送 "ghcr.io/zeek-zhao/manifests:robot"
+    而且 次步为带凭据的 images push 推送 "ghcr.io/zeek-zhao/manifests:robot"
 
   @SC-M17-03
   场景: 日期 tag 缺省值为当日 UTC 日期

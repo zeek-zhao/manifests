@@ -343,7 +343,7 @@ def when_sync_stable(ctx):
         return "ok" if capture else None
 
     refs = pb.tags_for(_M17["group"], _M17["date"])
-    pb.sync_stable(fake_ce, refs["pool_date"], refs["pool_stable"])
+    pb.sync_stable(fake_ce, refs["pool_date"], refs["pool_stable"], user="user:pat")
     _M17["calls"] = calls
 
 
@@ -358,10 +358,11 @@ def then_first_tag(ctx, stable):
     assert c[:2] == ["images", "tag"] and c[-1] == stable, c
 
 
-@step("then", r"次步为 images push 推送 \"([^\"]+)\"")
+@step("then", r"次步为带凭据的 images push 推送 \"([^\"]+)\"")
 def then_second_push(ctx, stable):
     c = _M17["calls"][1]
     assert c[:2] == ["images", "push"] and c[-1] == stable, c
+    assert "--user" in c, c  # 匿名推送在 ghcr 必 401（run-35 教训）
 
 
 @step("when", r"检查池构建参数缺省")

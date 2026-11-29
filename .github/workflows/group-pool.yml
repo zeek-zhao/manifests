@@ -162,11 +162,11 @@ jobs:
         run: |
           rm -rf out/pool
           docker system prune -af >/dev/null 2>&1 || true
-          docker image rm "ghcr.io/zeek-zhao/manifests-pool-$GROUP:$TAG" >/dev/null 2>&1 || true
+          docker image rm "ghcr.io/zeek-zhao/manifests:$GROUP-$TAG" >/dev/null 2>&1 || true
 
       - name: 产物摘要
         if: always()
         run: |
           echo "GROUP=$GROUP TAG=$TAG"
-          echo "主镜像: ghcr.io/zeek-zhao/manifests-pool-$GROUP:$TAG"
-          echo "meta  : ghcr.io/zeek-zhao/manifests-pool-$GROUP:$TAG-meta"
+          echo "主镜像: ghcr.io/zeek-zhao/manifests:$GROUP-$TAG（固定 $GROUP）"
+          echo "meta  : ghcr.io/zeek-zhao/manifests:$GROUP-meta-$TAG（固定 $GROUP-meta）"

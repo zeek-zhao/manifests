@@ -293,7 +293,7 @@ def stage_push(args, image, stable=None):
         def ce(_args, cmd, capture=False):
             return ctr_enc(args, cmd, capture=capture)
 
-        sync_stable(ce, image, stable)
+        sync_stable(ce, image, stable, user="zeek-zhao:%s" % tok)
     print("PUSH_OK %s" % image)
 
 
@@ -385,10 +385,13 @@ def tags_for(group, date_tag):
     }
 
 
-def sync_stable(ctr_enc_fn, image, stable):
+def sync_stable(ctr_enc_fn, image, stable, user=None):
     """把日期 tag 引用复制为固定 tag 并推送（同 digest，registry 侧秒级）。"""
     ctr_enc_fn(None, ["images", "tag", image, stable])
-    ctr_enc_fn(None, ["images", "push", "--platform", "linux/amd64", stable])
+    push_cmd = ["images", "push", "--platform", "linux/amd64"]
+    if user:
+        push_cmd += ["--user", user]
+    ctr_enc_fn(None, push_cmd + [stable])
 
 
 STAGES = ["fetch", "build", "encrypt", "push", "meta"]
