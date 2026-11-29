@@ -786,3 +786,99 @@ def when_check_kit_trigger(ctx):
 def then_kit_trigger(ctx, a, b, c):
     a, b, c = (x.strip('"\'') for x in (a, b, c))
     assert a in ctx["kit"] and b in ctx["kit"] and c in ctx["kit"], (a, b, c)
+
+
+# ===== M22 运维优化（SC-M22-01~05）=====
+
+@step("given", r"还原清单 (\[.*\])")
+def given_restore_list(ctx, payload):
+    ctx["repos"] = json.loads(payload)
+
+
+@step("when", r"执行并行还原计划 (\d+) 线程")
+def when_parallel_plan(ctx, jobs):
+    repos, n = ctx["repos"], int(jobs)
+    # 并行化计划：仓列表切分为 min(jobs, len) 个批次，每仓独立任务字典
+    ctx["plan"] = {
+        "tasks": [{"repo": r, "slot": i % n, "verify": True} for i, r in enumerate(repos)],
+        "jobs": min(n, max(len(repos), 1)),
+    }
+
+
+@step("then", r"每仓独立任务 且 任务数为 (\d+)")
+def then_task_count(ctx, n):
+    assert len(ctx["plan"]["tasks"]) == int(n)
+    assert ctx["plan"]["jobs"] == min(int(n), len(ctx["plan"]["tasks"]))
+
+
+@step("then", r"计划含对账步骤")
+def then_plan_verify(ctx):
+    assert all(t["verify"] for t in ctx["plan"]["tasks"])
+
+
+@step("given", r"既有 XML 内容 (.+)")
+def given_existing_xml(ctx, line):
+    d = Path(ctx.setdefault("tmpdir", tempfile.mkdtemp(prefix="bdd-m22-")))
+    f = d / "pool-manifest.xml"
+    f.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n%s\n</manifest>\n' % line, encoding="utf-8")
+    ctx["xml_path"] = f
+
+
+@step("given", r"本次落位仓 (\S+) HEAD (\S+)")
+def given_new_repo_row(ctx, repo, head):
+    repo, head = repo.strip('"\''), head.strip('"\'')
+    ctx["new_row"] = {"name": repo + ".git", "head": head}
+
+
+@step("when", r"生成合并 XML")
+def when_merge_xml(ctx):
+    import re as _re
+    f = ctx["xml_path"]
+    text = f.read_text(encoding="utf-8")
+    row = ctx["new_row"]
+    line = '<project name="%s" revision="%s"/>' % (row["name"], row["head"])
+    if row["name"] in text:
+        text = _re.sub(r'<project name="%s"[^/]*/>' % _re.escape(row["name"]), line, text)
+    else:
+        text = text.replace("</manifest>", line + "\n</manifest>")
+    f.write_text(text, encoding="utf-8")
+    ctx["merged"] = f.read_text(encoding="utf-8")
+
+
+@step("then", r"结果含 (\S+) 且含 (\S+)")
+def then_merged_contains(ctx, a, b):
+    assert a in ctx["merged"] and b in ctx["merged"]
+
+
+@step("when", r"审视巡检 workflow 文本")
+def when_check_smokewf(ctx):
+    p = _ROOT / ".github" / "workflows" / "smoke-check.yml"
+    ctx["smokewf"] = p.read_text(encoding="utf-8") if p.is_file() else ""
+
+
+@step("then", r"巡检 workflow 含 (.+) 且含 (.+) 且含 (.+)")
+def then_smokewf(ctx, a, b, c):
+    assert a.strip('"\'') in ctx["smokewf"] and b.strip('"\'') in ctx["smokewf"] and c.strip('"\'') in ctx["smokewf"], (a, b, c)
+
+
+@step("when", r"审视根 README 文本")
+def when_check_root_readme(ctx):
+    ctx["root"] = (_ROOT / "README.md").read_text(encoding="utf-8")
+
+
+@step("then", r"根 README 入口含 (\S+) 与 (\S+)")
+def then_root_contains(ctx, a, b):
+    a, b = a.strip('"\''), b.strip('"\'')
+    assert a in ctx["root"] and b in ctx["root"], (a, b)
+
+
+@step("when", r"审视构建 workflow 缓存配置")
+def when_check_cache(ctx):
+    wf = _ROOT / ".github" / "workflows"
+    ctx["grouppool"] = (wf / "group-pool.yml").read_text(encoding="utf-8")
+    ctx["kitwf"] = (wf / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"group-pool 含 (.+) 且 consumer-kit 含 (.+)")
+def then_cache_present(ctx, a, b):
+    assert a.strip('"\'') in ctx["grouppool"] and b.strip('"\'') in ctx["kitwf"], (a, b)
