@@ -1033,3 +1033,54 @@ def when_check_kit_files(ctx):
 def then_kit_v2(ctx, a, b, c, d):
     a, b, c, d = (x.strip('"') for x in (a, b, c, d))
     assert a in ctx["kit"] and b in ctx["kit"] and c in ctx["kit"] and d in ctx["kit"], (a, b, c, d)
+
+
+# ---------- M24 安装器交互体验 ----------
+
+@step("given", r"全量清单 夹具 (.+)")
+def step_given_listing(ctx, spec):
+    ctx["listing"] = installer_mod.parse_listing(spec.strip('"').replace("\\n", "\n"))
+
+
+@step("when", r"生成组编号菜单")
+def step_when_group_menu(ctx):
+    ctx["menu"] = installer_mod.group_menu(ctx["listing"])
+
+
+@step("then", r"菜单行含 (.+?) 且含 (.+)")
+def step_then_menu_lines(ctx, a, b):
+    want = [x.strip('"') for x in (a, b)]
+    menu = ctx["menu"]
+    for w in want:
+        assert any(w in line for line in menu), "菜单缺 %s：\n%s" % (w, "\n".join(menu))
+
+
+@step("when", r"审视安装器脚本")
+def step_when_review_script(ctx):
+    if "script" not in ctx:
+        ctx["script"] = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"密钥提示先于组选择")
+def step_then_key_first(ctx):
+    s = ctx["script"]
+    kpos = s.find("密钥")
+    gpos = s.find("选择组")
+    assert kpos != -1 and gpos != -1 and kpos < gpos, "密钥提示(%s)未先于组选择(%s)" % (kpos, gpos)
+
+
+@step("then", r"脚本含 (.+?) 且含 (.+)")
+def step_then_script_has(ctx, a, b):
+    s = ctx["script"]
+    a, b = a.strip('"'), b.strip('"')
+    assert a in s, "脚本缺 %s" % a
+    assert b in s, "脚本缺 %s" % b
+
+
+@step("then", r"落位询问含 (.+?) 且含 (.+)")
+def step_then_mirron_ask(ctx, a, b):
+    s = ctx["script"]
+    line = [l for l in s.splitlines() if "是否" in l and "落位" in l]
+    assert line, "未找到落位询问行"
+    a, b = a.strip('"'), b.strip('"')
+    assert a in line[0] and b in line[0], "落位询问行缺 %s/%s：%s" % (a, b, line[0])

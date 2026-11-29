@@ -52,7 +52,7 @@ def parse_selection(spec, names, default_all=True):
     if not spec:
         return list(names) if default_all else []
     picked = set()
-    for tok in spec.replace("，", ",").split(","):
+    for tok in spec.replace("，", ",").replace(" ", ",").split(","):
         tok = tok.strip()
         if not tok:
             continue
@@ -73,3 +73,22 @@ def key_notice(selected, encrypted_names):
     return ("所选包含加密仓：%s\n"
             "需要 JWE 私钥（jwe.key，PKCS8）。密钥分发渠道=管理者的备份仓库（地址由管理者提供）。\n"
             "取得后存放 ./pool-tools/jwe.key（权限 600）。公开仓无需密钥。" % "、".join(enc))
+
+
+def parse_listing(text):
+    """解析 --list 输出（每组一段：'组: 仓1 仓2 …'）→ {组名: [仓名…]}。"""
+    out = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or ":" not in line:
+            continue
+        grp, _, rest = line.partition(":")
+        names = rest.replace(",", " ").split()
+        if names:
+            out[grp.strip()] = names
+    return out
+
+
+def group_menu(listing):
+    """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
+    return ["%d) %s（%d 仓）" % (i, g, len(v)) for i, (g, v) in enumerate(listing.items(), 1)]
