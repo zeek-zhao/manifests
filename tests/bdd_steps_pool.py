@@ -1195,7 +1195,7 @@ def given_group_counts(ctx, g1=None, n1=None, g2=None, n2=None):
     for g, n in ((g1, n1), (g2, n2)):
         if g:
             Path(tmp, ".list-%s.txt" % g).write_text(
-                "\n".join("r%d:x" % i for i in range(int(n))), encoding="utf-8")
+                "\n".join("  - r%d / desc" % i for i in range(int(n))), encoding="utf-8")
 
 
 @step("then", r"安装器含组菜单行打印（编号、组名、仓数齐备）")

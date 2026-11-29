@@ -34,11 +34,11 @@ key_dir_probe() {  # $1=候选目录 → 存在密钥则 echo 该目录
 }
 KEY_FOUND=""
 for _cand in "$KEY_DIR_ARG" "$POOL_KEY_DIR" "$HOME/.pool"; do
-  KEY_FOUND=$(key_dir_probe "$_cand") && break
+  KEY_FOUND=$(key_dir_probe "$_cand" || true) && break
 done
 if [ -n "$KEY_FOUND" ]; then
   echo "密钥状态: 已就绪（只读引用 $KEY_FOUND/）——加密仓可还原"
-elif [ -n "$(key_dir_probe "$TOOLS_DIR")" ]; then
+elif [ -n "$(key_dir_probe "$TOOLS_DIR" || true)" ]; then
   KEY_FOUND="$TOOLS_DIR"
   echo "密钥状态: 已就绪（兼容读取 $TOOLS_DIR/ 下旧放置的 key）——加密仓可还原"
 elif [ "$ASSUME_YES" = 1 ]; then
@@ -47,7 +47,7 @@ else
   echo "密钥状态: 未发现 jwe.key / key.txt——加密仓将无法还原（仅公开仓可还原）"
   echo "          密钥来源=管理者的备份仓库；将 key.txt/jwe.key 放入任意目录后告诉我路径即可（只读使用，不要求放特定位置）"
   read -rp "输入 key 所在目录路径（回车=跳过，仅公开仓）: " _kd
-  KEY_FOUND=$(key_dir_probe "$_kd")
+  KEY_FOUND=$(key_dir_probe "$_kd" || true)
   if [ -n "$KEY_FOUND" ]; then
     echo "密钥状态: 已就绪（只读引用 $KEY_FOUND/）——加密仓可还原"
   else
@@ -128,7 +128,7 @@ IDX=0
 for g in "${POOL_GROUPS[@]}"; do
   IDX=$((IDX+1))
   GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
-  GROUP_COUNTS[$g]=$(grep -c ':' "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
+  GROUP_COUNTS[$g]=$(grep -c "^  - " "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
   if [ "${GROUP_COUNTS[$g]}" = 0 ]; then
     echo "$IDX) $g（0 仓，清单获取失败）"
   else
