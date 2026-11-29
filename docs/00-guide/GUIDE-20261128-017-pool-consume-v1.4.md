@@ -10,7 +10,7 @@
 
 ## 0. 消费套件（kit 镜像，推荐入口）
 
-`ghcr.io/zeek-zhao/manifests-pool-kit:latest` 是离线消费的一体化套件（FROM scratch，四个文件）：
+`ghcr.io/zeek-zhao/manifests:kit` 是离线消费的一体化套件（FROM scratch，四个文件）：
 
 | 文件 | 作用 |
 |---|---|
@@ -23,12 +23,12 @@
 
 ```bash
 # ①（有网机器，一次性）拉取并导出三个镜像为离线文件
-docker pull ghcr.io/zeek-zhao/manifests-pool-kit:latest
-docker pull ghcr.io/zeek-zhao/manifests-pool-<组>:run-<N>
-docker pull ghcr.io/zeek-zhao/manifests-pool-<组>:run-<N>-meta
-docker save ghcr.io/zeek-zhao/manifests-pool-kit:latest -o pool-kit.tar
-docker save ghcr.io/zeek-zhao/manifests-pool-<组>:run-<N> -o pool-<组>.tar
-docker save ghcr.io/zeek-zhao/manifests-pool-<组>:run-<N>-meta -o pool-<组>-meta.tar
+docker pull ghcr.io/zeek-zhao/manifests:kit
+docker pull ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD>
+docker pull ghcr.io/zeek-zhao/manifests:<组>-meta-<YYYYMMDD>
+docker save ghcr.io/zeek-zhao/manifests:kit -o pool-kit.tar
+docker save ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD> -o pool-<组>.tar
+docker save ghcr.io/zeek-zhao/manifests:<组>-meta-<YYYYMMDD> -o pool-<组>-meta.tar
 # ②（U 盘/内网传输这三个 .tar 文件）
 # ③（离线机器）导入
 docker load -i pool-kit.tar && docker load -i pool-<组>.tar && docker load -i pool-<组>-meta.tar
@@ -40,8 +40,8 @@ docker load -i pool-kit.tar && docker load -i pool-<组>.tar && docker load -i p
 
 ```bash
 # 步骤 1：解包 kit 套件
-docker pull ghcr.io/zeek-zhao/manifests-pool-kit:latest
-docker create --name kit --entrypoint /bin/true ghcr.io/zeek-zhao/manifests-pool-kit:latest
+docker pull ghcr.io/zeek-zhao/manifests:kit
+docker create --name kit --entrypoint /bin/true ghcr.io/zeek-zhao/manifests:kit
 docker cp kit:/kit ./pool-kit && docker rm kit
 # 预期：./pool-kit/ 下有 pool_restore.py、ctd-decoder、README.txt、checksums.txt
 
@@ -50,20 +50,20 @@ cd pool-kit && sha256sum -c checksums.txt && cd ..
 # 预期：四个文件全部输出 OK
 
 # 步骤 3：拉取目标组镜像（离线场景已由 docker load 提供，跳过）
-docker pull ghcr.io/zeek-zhao/manifests-pool-smoke:run-27
+docker pull ghcr.io/zeek-zhao/manifests:smoke
 
 # 步骤 4：还原 public 仓库（无需私钥）
 GH_PAT=<可选> python3 pool-kit/pool_restore.py \
-  --image ghcr.io/zeek-zhao/manifests-pool-smoke:run-27 \
-  --meta  ghcr.io/zeek-zhao/manifests-pool-smoke:run-27-meta \
+  --image ghcr.io/zeek-zhao/manifests:smoke \
+  --meta  ghcr.io/zeek-zhao/manifests:smoke-meta \
   --repo CThreadPool \
   --decoder ./pool-kit/ctd-decoder --out restore/
 # 预期：RESTORE_OK CThreadPool -> restore/pools/smoke/CThreadPool.tar（sha256 … 对账一致）
 
 # 步骤 5：还原 private 仓库（需 JWE 私钥）
 python3 pool-kit/pool_restore.py \
-  --image ghcr.io/zeek-zhao/manifests-pool-smoke:run-27 \
-  --meta  ghcr.io/zeek-zhao/manifests-pool-smoke:run-27-meta \
+  --image ghcr.io/zeek-zhao/manifests:smoke \
+  --meta  ghcr.io/zeek-zhao/manifests:smoke-meta \
   --repo database-sample \
   --key /path/to/jwe.key --decoder ./pool-kit/ctd-decoder --out restore/
 # 预期：RESTORE_OK database-sample -> restore/pools/smoke/database-sample.tar（sha256 … 对账一致）
@@ -78,7 +78,7 @@ tar -tf restore/pools/<组>/<仓库>.tar | head   # 预期：git 快照目录树
 
 ## 1. 你将得到什么
 
-每个 topic 组一个公开 OCI 镜像（ghcr.io/zeek-zhao/manifests-pool-<组名>:<tag>）：
+每个 topic 组一个公开 OCI 镜像（ghcr.io/zeek-zhao/manifests:<组名>-<日期>（固定 tag :<组名> 自动跟随））：
 
 - **public 仓库**：明文层，`docker pull` 后解包即得（`pools/<组>/<仓库>.tar`，git 快照 tar）；
 - **private 仓库**：imgcrypt(JWE) 加密层，任何人可拉到**密文**，持私钥者用 `tools/pool_restore.py` 还原；
@@ -106,8 +106,8 @@ pools/<组>/pools-manifest.json # 条目：name/layer_index/encrypted/sha256/hea
 
 ```bash
 python3 tools/pool_restore.py \
-  --image ghcr.io/zeek-zhao/manifests-pool-app:enc \
-  --meta  ghcr.io/zeek-zhao/manifests-pool-app:enc-meta \
+  --image ghcr.io/zeek-zhao/manifests:app \
+  --meta  ghcr.io/zeek-zhao/manifests:app-meta \
   --repo kuaidian \
   --key ~/.secrets/jwe-pool.key \
   --decoder ./ctd-decoder \
@@ -118,8 +118,8 @@ python3 tools/pool_restore.py \
 ### 3.2 还原 public 仓库（明文层）
 
 ```bash
-docker pull ghcr.io/zeek-zhao/manifests-pool-app:enc
-docker create --name t ghcr.io/zeek-zhao/manifests-pool-app:enc
+docker pull ghcr.io/zeek-zhao/manifests:app
+docker create --name t ghcr.io/zeek-zhao/manifests:app
 docker cp t:pools/app/WorthTrack.tar .
 docker rm t
 ```

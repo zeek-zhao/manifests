@@ -27,7 +27,7 @@
 ## 0--. 消费套件（kit）构建与维护
 
 - workflow：`.github/workflows/consumer-kit.yml`（push 到自身/pool_restore.py 触发；dispatch 可手动）。
-- 产物：`ghcr.io/zeek-zhao/manifests-pool-kit:latest`（pool_restore.py+ctd-decoder 静态二进制+README+checksums.txt；构建后回拉校验 KIT_VERIFY_OK）。
+- 产物：`ghcr.io/zeek-zhao/manifests:kit`（pool_restore.py+ctd-decoder 静态二进制+README+checksums.txt；构建后回拉校验 KIT_VERIFY_OK）。
 - 更新语义：`tools/pool_restore.py` 每次变更合入即自动重建 latest；消费者 `docker pull` 新 latest 即升级（checksums 变化属预期）。
 - 冒烟组 `smoke`（6 仓 ≤10MB，2 public+4 private）专为消费链路演练而设：`config/pool-groups.txt` 含 smoke，每次改动还原工具后建议跑一轮全流程（consume 手册 §0.1）。
 
@@ -43,7 +43,7 @@
 | CI（GitHub Actions） | 拉取/打包/加密/红线校验/推送/对账/清理 | —— 全自动，无需操作 |
 | 使用者 | 拉取镜像、解密还原 | 准备 ctd-decoder 与私钥，跑还原命令 |
 
-**两仓联动（详见场景 G）**：`manifests` 仓库决定"打什么"，`ghcr.io/zeek-zhao/manifests-pool-<组>` 承载"打好的包"；两者以 `pools-manifest.json`（随镜像分发）对账。
+**两仓联动（详见场景 G）**：`manifests` 仓库决定"打什么"，`ghcr.io/zeek-zhao/manifests`（单一镜像，tag 区分类型与日期）承载"打好的包"；两者以 `pools-manifest.json`（随镜像分发）对账。
 
 **当前状态（2026-11-29）**：试点三组 `app`（4 仓）/ `qt`（3 仓）/ `robot`（19 仓）全绿，最新产物 tag `run-26`；>500MB 大仓（apollo、qtkaifajingyan）按决策不入组池；LFS 内容暂以指针语义入池（规划见 DSN-20261129-001）。
 
@@ -68,7 +68,7 @@
 
 1. **【手动】** 编辑 `config/pool-groups.txt`（组清单唯一出处，逗号分隔），如追加 `,devops`。
 2. **【手动】** 推送 `image-pool-ghcr` 分支——该文件在 CI 触发 paths 内，推送即自动构建新组（见场景 B）。
-   - 预期：Actions 出现矩阵 job `pool (devops)`；ghcr 出现 `manifests-pool-devops:run-<N>` 与 `-meta` 两个 tag。
+   - 预期：Actions 出现矩阵 job `pool (devops)`；ghcr 出现 `manifests:devops-<日期>`、`manifests:devops`、`manifests:devops-meta-<日期>`、`manifests:devops-meta` 四个 tag。
 
 ### A4 清单校验（可选）
 
@@ -103,7 +103,7 @@ gh run watch   # 或网页 Actions 页
 # 预期：plan 与全部 pool (组) job 均 success
 
 # 4.（手动）确认产物
-# 预期：ghcr.io/zeek-zhao/manifests-pool-<组>:run-<N> 与 :run-<N>-meta 两个新 tag
+# 预期：ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD> 与 :run-<N>-meta 两个新 tag
 ```
 
 ### B2 失败处理
@@ -127,8 +127,8 @@ gh run watch   # 或网页 Actions 页
 
 ```bash
 python3 tools/pool_restore.py \
-  --image ghcr.io/zeek-zhao/manifests-pool-robot:run-26 \
-  --meta  ghcr.io/zeek-zhao/manifests-pool-robot:run-26-meta \
+  --image ghcr.io/zeek-zhao/manifests:robot \
+  --meta  ghcr.io/zeek-zhao/manifests:robot-meta \
   --repo frobot \
   --key .secrets/jwe-pool.key \
   --decoder ./ctd-decoder \
@@ -140,8 +140,8 @@ python3 tools/pool_restore.py \
 ### C3 取 public 仓库（明文层）
 
 ```bash
-docker pull ghcr.io/zeek-zhao/manifests-pool-app:run-26
-docker create --name t ghcr.io/zeek-zhao/manifests-pool-app:run-26
+docker pull ghcr.io/zeek-zhao/manifests:app
+docker create --name t ghcr.io/zeek-zhao/manifests:app
 docker cp t:pools/app/WorthTrack.tar .
 docker rm t
 # 预期：得到 git 快照 tar；或直接用 C2 命令（明文层工具同样对账）
@@ -224,7 +224,7 @@ chmod 600 .secrets/jwe-pool.key
 
 ## 7. 场景 G：两仓联动机制（manifests ↔ ghcr）
 
-**关联链**：`catalogs/manifests.xlsx`（事实源）→excel-sync→`catalogs/manifests-excel-snapshot.json`（机器可读清单，含仓库属性/groups）→`config/pool-groups.txt`（选组）→`group-pool.yml` run→**ghcr 包** `manifests-pool-<组>:run-<N>`（tag 即版本，只增不改；回滚=拉旧 tag）。
+**关联链**：`catalogs/manifests.xlsx`（事实源）→excel-sync→`catalogs/manifests-excel-snapshot.json`（机器可读清单，含仓库属性/groups）→`config/pool-groups.txt`（选组）→`group-pool.yml` run→**ghcr 包** `manifests`（tag=<类型>-<YYYYMMDD> 日期版 + <类型> 固定 tag 随最新同步；回滚=拉旧日期 tag）。
 
 **同步语义**：每次 run 对该组**全量重建**（取各仓当次 HEAD 快照），非增量；清单变更在下次 run 生效。
 
@@ -266,3 +266,5 @@ chmod 600 .secrets/jwe-pool.key
 |---|---|---|
 | v1.0 | 2026-11-29 | 首版：A~G 全场景操作手册（清单/触发/还原/密钥/加密解密/联动对账） |
 | v1.1 | 2026-11-29 | 密钥全生命周期（生成/存放/分发/轮换/泄漏处置）；kit 构建维护；smoke 冒烟组 |
+变更记录：
+- v1.3（2026-11-29）：M17 单一 manifests 镜像+类型+日期双 tag 体系（tag=<类型>-<YYYYMMDD>，推送日期 tag 同步重指固定 tag；保留策略=固定+最近 3 个日期 tag）；产物清单收敛为 ghcr.io/zeek-zhao/manifests 一包；旧 manifests-pool-* 五包已删除（授权 A2）。
