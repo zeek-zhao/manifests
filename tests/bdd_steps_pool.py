@@ -1029,10 +1029,11 @@ def when_check_kit_files(ctx):
     ctx["kit"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
 
 
-@step("then", r"kit 清单含 (.+?) 且含 (.+?) 且含 (.+?) 且含 (.+)")
-def then_kit_v2(ctx, a, b, c, d):
-    a, b, c, d = (x.strip('"') for x in (a, b, c, d))
-    assert a in ctx["kit"] and b in ctx["kit"] and c in ctx["kit"] and d in ctx["kit"], (a, b, c, d)
+@step("then", r"kit 清单含 (.+)")
+def then_kit_v2(ctx, blob):
+    want = [x.strip('"') for x in blob.split(" 且含 ")]
+    for w in want:
+        assert w in ctx["kit"], "kit 缺 %s" % w
 
 
 # ---------- M24 安装器交互体验 ----------
@@ -1094,24 +1095,24 @@ def step_then_jwe_guarded(ctx):
     assert not bare, "存在未兜底的 $JWE_KEY 引用: %s" % bare[:3]
 
 
-@step("then", r"脚本含 key\.txt 放置指引与等待重检环节")
+@step("then", r"脚本含 key 目录询问与跳过入口")
 def step_then_key_gate(ctx):
     s = ctx["script"]
-    for want in ("请将 key.txt 放置到", "yes 重检", "read -rp"):
-        assert want in s, "脚本缺 key 门禁要素: %s" % want
+    for want in ("key 所在目录路径", "回车=跳过"):
+        assert want in s, "脚本缺 key 目录询问要素: %s" % want
 
 
-@step("then", r"重检失败给失败原因与重试入口且不中断安装")
+@step("then", r"密钥未找到时给原因且转仅公开仓不中断")
 def step_then_key_retry(ctx):
     s = ctx["script"]
-    for want in ("重检失败", "转为仅公开仓模式", "skip"):
-        assert want in s, "脚本缺重试要素: %s" % want
+    for want in ("未发现", "仅公开仓模式", "回车=跳过"):
+        assert want in s, "脚本缺密钥降级要素: %s" % want
 
 
 @step("then", r"密钥就绪路径兼容 jwe\.key 与 key\.txt")
 def step_then_key_ready(ctx):
     s = ctx["script"]
-    assert "key_ready" in s and '-f "$TOOLS_DIR/jwe.key"' in s and '-f "$TOOLS_DIR/key.txt"' in s, "key_ready 未兼容双文件名"
+    assert "key_dir_probe" in s and '-f "$1/jwe.key"' in s and '-f "$1/key.txt"' in s, "key 探测未兼容双文件名"
 
 @step("then", r"脚本含 kit_ok 清单校验且缺失自动降级强制重取")
 def step_then_kit_ok(ctx):
@@ -1131,3 +1132,51 @@ def step_then_retry_key(ctx):
     s = ctx["script"]
     for want in ("重试(r) 或 退出(q)", "密钥保留", "key.txt"):
         assert want in s, "缺重取交互要素: %s" % want
+
+@step("when", r"探测密钥目录 候选 (\[.*?\]) 状态 (\[.*?\])")
+def step_when_probe_keydir(ctx, cands, states):
+    cands = eval(cands); states = eval(states)
+    ctx["keydir"] = installer_mod.probe_key_dir(cands, states)
+
+
+@step("then", r"选中目录为\s*(\S+|\".*?\")")
+def step_then_keydir(ctx, val):
+    val = val.strip('"')
+    if val == "空":
+        val = None
+    assert ctx["keydir"] == val, "key-dir=%s 期望 %s" % (ctx["keydir"], val)
+
+
+@step("then", r"脚本含 key 目录询问且不再要求放置到工具目录")
+def step_then_keydir_ask(ctx):
+    s = ctx["script"]
+    assert "key 所在目录" in s, "缺 key 目录询问"
+    assert "放置到: ${TOOLS_DIR}/key.txt" not in s, "仍存在放置到工具目录的旧指引"
+
+
+@step("then", r"脚本不再指引把 key 放置到 TOOLS_DIR")
+def step_then_keydir_clean(ctx):
+    s = ctx["script"]
+    assert "放置 key.txt" not in s and "放置到: ${TOOLS_DIR}" not in s, "仍残留旧放置指引"
+
+
+@step("when", r"解析组选择 (.+?) 组表 (\[.*\])")
+def step_when_parse_groups(ctx, spec, table):
+    ctx["gsel"], ctx["gerr"] = installer_mod.parse_group_selection(spec.strip('"'), eval(table))
+
+
+@step("then", r"组选择结果为 (\[.*\])")
+def step_then_gsel(ctx, want):
+    assert ctx["gsel"] == eval(want), "组选择=%s 期望 %s（err=%s）" % (ctx["gsel"], want, ctx["gerr"])
+
+
+@step("then", r"组选择报错含 (.+)")
+def step_then_gerr(ctx, frag):
+    assert ctx["gsel"] is None and frag.strip('"') in (ctx["gerr"] or ""), "报错不符: %r" % ctx["gerr"]
+
+
+@step("then", r"脚本含多组模式每组默认全选与逐组小结")
+def step_then_multigroup(ctx):
+    s = ctx["script"]
+    for want in ("多组模式", "每组默认全选", "逐组小结"):
+        assert want in s, "缺多组模式要素: %s" % want

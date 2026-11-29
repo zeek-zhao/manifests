@@ -141,3 +141,17 @@
 - 全组还原落地：pool_restore 无 --repo/--repos=还原该组全部仓；pools-manifest 数据源恒=组镜像尾层（meta 镜像仅含解密 payload——数据源误判一次已修）；EncryptedKeyRequired 专用异常（缺 key 跳过不中断）；--meta 可选（缺省=镜像名+-meta 派生）；--list-groups（stdout 纯组名）。
 - 缺陷与教训：F-29=GROUPS 是 bash 内置特殊数组（用户组 gid），installer 变量名撞车致「可选组: 2000 998」——改名 POOL_GROUPS；F-30=_meta_entries 数据源误用 meta 镜像（恒为组镜像尾层）；F-31=process substitution 下 python BrokenPipe/输出丢失（组列表改临时文件中转）；F-32=多锚点替换仅末段写盘（D-28 教训三度复发，EncryptedKeyRequired 类定义丢失补齐）；F-33=docker pull 无前缀引用默认 docker.io（PULL_REF 显式 ghcr.io 前缀）+ --kit-ref 本地演练参数与 pull 失败回退本地镜像。
 - mirror 通道结论不变：直连首选；GHCR_BASE+realm 自动发现保留扩展位。
+
+## A19 M27 交互轮：key 目录化+组多选+installer 收口修（2026-11-29）
+
+- 用户审查交互方案后批准优化方向：**key 使用改为用户提供目录（--key-dir/POOL_KEY_DIR/~/.pool 探测序），只读引用不放置**；组选择改编号多选（空格分隔，回车=第 1 组）。TSK-20261129-026；SC-M27/M28 落盘（57 场景）。
+- 端到端冒烟五轮收敛（B10 多组 smoke 6/6+app 4/4 对账一致；C3 单组 tools 5/5+落位 MIRROR_OK+pool-manifest.xml）：
+  - F-31 heredoc+管道 stdin 冲突（SEL_JSON/PYSEL python heredoc 吃数据流）→ 两处改 `python3 -c` + argv 定式（PYTHONPATH="$TOOLS_DIR"）；
+  - F-32 命令替换孤儿闭括号（替换段未含原 `)`）→ bash -n 捕获后清两处；
+  - F-33 kit 内 ctd-decoder 无执行位（docker cp 权限漂移）→ 解包后 chmod +x 防御；
+  - **F-34 重大险情**：组装本地测试 kit 时误将 JWE 私钥文件复制为 ctd-decoder（占位符展开路径盲信）→ Exec format error 暴露→file 验证后重建 kit+旧镜像 rmi（未推送无外泄）。教训：**组装产物前必须 file 核验二进制类型**；
+  - F-35 勾选/组选择错误输入炸栈→勾选改循环重问（ValueError→提示语）；组空输入三元优先级 bug（返回 1 元组）→if/else 双 return；
+  - F-36 REPOS_ARG 残留 ERR 值（break 不清空）→全选分支显式置空；
+  - F-37 pool_mirror 短镜像名 IndexError→对齐 pool_restore._full() 短名归一；PYSEL 传 file 对象给 parse_listing→.read()；
+  - 落位命令补 --meta；小结行 $(_gok) 笔误修正。
+- 密钥位置说明（用户确认制）：生产私钥=工作区 .secrets/jwe.key（600）；消费侧 key 目录=用户任意路径，--key-dir 传入。

@@ -92,3 +92,34 @@ def parse_listing(text):
 def group_menu(listing):
     """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
     return ["%d) %s（%d 仓）" % (i, g, len(v)) for i, (g, v) in enumerate(listing.items(), 1)]
+
+
+def probe_key_dir(candidates, exists_flags):
+    """按顺序返回首个存在的 key 目录；都不存在返回 None。只读引用，不复制。"""
+    for cand, ok in zip(candidates, exists_flags):
+        if ok:
+            return cand
+    return None
+
+
+def parse_group_selection(spec, groups):
+    """解析组多选（空格分隔编号）→ (选中组名列表, 错误信息)。
+
+    spec 为空 → 默认选第 1 组。任何 token 非数字或越界 → (None, 原因)。
+    """
+    tokens = (spec or "").replace("，", " ").split()
+    if not tokens:
+        if not groups:
+            return [], ""
+        return [groups[0]], ""
+    picked = []
+    for tok in tokens:
+        if not tok.isdigit():
+            return None, "无效编号「%s」（请输入数字编号，空格分隔）" % tok
+        idx = int(tok)
+        if idx < 1 or idx > len(groups):
+            return None, "编号 %d 越界（可选范围 1-%d）" % (idx, len(groups))
+        name = groups[idx - 1]
+        if name not in picked:
+            picked.append(name)
+    return picked, ""

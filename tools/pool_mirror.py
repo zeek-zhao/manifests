@@ -35,8 +35,9 @@ from pool_restore import fetch_repo_tar  # 下载/解密/对账唯一实现
 def _get_pools_man(image):
     """仅拉取尾层 pools-manifest.json（决定目标集合与格式校验）。"""
     from pool_restore import ghcr_token, http_json, http_blob
-    repo_path = image.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
-    ref = image.rsplit(":", 1)[1]
+    full = image if "://" in image or image.count("/") >= 2 else "ghcr.io/zeek-zhao/" + image
+    repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
+    ref = full.rsplit(":", 1)[1]
     tok, mode = ghcr_token(repo_path)
     print("token: %s" % mode)
     man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (repo_path, ref), tok)

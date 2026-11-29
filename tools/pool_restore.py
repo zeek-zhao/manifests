@@ -163,7 +163,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
         entry = next((m for m in pools_man["repos"] if m.get("name") == repo), None)
         if entry is None:
             raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
-                               % (repo, [entry_name(m) for m in pools_man["repos"]]))
+                               % (repo, [m.get("name") for m in pools_man["repos"]]))
         layer = man["layers"][entry["layer_index"]]
 
         # 拉层：加密层走 meta payload + ctd-decoder；明文层（public）直接落 tar
