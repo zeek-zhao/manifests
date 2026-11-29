@@ -78,12 +78,18 @@ jobs:
               if g not in tags:
                   continue
               try:
-                  man = get("https://ghcr.io/v2/%s/manifests/%s-meta" % (repo, g), ACC)
+                  import tarfile, io
+                  man = get("https://ghcr.io/v2/%s/manifests/%s" % (repo, g), ACC)
                   if "manifests" in man and "layers" not in man:   # buildx attestation index
                       real = [m for m in man["manifests"] if m.get("platform", {}).get("architecture") != "unknown"]
                       man = get("https://ghcr.io/v2/%s/manifests/%s" % (repo, real[0]["digest"]),
                                 "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json")
-                  pm = get("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["layers"][-1]["digest"]))
+                  blob = urllib.request.urlopen(urllib.request.Request(
+                      "https://ghcr.io/v2/%s/blobs/%s" % (repo, man["layers"][-1]["digest"]),
+                      headers={"Authorization": "Bearer %s" % tok}), timeout=60).read()
+                  tf = tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz")
+                  name = [n for n in tf.getnames() if n.endswith("pools-manifest.json")][0]
+                  pm = json.load(tf.extractfile(name))
                   repos = pm.get("repos", [])
                   summary[g] = {"repos": len(repos),
                                 "private": sum(1 for r in repos if r.get("encrypted"))}
