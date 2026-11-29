@@ -447,7 +447,10 @@ def main(argv=None):
         elif s == "push":
             stage_push(args, image, refs["pool_stable"])
         elif s == "meta":
-            stage_meta(args, entries, image, refs["meta_date"], refs["meta_stable"])
+            if any(e.get("encrypted") for e in entries):
+                stage_meta(args, entries, image, refs["meta_date"], refs["meta_stable"])
+            else:
+                print("META_SKIP %s：纯明文组（零 private 仓）无 payload 可分发，不产 -meta tag" % args.group)
     print("POOL_BUILD_DONE %s" % ",".join(stages))
 
 
