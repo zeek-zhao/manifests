@@ -280,7 +280,7 @@ def redline_check(layerinfo_text, manifest):
         raise RuntimeError("红线拦截：private 层未加密 %s，禁止推送公开镜像" % bad)
 
 
-def stage_push(args, image):
+def stage_push(args, image, stable=None):
     info = ctr_enc(args, ["images", "layerinfo", "--platform", "linux/amd64", image], capture=True)
     print("--- layerinfo（红线审计）---\n%s" % (info or "(空)"), flush=True)
     ctx = Path(args.ctx) / args.group
@@ -289,6 +289,11 @@ def stage_push(args, image):
     tok = gh_pat()
     ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
                    "--user", "zeek-zhao:%s" % tok, image])
+    if stable:
+        def ce(_args, cmd, capture=False):
+            return ctr_enc(args, cmd, capture=capture)
+
+        sync_stable(ce, image, stable)
     print("PUSH_OK %s" % image)
 
 
@@ -312,8 +317,8 @@ def fetch_json(url, token=None, accept="application/vnd.oci.image.manifest.v1+js
         return json.load(resp)
 
 
-def stage_meta(args, entries, image):
-    """加密层 payload -> payloads/*.bin -> <image>-meta 明文镜像 -> docker push。"""
+def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
+    """加密层 payload -> payloads/*.bin -> meta 明文镜像 -> docker push（双 tag）。"""
     if ":" not in image.rsplit("/", 1)[-1]:
         raise RuntimeError("image 必须带 tag：%s" % image)
     image_repo = image.rsplit(":", 1)[0].replace("https://", "")
@@ -347,15 +352,44 @@ def stage_meta(args, entries, image):
            cwd=go_cwd)
     mlines = ["FROM scratch", "COPY payloads/ payloads/"]
     (ctx / "Dockerfile.meta").write_text("\n".join(mlines) + "\n", encoding="utf-8")
-    meta_image = image + "-meta"
+    if meta_image is None:
+        meta_image = image + "-meta"
     sh(["docker", "build", "--no-cache",
         "--provenance=false", "--sbom=false",
         "-t", meta_image, "-f", str(ctx / "Dockerfile.meta"), str(ctx)])
     sh(["docker", "push", meta_image])
+    if meta_stable:
+        sh(["docker", "tag", meta_image, meta_stable])
+        sh(["docker", "push", meta_stable])
     print("META_OK %s（payloads=%d）" % (meta_image, len(jwe_layers)))
 
 
 # ---------------------------------------------------------------- main
+
+# ---- M17 单一 manifests 镜像与「类型+日期」双 tag ------------------------
+
+DEFAULT_TAG = time.strftime("%Y%m%d")
+
+
+def tags_for(group, date_tag):
+    """组与日期 tag -> 四引用（池日期/池固定/载荷日期/载荷固定）。
+
+    固定 tag 始终指向该类型最新成功构建（同 digest 多引用）。
+    """
+    base = "ghcr.io/zeek-zhao/manifests"
+    return {
+        "pool_date": "%s:%s-%s" % (base, group, date_tag),
+        "pool_stable": "%s:%s" % (base, group),
+        "meta_date": "%s:%s-meta-%s" % (base, group, date_tag),
+        "meta_stable": "%s:%s-meta" % (base, group),
+    }
+
+
+def sync_stable(ctr_enc_fn, image, stable):
+    """把日期 tag 引用复制为固定 tag 并推送（同 digest，registry 侧秒级）。"""
+    ctr_enc_fn(None, ["images", "tag", image, stable])
+    ctr_enc_fn(None, ["images", "push", "--platform", "linux/amd64", stable])
+
 
 STAGES = ["fetch", "build", "encrypt", "push", "meta"]
 
@@ -365,7 +399,7 @@ def main(argv=None):
     p.add_argument("--group", required=True)
     p.add_argument("--snapshot", default="catalogs/manifests-excel-snapshot.json")
     p.add_argument("--ctx", default="out/pool")
-    p.add_argument("--tag", default=time.strftime("ci-%Y%m%d-%H%M"))
+    p.add_argument("--tag", default=DEFAULT_TAG, help="日期 tag（缺省 UTC 当日）")
     p.add_argument("--jwe-pub", default="keys/jwe.pub")
     p.add_argument("--big-mb", type=float, default=500.0, help="超大仓阈值（D3）")
     p.add_argument("--stage", default="all", help=",".join(STAGES) + " 或 all")
@@ -376,7 +410,8 @@ def main(argv=None):
     entries, oversized = load_group(args.snapshot, args.group, args.big_mb)
     if not entries and args.stage in ("all", "fetch", "build"):
         raise RuntimeError("组 %s 无条目" % args.group)
-    image = "ghcr.io/zeek-zhao/manifests-pool-%s:%s" % (args.group, args.tag)
+    refs = tags_for(args.group, args.tag)
+    image = refs["pool_date"]
     stages = STAGES if args.stage == "all" else [s.strip() for s in args.stage.split(",")]
     for s in stages:
         if s not in STAGES:
@@ -393,9 +428,9 @@ def main(argv=None):
         elif s == "encrypt":
             stage_encrypt(args, entries, image)
         elif s == "push":
-            stage_push(args, image)
+            stage_push(args, image, refs["pool_stable"])
         elif s == "meta":
-            stage_meta(args, entries, image)
+            stage_meta(args, entries, image, refs["meta_date"], refs["meta_stable"])
     print("POOL_BUILD_DONE %s" % ",".join(stages))
 
 

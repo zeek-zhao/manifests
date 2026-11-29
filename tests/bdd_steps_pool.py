@@ -296,3 +296,107 @@ def given_wf(ctx, rel):
 @step("then", r'工作流含 "([^"]+)"')
 def then_wf(ctx, frag):
     assert frag in ctx["wf"], "%s 缺 %s" % (ctx.get("wf", "")[:80], frag)
+
+
+# ---------------------------------------------------------------- M17 单一镜像双 tag
+_M17 = {}
+
+
+@step("given", r"目标类型 \"([^\"]+)\" 日期 tag \"([^\"]+)\"")
+def given_type_date(ctx, group, date_tag):
+    _M17["group"], _M17["date"] = group, date_tag
+
+
+@step("when", r"生成镜像引用集")
+def when_make_refs(ctx):
+    import pool_build as pb
+    _M17["refs"] = pb.tags_for(_M17["group"], _M17["date"])
+
+
+@step("then", r"池日期引用为 \"([^\"]+)\"")
+def then_pool_date(ctx, v):
+    assert _M17["refs"]["pool_date"] == v, _M17["refs"]
+
+
+@step("then", r"池固定引用为 \"([^\"]+)\"")
+def then_pool_stable(ctx, v):
+    assert _M17["refs"]["pool_stable"] == v, _M17["refs"]
+
+
+@step("then", r"载荷日期引用为 \"([^\"]+)\"")
+def then_meta_date(ctx, v):
+    assert _M17["refs"]["meta_date"] == v, _M17["refs"]
+
+
+@step("then", r"载荷固定引用为 \"([^\"]+)\"")
+def then_meta_stable(ctx, v):
+    assert _M17["refs"]["meta_stable"] == v, _M17["refs"]
+
+
+@step("when", r"执行固定标签同步（伪造 ctr-enc）")
+def when_sync_stable(ctx):
+    import pool_build as pb
+    calls = []
+
+    def fake_ce(args, cmd, capture=False):
+        calls.append(cmd)
+        return "ok" if capture else None
+
+    refs = pb.tags_for(_M17["group"], _M17["date"])
+    pb.sync_stable(fake_ce, refs["pool_date"], refs["pool_stable"])
+    _M17["calls"] = calls
+
+
+@step("then", r"ctr 调用序列共 2 步")
+def then_calls_len(ctx, n=None):
+    assert len(_M17["calls"]) == 2, _M17["calls"]
+
+
+@step("then", r"首步为 images tag 复制到 \"([^\"]+)\"")
+def then_first_tag(ctx, stable):
+    c = _M17["calls"][0]
+    assert c[:2] == ["images", "tag"] and c[-1] == stable, c
+
+
+@step("then", r"次步为 images push 推送 \"([^\"]+)\"")
+def then_second_push(ctx, stable):
+    c = _M17["calls"][1]
+    assert c[:2] == ["images", "push"] and c[-1] == stable, c
+
+
+@step("when", r"检查池构建参数缺省")
+def when_check_defaults(ctx):
+    import pool_build as pb
+    import argparse
+    src = Path(pb.__file__).read_text(encoding="utf-8")
+    _M17["default_tag"] = pb.DEFAULT_TAG if hasattr(pb, "DEFAULT_TAG") else None
+
+
+@step("then", r"缺省 tag 匹配正则 \"([^\"]+)\"")
+def then_default_tag(ctx, pattern):
+    import re
+    assert _M17.get("default_tag") and re.match(pattern, _M17["default_tag"]), _M17.get("default_tag")
+
+
+@step("when", r"检查工作流 tag 逻辑")
+def when_check_workflows(ctx):
+    root = Path(__file__).resolve().parents[1]
+    gp = (root / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+    ck = (root / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+    _M17["wf"] = {"gp": gp, "ck": ck}
+
+
+@step("then", r"group-pool 使用 date -u \+%Y%m%d 生成 tag")
+def then_gp_date(ctx):
+    assert "date -u +%Y%m%d" in _M17["wf"]["gp"]
+
+
+@step("then", r"group-pool 不再使用 run 号默认 tag")
+def then_gp_no_run(ctx):
+    assert "run-${GITHUB_RUN_NUMBER}" not in _M17["wf"]["gp"]
+
+
+@step("then", r"consumer-kit 构建并推送 manifests:kit 固定 tag")
+def then_ck_kit(ctx):
+    ck = _M17["wf"]["ck"]
+    assert "/manifests:kit" in ck and "docker push" in ck

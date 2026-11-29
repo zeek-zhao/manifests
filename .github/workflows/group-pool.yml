@@ -17,7 +17,7 @@ on:
         required: false
         default: "app"
       tag:
-        description: "镜像 tag（缺省 run-<run_number>）"
+        description: "镜像日期 tag（缺省 UTC 当日）"
         required: false
         default: ""
   workflow_call:
@@ -74,7 +74,7 @@ jobs:
           else
             GROUPS="$(cat config/pool-groups.txt 2>/dev/null || echo app)"
           fi
-          TAG="${TAG_IN:-run-${GITHUB_RUN_NUMBER}}"
+          TAG="${TAG_IN:-$(date -u +%Y%m%d)}"
           {
             echo "matrix={\"group\":$(printf '%s' "$GROUPS" | python3 -c 'import json,sys; print(json.dumps([g.strip() for line in sys.stdin.read().splitlines() for g in line.split("#",1)[0].strip().split(",") if g.strip()]))')}"
             echo "tag=$TAG"

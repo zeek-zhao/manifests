@@ -2,7 +2,7 @@
 #
 # 目的：消费者可能无法访问 manifests 仓库（国内网络）。本工作流把还原所需的全部组件
 # （pool_restore.py 纯标准库 + ctd-decoder 静态二进制 + 离线指引 + sha256 校验清单）
-# 打包为公开 OCI 镜像 ghcr.io/zeek-zhao/manifests-pool-kit:latest，
+# 打包为 OCI 镜像 ghcr.io/zeek-zhao/manifests（tag: kit-<日期> + 固定 kit），
 # 消费者/管理者 docker pull 后解包即得，无需 checkout 任何仓库。
 #
 # 密钥不进 kit（JWE 私钥仅离线分发，见 GUIDE-20261129-002 生产手册）。
@@ -58,8 +58,8 @@ jobs:
                 目标组镜像已 docker pull（或可直连 ghcr.io）。
 
           一、解包本套件
-            docker pull ghcr.io/zeek-zhao/manifests-pool-kit:latest
-            docker create --name kit ghcr.io/zeek-zhao/manifests-pool-kit:latest
+            docker pull ghcr.io/zeek-zhao/manifests:kit
+            docker create --name kit ghcr.io/zeek-zhao/manifests:kit
             docker cp kit:/kit ./pool-kit && docker rm kit
             cd pool-kit && sha256sum -c checksums.txt
 
@@ -97,14 +97,16 @@ jobs:
           COPY pool_restore.py pool_mirror.py ctd-decoder README.txt checksums.txt /kit/
           DOCKERFILE
           echo "${{ secrets.GH_PAT }}" | docker login ghcr.io -u zeek-zhao --password-stdin
-          docker build --provenance=false --sbom=false -t ghcr.io/zeek-zhao/manifests-pool-kit:latest kit/
-          docker push ghcr.io/zeek-zhao/manifests-pool-kit:latest
+          KIT_DATE=$(date -u +%Y%m%d)
+          docker build --provenance=false --sbom=false -t ghcr.io/zeek-zhao/manifests:kit-${KIT_DATE} -t ghcr.io/zeek-zhao/manifests:kit kit/
+          docker push ghcr.io/zeek-zhao/manifests:kit-${KIT_DATE}
+          docker push ghcr.io/zeek-zhao/manifests:kit
 
       - name: 回拉验证（kit 完整性）
         run: |
           set -euxo pipefail
-          docker pull ghcr.io/zeek-zhao/manifests-pool-kit:latest
-          docker create --name kitv --entrypoint /bin/true ghcr.io/zeek-zhao/manifests-pool-kit:latest
+          docker pull ghcr.io/zeek-zhao/manifests:kit
+          docker create --name kitv --entrypoint /bin/true ghcr.io/zeek-zhao/manifests:kit
           docker cp kitv:/kit ./kit-verify && docker rm kitv
           (cd kit-verify && sha256sum -c checksums.txt)
           test -x kit-verify/ctd-decoder && echo KIT_VERIFY_OK
