@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: 检出
         uses: actions/checkout@v4
+      - name: BDD 门禁（场景红则不构建，M16）
+        run: python3 -m unittest tests.test_bdd_features -v
 
       - name: 安装 Go 工具链（编译 ctd-decoder）
         uses: actions/setup-go@v5

@@ -5,8 +5,8 @@
 | 编号 | TSK-20261129-018-image-pool-package-public-and-bdd |
 | 版本 / 日期 | v1.0 / 2026-11-29 |
 | 编制 | AI Agent (zeek.zhao) |
-| 审核 | 待用户确认（决策点见 §4） |
-| 状态 | 待确认 |
+| 审核 | 已确认（2026-11-29：public 方案=维持 user 包+手动 UI；BDD 门禁加入 CI） |
+| 状态 | 已执行（BDD 基建落地；public 维持现状，调研结论存档） |
 | 分支 | image-pool-ghcr |
 
 ## 1. 任务
@@ -58,3 +58,12 @@
 
 - org 包 CI 推送后无需人工操作即匿名可拉（匿名 token 交换 200 + manifest 200）。
 - BDD：`python3 -m unittest tests.test_bdd_features -v` 全绿；CI 构建日志含 BDD 门禁步骤输出。
+
+## 6. 执行结果（v1.0 追记）
+
+- 用户决策：public 方案选「维持 user 包+手动 UI」（org 方案不实施，调研结论存档 §2）；BDD 门禁加入 CI=是。
+- BDD 基建：tests/bdd_runner.py（自 runner 移植，171 行标准库）+ tests/test_bdd_features.py 接线
+  + features/ 4 文件 11 场景（SC-M16-01~11）+ tests/bdd_steps_pool.py 步骤实现；
+  group-pool.yml / consumer-kit.yml 均插入「BDD 门禁」前置步骤（python3 -m unittest tests.test_bdd_features）。
+- 过程：红灯 11 错（无步骤）→ 步骤实现 9 绿 → 红灯驱动修正两处（SC-M16-05/06 缺 tmp 夹具、SC-M16-06 argv 缺 --meta）
+  → 门禁场景 SC-M16-11 驱动 workflow 改造 → 11/11 全绿（本地）。

@@ -59,6 +59,8 @@ jobs:
     steps:
       - name: 检出（读组清单）
         uses: actions/checkout@v4
+      - name: BDD 门禁（场景红则不构建，M16）
+        run: python3 -m unittest tests.test_bdd_features -v
 
       - name: 生成组矩阵与 tag
         id: split

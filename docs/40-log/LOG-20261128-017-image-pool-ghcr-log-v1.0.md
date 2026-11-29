@@ -121,3 +121,4 @@
 | v1.3 | 2026-11-29 | A8~A9：public 复验 PASS、robot/qt 组扩展全绿（run-26）、LFS 攻坚三连修、门禁分级修正、还原抽验 PASS |
 | v1.4 | 2026-11-29 | A10：M14 消费套件（kit）全绿、smoke 组 run-27 一次全绿、Excel 钉版三连修、还原明文分支补齐、全流程演练 6/6 |
 | v1.5 | 2026-11-29 | A11：git-mirror 布局 + pool_mirror 落位工具 + F-21 修复 + run-30/31 验证 |
+- A12 M16（2026-11-29）：任务书 TSK-20261129-018（public 化调研+方案对比：user 包 API 无解维持手动 UI（用户确认）、org+默认公开+PATCH 方案存档）；BDD 模式切换落地=runner 移植（repo-mirror-sync 自包含版）+4 feature 11 场景（SC-M16-01~11：pure_name/repo_url、load_group D3 拆分、redline_check、_materialize HEAD 校验、_write_xml、format 防呆、pool_scan 门禁分级/一致性/原子审计、CI 门禁自证）+双 workflow BDD 前置门禁；教训：runner 场景切分依赖每场景独立 @SC- tag（功能级 tag 会污染首场景 id=D-12 真相）；场景 argv 需与工具 argparse 必填项对齐（红灯驱动补 --meta）。
