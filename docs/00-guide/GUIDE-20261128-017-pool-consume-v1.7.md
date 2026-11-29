@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-20261128-017-pool-consume-v1.3 |
-| 版本 | v1.3（2026-11-29）：新增仓库本体落位工作流（git-mirror + pool_mirror，M15） |
+| 版本 | v1.7（2026-11-29）：统一版本号（文件名 v1.6 与内容版本 v1.3 漂移，本轮归一）+新增 D3 大仓独立镜像消费节（M20） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 组镜像池消费侧（DSN-20261128-017-v1.0） |
@@ -159,6 +159,19 @@ git clone file://$(pwd)/mirror/<仓>.git
 
 落位校验：`pool_mirror` 自动 `git rev-parse HEAD` 与池清单 `head` 字段比对（不一致拒绝落位），mirror 侧无需再手工校验哈希。sha256 对账在下载/解密阶段已内置。
 
+### 3.6 大仓独立镜像（D3，浅仓）
+
+超过 500MB 的仓库不进组池，按 `config/pool-big-whitelist.txt` 单独构建为
+`manifests:<组>-<仓>-big[-<YYYYMMDD>]`（如 `manifests:robot-apollo-big`）。
+
+浅仓语义：仅含 default 分支当前版本（depth-1 单分支），**无历史、无其他分支**；
+仓库本体格式与组池一致（git-mirror 裸仓），还原/落位工具完全相同，
+只是镜像内没有加密层（当前白名单仓均为 public），因此无需 --key/--decoder/--meta：
+
+    python3 pool_mirror.py --image ghcr.io/zeek-zhao/manifests:robot-apollo-big \
+      --repo apollo --mirror-root ~/mirror
+    预期：MIRROR_OK apollo -> ~/mirror/robot/apollo.git（manifest 标注 shallow:true）
+
 ## 4. 安全须知
 
 1. **密文公开 ≠ 明文公开**：加密层可被任何人下载，但没有 JWE 私钥无法解开（RFC 5652/JWE，RSA-2048）；私钥一旦泄漏，42 个私有仓的快照全部暴露——按最高等级保管（`.secrets/` 600，不落日志、不入库、不进聊天）；
@@ -182,6 +195,7 @@ git clone file://$(pwd)/mirror/<仓>.git
 | v1.1 | 2026-11-29 | 占位符表述规范化，状态更新 |
 | v1.2 | 2026-11-29 | 离线消费工作流重写（kit 套件为主线）；smoke 组 6 仓实测矩阵；public 明文还原免 key |
 | v1.3 | 2026-11-29 | 新增「3.5 仓库本体落位」：git-mirror 布局 + pool_mirror 落位/repo XML 工作流（M15） |
+| v1.7 | 2026-11-29 | 版本号归一（v1.3 后文件名已递进至 v1.6 但头/变更记录未同步——治理漂移修正）；新增「3.6 大仓独立镜像（D3 浅仓）」：big 镜像消费方式与 shallow 语义（M20） |
 变更记录：
 - v1.5（2026-11-29）：消费侧 FAQ 与边界澄清（消费机实测反馈）——①组镜像（含加密层）docker pull 在解包阶段失败属**预期行为**（daemon 无 ctd-decoder），还原/落位必须走 pool_restore.py/pool_mirror.py（ghcr HTTP API 直拉 blob 本地解密，不依赖 daemon）；仅 :kit 镜像可 docker pull+cp。②README.txt（kit 内）同步 FAQ。③tag 自动清理上线：CI 构建尾部自动保留「固定 tag+最近 3 个日期 tag」（SC-M17-07；本组旧日期 tag 自动删除，回滚窗口=最近 3 天）。
 

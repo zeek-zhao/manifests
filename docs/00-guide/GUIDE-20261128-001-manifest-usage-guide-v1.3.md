@@ -103,7 +103,8 @@ pre-commit run --all-files
 按组分发全部仓库的裸仓本体：
 
 ```bash
-# 离线落位（详见 GUIDE-20261128-017-pool-consume-v1.6）
+# 离线落位（详见 GUIDE-20261128-017-pool-consume-v1.7）
+# 大仓（>500MB，如 ApolloAuto/apollo）：独立镜像 manifests:robot-apollo-big（浅仓），同一套 pool_mirror 工具
 pool_mirror.py --image ghcr.io/zeek-zhao/manifests:<组> \
   --meta ghcr.io/zeek-zhao/manifests:<组>-meta \
   --all --mirror-root ~/mirror

@@ -6,6 +6,7 @@
 动态注入「可用镜像清单」（ghcr tags/list + pools-manifest 统计），
 保证 kit 内说明与 ghcr 实际产物一致。
 """
+from pathlib import Path
 import json
 
 HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线）
@@ -71,6 +72,19 @@ def render_readme(groups, date_tag=""):
         info = groups[g]
         lines.append("  manifests:%-14s %3d 个仓库（含 %d 个 private）" % (g, info["repos"], info.get("private", 0)))
         lines.append("  manifests:%-14s （历史日期 tag：%s-<YYYYMMDD>）" % (g + "-meta", g))
+    lines.append("")
+    lines.append("")
+    lines.append("  大仓独立镜像（D3，浅仓：仅 default 分支当前版本）：")
+    wl = Path("config/pool-big-whitelist.txt")
+    big = [ln.strip() for ln in (wl.read_text().splitlines() if wl.exists() else [])
+           if ln.strip() and not ln.strip().startswith("#")]
+    if big:
+        for ln in big:
+            g, _, rp = ln.partition(":")
+            pure = rp.rsplit("/", 1)[-1].replace(".git", "")
+            lines.append("  manifests:%-14s 浅仓本体（shallow，无需解密）" % ("%s-%s-big" % (g, pure)))
+    else:
+        lines.append("  （暂无）")
     lines.append("")
     lines.append("  共 %d 个组镜像（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
     lines.append("  各组内包含哪些仓库：还原或落位后见 pools-manifest.json；")

@@ -18,6 +18,7 @@ on:
       - ".github/workflows/consumer-kit.yml"
       - "tools/pool_restore.py"
       - "tools/pool_mirror.py"
+      - "tools/pool_kit.py"
 
 permissions:
   contents: read
