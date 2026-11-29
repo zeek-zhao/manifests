@@ -1,4 +1,4 @@
-# consumer-kit.yml — 消费套件镜像（离线消费场景，GUIDE-20261128-017-pool-consume v1.2）
+# consumer-kit.yml — 消费套件镜像（离线消费场景，GUIDE-20261128-017-pool-consume v1.6；README 清单=ghcr 实时查询）
 #
 # 目的：消费者可能无法访问 manifests 仓库（国内网络）。本工作流把还原所需的全部组件
 # （pool_restore.py 纯标准库 + ctd-decoder 静态二进制 + 离线指引 + sha256 校验清单）
