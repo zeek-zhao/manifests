@@ -28,8 +28,13 @@ done
 echo "OK: docker/curl/git/python3"
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
-key_dir_probe() {  # $1=候选目录 → 存在密钥则 echo 该目录
-  [ -n "$1" ] && { [ -f "$1/jwe.key" ] || [ -f "$1/key.txt" ]; } && echo "$1" && return 0
+key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归一）→ 命中则 echo 密钥所在目录
+  local p="${1//\\//}"
+  [ -n "$p" ] || return 1
+  if [ -f "$p" ]; then
+    case "$(basename "$p")" in jwe.key|key.txt) dirname "$p"; return 0;; *) return 1;; esac
+  fi
+  { [ -f "$p/jwe.key" ] || [ -f "$p/key.txt" ]; } && { echo "$p"; return 0; }
   return 1
 }
 KEY_FOUND=""
@@ -117,7 +122,7 @@ fi
 
 echo "== [4/6] 仓库清单（动态，来自镜像）=="
 # 全量清单缓存：逐组 --list（编号菜单与仓菜单共用，不二次 API）
-if [ -n "$GROUP_ARG" ]; then POOL_GROUPS=("$GROUP_ARG"); else
+if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
   GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.groups.txt" 2>"$TOOLS_DIR/.groups.err" || {
     echo "组清单获取失败："; cat "$TOOLS_DIR/.groups.err"; exit 1; }
   mapfile -t POOL_GROUPS < "$TOOLS_DIR/.groups.txt"
@@ -136,7 +141,7 @@ for g in "${POOL_GROUPS[@]}"; do
   fi
 done
 if [ -n "$GROUP_ARG" ]; then
-  SELECTED=("$GROUP_ARG"); MULTI=0
+  IFS=, read -ra SELECTED <<< "$GROUP_ARG"; MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
 else
   echo "可选组（编号，可多选：空格分隔如 1 2 3；回车=第 1 组）："
   while :; do
@@ -199,11 +204,17 @@ python3 "$TOOLS_DIR/pool_restore.py" "${RESTORE_ARGS[@]}"
   _ok_sum=$((_ok_sum+1))
 done
 echo "== 汇总：完成 $_ok_sum/${#SELECTED[@]} 组 =="
-GROUP="${SELECTED[0]}"
+IFS=, read -ra GROUP_ARR <<< "${GROUP_ARG:-}"; [ ${#GROUP_ARR[@]} -gt 0 ] || GROUP_ARR=("${SELECTED[@]}")
 OUT="$TOOLS_DIR/restore/$GROUP"
-if [ "$ASSUME_YES" = 0 ]; then read -rp "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/$GROUP/，repo file:// 可用）? [y/N]: " yn; fi
+if [ "$ASSUME_YES" = 0 ]; then read -rp "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/<组>/，repo file:// 可用）? [y/N]: " yn; else yn=y; fi
 if [ "${yn:-n}" = y ]; then
-  python3 "$TOOLS_DIR/pool_mirror.py" --image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --mirror-root "$TOOLS_DIR/mirror" --all --flat --fetch-base "file://$PWD/$TOOLS_DIR/mirror/$GROUP/"
-  echo "落位完成: $TOOLS_DIR/mirror/$GROUP/（清单 mirror-manifest.txt / pool-manifest.xml）"
+  MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"
+  for g in "${SELECTED[@]}"; do
+    echo "-- 落位 $g 组 --"
+    python3 "$TOOLS_DIR/pool_mirror.py" --image "manifests:$g" --meta "manifests:$g-meta" --mirror-root "$MIRROR_ROOT_ABS" --all --flat --fetch-base "file://$MIRROR_ROOT_ABS/"
+    echo "落位完成[$g]: $MIRROR_ROOT_ABS/（清单 mirror-manifest.txt / pool-manifest.xml）"
+  done
+  echo "提示: repo 工具在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录（如 ~/）中使用 file:// manifest；单仓可直接："
+  echo "  git clone file://$MIRROR_ROOT_ABS/<仓>.git"
 fi
-echo "完成。还原产物: $OUT；后续可用 repo init -u $PWD/$TOOLS_DIR/mirror/$GROUP/pool-manifest.xml && repo sync -l 或 git clone file://..."
+if [ "${yn:-n}" = y ]; then echo "完成。还原产物: $TOOLS_DIR/restore/<组>/；落位清单: $MIRROR_ROOT_ABS/mirror-manifest.txt"; else echo "完成。还原产物: $TOOLS_DIR/restore/<组>/（未落位，可重跑选 y）"; fi

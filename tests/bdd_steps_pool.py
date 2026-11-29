@@ -1113,7 +1113,7 @@ def step_then_key_retry(ctx):
 @step("then", r"密钥就绪路径兼容 jwe\.key 与 key\.txt")
 def step_then_key_ready(ctx):
     s = ctx["script"]
-    assert "key_dir_probe" in s and '-f "$1/jwe.key"' in s and '-f "$1/key.txt"' in s, "key 探测未兼容双文件名"
+    assert "key_dir_probe" in s and "jwe.key|key.txt" in s and "[ -f \"$p\" ]" in s, "key 探测未兼容双文件名"
 
 @step("then", r"脚本含 kit_ok 清单校验且缺失自动降级强制重取")
 def step_then_kit_ok(ctx):
@@ -1227,3 +1227,38 @@ def then_place_hint(ctx):
 def then_summary_hints(ctx):
     src = ctx["script"]
     assert "逐组小结" in src and "汇总" in src
+
+@step("then", r"安装器含多组落位循环（遍历已选组逐组落位）")
+def then_place_loop(ctx):
+    src = ctx["script"]
+    assert any("pool_mirror" in l and "manifests:$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
+    assert any("pool_mirror" in l and "manifests:$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
+
+
+@step("then", r"安装器含 fetch 基路径归一提示（abspath 且不含点斜杠拼接）")
+def then_fetch_abs(ctx):
+    src = ctx["script"]
+    assert "realpath" in src or "&& pwd" in src, "fetch 基路径未用绝对路径归一"
+
+
+@step("when", r"审视 pool_installer 模块源码")
+def when_view_installer_mod(ctx):
+    ctx["mod_src"] = ctx.get("script") or (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")  # 探测逻辑在 shell（[1/6] 早于 kit 解包）
+
+
+@step("then", r"密钥探测支持文件路径输入（jwe.key 或 key.txt 直接命中返回其目录）")
+def then_key_file(ctx):
+    src = ctx["mod_src"]
+    assert "[ -f \"$p\" ]" in src and "jwe.key|key.txt" in src, "密钥探测不支持文件路径"
+
+
+@step("then", r"密钥探测归一 Windows 反斜杠路径")
+def then_key_win(ctx):
+    src = ctx["mod_src"]
+    assert chr(92) + chr(92) + "//" in src or '${1//\\//}' in src, "Windows 路径归一缺失"
+
+
+@step("then", r"安装器含 WSL 挂载提示（mnt 下 repo 受限建议原生目录）与 git clone file 示例")
+def then_wsl_hint(ctx):
+    src = ctx["script"]
+    assert "/mnt" in src and "git clone file://" in src, "WSL 提示与 clone 示例缺失"
