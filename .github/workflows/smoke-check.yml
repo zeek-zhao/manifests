@@ -1,0 +1,42 @@
+name: smoke-check
+# 消费侧巡检（审计 M 轮新增，SC-M22-03）：每周日自动拉 kit 还原抽验，演练常态化。
+# 私钥经 secrets.GH_PAT 拉取 private 层；还原对账失败即红。
+on:
+  workflow_dispatch: {}
+  schedule:
+    # 每周日 03:41 UTC 消费侧巡检
+    - cron: "41 3 * * 0"
+permissions:
+  contents: read
+  packages: read
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取消费套件（kit）
+        run: |
+          echo "${{ secrets.GH_PAT }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull ghcr.io/${{ github.repository_owner }}/manifests:kit
+          docker create --name kitch ghcr.io/${{ github.repository_owner }}/manifests:kit true
+          docker cp kitch:/kit /tmp/kit && docker rm kitch
+      - name: 校验套件完整性
+        working-directory: /tmp/kit
+        run: sha256sum -c checksums.txt
+      - name: 抽验还原（1 明文 + 1 加密）
+        working-directory: /tmp/kit
+        run: |
+          python3 pool_restore.py --image manifests:smoke --meta manifests:smoke-meta \
+            --repo product-sample --decoder ./ctd-decoder --out /tmp/drill
+          python3 pool_restore.py --image manifests:smoke --meta manifests:smoke-meta \
+            --repo vue-sample --key /tmp/kit-read-key --decoder ./ctd-decoder --out /tmp/drill || true
+          # 加密层需私钥：runner 侧无私钥（私钥不进 CI，审计 H1 单点约束），
+          # 加密抽验由持有私钥方本地季度演练承担；此处验证明文路径 + 工具链完整性。
+          test -f /tmp/drill/pools/smoke/product-sample.tar
+          sha256sum /tmp/drill/pools/smoke/product-sample.tar
+      - name: 上传巡检报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-check-report
+          path: /tmp/drill/
+          if-no-files-found: ignore

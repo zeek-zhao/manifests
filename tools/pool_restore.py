@@ -189,23 +189,41 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
     p.add_argument("--meta", required=True, help="meta 镜像（同 tag + -meta）")
-    p.add_argument("--repo", required=True, help="要还原的仓库名（纯名）")
+    p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
+    p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
+    p.add_argument("--jobs", type=int, default=4, help="多仓并行线程数（默认 4）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
     p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
     p.add_argument("--out", default="restore", help="还原输出目录")
     args = p.parse_args(argv)
 
+    repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else ([args.repo] if args.repo else [])
+    if not repos or (args.repo and args.repos):
+        p.error("--repo 与 --repos 二选一且必填其一")
+    if len(repos) == 1:
+        _restore_one(args, repos[0])
+        return
+    # 多仓并行（M22/L3）：ThreadPoolExecutor，网络 IO 密集；每仓独立 work 子目录（ctd-decoder 无共享状态）
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = max(1, min(args.jobs, len(repos)))
+    print("并行还原 %d 仓 / %d 线程" % (len(repos), jobs))
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        list(ex.map(lambda r: _restore_one(args, r), repos))
+
+
+def _restore_one(args, repo):
+    """单仓还原 + 落盘 + 对账打印（多仓并行时每线程独立调用）。"""
     work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
     try:
         repo_path, pools_man, entry, tar_p = fetch_repo_tar(
-            args.image, args.meta, args.repo, key=args.key, decoder=args.decoder, work=work)
+            args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work)
         target = Path(args.out) / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(tar_p, target)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     got = hashlib.sha256(target.read_bytes()).hexdigest()
-    print("RESTORE_OK %s -> %s（sha256 %s… 对账一致）" % (args.repo, target, got[:16]))
+    print("RESTORE_OK %s -> %s（sha256 %s… 对账一致）" % (repo, target, got[:16]))
     # pools-manifest.json 随还原落盘，便于二次对账与追溯
     man_out = Path(args.out) / "pools-manifest.json"
     man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")

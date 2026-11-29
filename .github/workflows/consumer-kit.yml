@@ -42,21 +42,28 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.26"
+      - name: 缓存 imgcrypt/containerd 编译产物（SC-M22-05）
+        id: imgcrypt-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/imgcrypt-out
+          key: ${{ runner.os }}-imgcrypt-v2.0.3-ctd-decoder
 
       - name: 编译 ctd-decoder（imgcrypt v2.0.3，静态 linux-amd64）
         run: |
           set -euxo pipefail
           git clone -q --depth 1 -b v2.0.3 https://github.com/containerd/imgcrypt /tmp/imgcrypt-src
           cd /tmp/imgcrypt-src/cmd
-          GOPROXY=https://goproxy.cn,direct go build -o "$RUNNER_TEMP/ctd-decoder" ./ctd-decoder
-          test -x "$RUNNER_TEMP/ctd-decoder"
+          mkdir -p /tmp/imgcrypt-out
+          GOPROXY=https://goproxy.cn,direct go build -o /tmp/imgcrypt-out/ctd-decoder ./ctd-decoder
+          test -x /tmp/imgcrypt-out/ctd-decoder
 
       - name: 组装 kit 并校验
         run: |
           set -euxo pipefail
           mkdir -p kit
           cp tools/pool_restore.py tools/pool_mirror.py kit/
-          cp "$RUNNER_TEMP/ctd-decoder" kit/
+          cp /tmp/imgcrypt-out/ctd-decoder kit/
       - name: 生成 README（可用镜像清单 = ghcr 实时查询）
         env:
           GH_PAT: ${{ secrets.GH_PAT }}

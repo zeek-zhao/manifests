@@ -101,6 +101,14 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.26"
+      - name: 缓存 imgcrypt/containerd 编译产物（SC-M22-05）
+        id: imgcrypt-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/imgcrypt-out
+            /tmp/containerd-bin
+          key: ${{ runner.os }}-imgcrypt-v2.0.3-containerd-1.7.24
 
       - name: 原子 fetch + build（pool_build；大仓按 D3 自动跳过）
         run: |
@@ -113,25 +121,24 @@ jobs:
             --ctx "out/pool/$GROUP" --snapshot catalogs/manifests-excel-snapshot.json
 
       - name: 安装 imgcrypt ctr-enc（v2.0.3 编译）与 containerd 静态运行时
+        if: steps.imgcrypt-cache.outputs.cache-hit != 'true'
         run: |
           set -x
           git clone --depth 1 --branch v2.0.3 https://github.com/containerd/imgcrypt.git /tmp/imgcrypt-src
           cd /tmp/imgcrypt-src/cmd
-          mkdir -p /tmp/bin
-          go build -o /tmp/bin/ctr-enc ./ctr
-          sudo install -D /tmp/bin/ctr-enc /usr/local/bin/ctr-enc
+          mkdir -p /tmp/imgcrypt-out /tmp/containerd-bin
+          go build -o /tmp/imgcrypt-out/ctr-enc ./ctr
           CONTAINERD_VER=1.7.24
           curl -sfL --retry 3 --connect-timeout 30 \
             "https://github.com/containerd/containerd/releases/download/v${CONTAINERD_VER}/containerd-${CONTAINERD_VER}-linux-amd64.tar.gz" \
             -o /tmp/containerd.tgz
           ls -la /tmp/containerd.tgz
-          sudo mkdir -p /usr/local/containerd-pool
-          sudo tar -xzf /tmp/containerd.tgz -C /usr/local/containerd-pool
-          test -x /usr/local/containerd-pool/bin/containerd
+          tar -xzf /tmp/containerd.tgz -C /tmp/containerd-bin
+          test -x /tmp/containerd-bin/bin/containerd
 
       - name: 启动独立 containerd daemon（root + socket 放开给 runner 用户）
         run: |
-          sudo /usr/local/containerd-pool/bin/containerd \
+          sudo /tmp/containerd-bin/bin/containerd \
             --address /tmp/pool-containerd.sock --root /tmp/pool-root --state /tmp/pool-state \
             --log-level error > /tmp/pool-containerd.log 2>&1 &
           for i in $(seq 1 30); do
@@ -140,17 +147,17 @@ jobs:
           done
           sudo chmod 666 /tmp/pool-containerd.sock
           cat /tmp/pool-containerd.log || true
-          ctr-enc -a /tmp/pool-containerd.sock --namespace pool version
+          /tmp/imgcrypt-out/ctr-enc -a /tmp/pool-containerd.sock --namespace pool version
 
       - name: 定向加密 private 层（JWE；公钥 keys/jwe.pub）
         run: |
           python3 tools/pool_build.py --stage encrypt --group "$GROUP" --tag "$TAG" --ctx out/pool \
-            --ctr-enc ctr-enc --address /tmp/pool-containerd.sock
+            --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock
 
       - name: 红线自检 + push（encrypted 层未加密即拒绝）
         run: |
           python3 tools/pool_build.py --stage push --group "$GROUP" --tag "$TAG" --ctx out/pool \
-            --ctr-enc ctr-enc --address /tmp/pool-containerd.sock
+            --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock
 
       - name: meta 镜像（payloads 分发，消费侧零 go 依赖）
         run: |
