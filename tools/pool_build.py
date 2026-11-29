@@ -508,3 +508,83 @@ def prune_stale_tags(group, keep=3, pat=None, repo="zeek-zhao/manifests"):
             print("PRUNE_SKIP %s：%s" % (tag, exc))
     print("PRUNE_OK %s：删除 %d 个过期 tag" % (group, len(deleted)))
     return deleted
+
+
+# ---- M20 D3 大仓独立镜像（浅仓；公开仓明文直推）--------------------------
+
+def big_whitelist(text):
+    """白名单行 '组:owner/repo.git' -> [{group, path, image}]（image=组-纯名-big）。"""
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        group, path = line.split(":", 1)
+        pure = path.strip().rsplit("/", 1)[-1]
+        pure = pure[:-4] if pure.endswith(".git") else pure
+        out.append({"group": group.strip(), "path": path.strip(),
+                    "image": "%s-%s-big" % (group.strip(), pure)})
+    return out
+
+
+def big_tags(group, name, date_tag):
+    """大仓镜像双 tag：日期 + 固定。"""
+    return {"date": "%s-%s-big-%s" % (group, name, date_tag),
+            "stable": "%s-%s-big" % (group, name)}
+
+
+def big_manifest_entry(entry_in, date_tag):
+    """大仓 pools-manifest 条目：浅仓（仅 default 分支当前版本）、公开仓明文。"""
+    return {"group": entry_in["group"], "name": entry_in["name"],
+            "head": entry_in["head"], "date_tag": date_tag,
+            "shallow": True, "encrypted": False}
+
+
+def big_build(entry, date_tag, ctx_dir, jwe_pub=None):
+    """D3 大仓独立镜像构建（浅 clone default 分支 -> 裸仓 tar -> FROM scratch -> docker push）。
+    仅支持公开仓（明文直推）；返回 (镜像全名, pools-manifest dict)。"""
+    group, name = entry["group"], entry["name"]
+    url, _ = repo_url({"origin": entry["path"], "path": entry["path"]})
+    default = sh(["git", "ls-remote", "--symref", url, "HEAD"], capture=True)
+    branch = [ln.split("ref: refs/heads/")[1].split()[0] for ln in default.splitlines()
+              if "ref: refs/heads/" in ln][0]
+    bare = Path(ctx_dir) / name / "bare.git"
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ,
+               GIT_CONFIG_COUNT="3",
+               GIT_CONFIG_KEY_0="filter.lfs.process", GIT_CONFIG_VALUE_0="",
+               GIT_CONFIG_KEY_1="filter.lfs.smudge", GIT_CONFIG_VALUE_1="cat",
+               GIT_CONFIG_KEY_2="filter.lfs.required", GIT_CONFIG_VALUE_2="false")
+    sh(["git", "clone", "--depth", "1", "--single-branch", "--branch", branch,
+        url, str(bare)], env=env)
+    head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True).strip()
+    tars = Path(ctx_dir) / name / "pools" / ("%s-%s-big" % (group, name))
+    tars.mkdir(parents=True, exist_ok=True)
+    tar_p = tars / ("%s.tar" % name)
+    sh(["tar", "-C", str(bare), "-cf", str(tar_p), "."], capture=True)
+    sha = hashlib.sha256(tar_p.read_bytes()).hexdigest()
+    tags = big_tags(group, name, date_tag)
+    base = "ghcr.io/zeek-zhao/manifests"
+    image = "%s:%s" % (base, tags["date"])
+    man = {
+        "group": "%s-%s-big" % (group, name), "image": image,
+        "format": "git-mirror", "shallow": True,
+        "jwe_recipient": None,
+        "repos": [{"name": name, "path": "%s/%s" % (group, name), "path_name": name,
+                   "head": head, "sha256": sha, "size_bytes_est": tar_p.stat().st_size,
+                   "encrypted": False, "lfs_policy": "指针随池（浅仓）",
+                   "origin": entry["path"], "big": True}],
+    }
+    (tars / "pools-manifest.json").write_text(json.dumps(man, indent=1, ensure_ascii=False),
+                                              encoding="utf-8")
+    df = Path(ctx_dir) / name / "Dockerfile"
+    df.write_text("FROM scratch\n"
+                  "COPY pools/%s-%s-big/%s.tar /pools/\n"
+                  "COPY pools/%s-%s-big/pools-manifest.json /pools/\n"
+                  % (group, name, name, group, name), encoding="utf-8")
+    sh(["docker", "build", "-q", "-f", str(df), "-t", image, str(Path(ctx_dir) / name)])
+    stable = "%s:%s" % (base, tags["stable"])
+    sh(["docker", "tag", image, stable])
+    sh(["docker", "push", image])
+    sh(["docker", "push", stable])
+    return image, man

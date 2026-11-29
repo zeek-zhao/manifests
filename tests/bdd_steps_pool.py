@@ -22,6 +22,8 @@ if str(_TOOLS) not in sys.path:
 
 from bdd_runner import step  # noqa: E402
 
+import pool_build  # noqa: E402
+import pool_lfs  # noqa: E402
 from pool_build import load_group, pure_name, redline_check, repo_url  # noqa: E402
 import pool_mirror  # noqa: E402
 from pool_scan import scan  # noqa: E402
@@ -567,3 +569,49 @@ def then_mixed(ctx, a, b, c):
 def then_text2(ctx, a, b):
     tt = ctx.get("usage") or ctx.get("kit_wf") or ctx.get("consume") or ""
     assert a in tt and b in tt, "文本缺 %r/%r" % (a, b)
+
+# ---- M20 D3 大仓独立镜像 -------------------------------------------------
+
+@step('given', r'白名单文件内容 \"(.+)\"')
+def given_big_whitelist(ctx, content):
+    ctx["whitelist"] = content
+
+
+@step("when", r"解析大仓白名单")
+def when_parse_big(ctx):
+    ctx["big"] = pool_build.big_whitelist(ctx["whitelist"])
+
+
+@step('then', r'得到条目 组 \"(.+)\" 路径 \"(.+)\" 镜像名 \"(.+)\"')
+def then_big_entry(ctx, group, path, image):
+    ent = ctx["big"][0]
+    assert ent["group"] == group and ent["path"] == path, ent
+    assert ent["image"] == image, ent
+
+
+@step('given', r'大仓条目 组 \"(.+)\" 仓 \"(.+)\" 头指针 \"(.+)\"')
+def given_big_entry(ctx, group, repo, head):
+    ctx["big_entry_in"] = {"group": group, "name": repo, "head": head}
+
+
+@step('when', r'生成大仓清单条目')
+def when_big_entry(ctx):
+    ctx["big_entry"] = pool_build.big_manifest_entry(ctx["big_entry_in"], date_tag="20261129")
+
+
+@step('then', r'条目含 浅仓标记 \"(.+)\" 为真')
+def then_big_shallow(ctx, key):
+    assert ctx["big_entry"].get(key) is True
+
+
+@step('then', r'条目含 公开标记 \"(.+)\" 为假')
+def then_big_public(ctx, key):
+    assert ctx["big_entry"].get(key) is False
+
+
+@step('then', r'tag 名为 \"(.+)\" 与固定 \"(.+)\"')
+def then_big_tags(ctx, date_tag, stable):
+    tags = pool_build.big_tags(ctx["big_entry_in"]["group"], ctx["big_entry_in"]["name"],
+                               date_tag=ctx["big_entry"]["date_tag"])
+    assert tags["date"] == date_tag and tags["stable"] == stable, tags
+
