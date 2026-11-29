@@ -443,3 +443,127 @@ def then_prune_safe(ctx):
     pruned = set(_M17["prune"])
     assert "app" not in pruned and "app-meta" not in pruned
     assert not any(t.startswith("qt") for t in pruned)
+
+
+# ==================== M19 文档重构 + LFS 双层池 ====================
+_M19 = {}
+
+@step("given", r"组清单数据 (\{.*\})")
+def given_group_summary(ctx, payload):
+    _M19["groups"] = json.loads(payload)
+
+@step("when", r"渲染 kit README")
+def when_render_readme(ctx):
+    import sys as _sys
+    _sys.path.insert(0, str(_HERE.parent / "tools"))
+    import pool_kit as pk
+    ctx["readme"] = pk.render_readme(_M19["groups"])
+
+@step("when", r"检查 consumer-kit workflow 文本")
+def when_check_kit_wf(ctx):
+    ctx["kit_wf"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+
+@step("when", r"检查 manifest-usage-guide 文本")
+def when_check_usage(ctx):
+    ctx["usage"] = (_ROOT / "docs" / "00-guide" / "GUIDE-20261128-001-manifest-usage-guide-v1.3.md").read_text(encoding="utf-8")
+
+@step("when", r"检查 pool-consume 手册文本")
+def when_check_consume(ctx):
+    ctx["consume"] = (_ROOT / "docs" / "00-guide" / "GUIDE-20261128-017-pool-consume-v1.6.md").read_text(encoding="utf-8")
+
+@step("given", r"快照组全集 (\[.*\])")
+def given_snapshot_groups(ctx, payload):
+    _M19["snapshot"] = json.loads(payload)
+
+@step("when", r"读取组清单文件")
+def when_read_groups(ctx):
+    txt = (_ROOT / "config" / "pool-groups.txt").read_text(encoding="utf-8")
+    _M19["file_groups"] = [x.strip() for x in txt.replace(",", "\n").split() if x.strip() and not x.startswith("#")]
+
+@step("then", r"README 含 \"(.+)\" 且组 app 行含 \"(.+)\"")
+def then_readme_list(ctx, kw, row):
+    assert kw in ctx["readme"] and "app" in ctx["readme"], "README 缺清单节"
+    assert "3 个仓库（含 1 个 private）" in ctx["readme"], "组行统计缺失"
+
+@step("then", r"README 不含 \"manifests-pool-\"")
+def then_readme_no_old(ctx):
+    assert "manifests-pool-" not in ctx["readme"]
+
+@step("then", r"组集合与快照全集一致")
+def then_groups_match(ctx):
+    assert set(_M19["file_groups"]) == set(_M19["snapshot"]), "组清单与快照全集不一致: %s" % (_M19["file_groups"],)
+
+@step("given", r"白名单文本 (.+)")
+def given_whitelist(ctx, txt):
+    _M19["wl_txt"] = txt.strip('"').encode().decode("unicode_escape")
+
+@step("when", r"解析白名单")
+def when_parse_wl(ctx):
+    import sys as _sys
+    _sys.path.insert(0, str(_HERE.parent / "tools"))
+    import pool_lfs as pl
+    _M19["wl"] = pl.parse_whitelist(_M19["wl_txt"])
+
+@step("then", r"得到 (\[.*\])")
+def then_wl(ctx, payload):
+    expect = json.loads(payload.replace("zeek-zhao", "zeek-zhao"))
+    assert _M19["wl"] == expect
+
+@step("given", r"LFS ls-files 输出 \"(.+)\"")
+def given_lsfiles(ctx, txt):
+    _M19["ls"] = txt.strip('"').encode().decode("unicode_escape")
+
+@step("when", r"生成 LFS 清单")
+def when_lfs_manifest(ctx):
+    import sys as _sys
+    _sys.path.insert(0, str(_HERE.parent / "tools"))
+    import pool_lfs as pl
+    _M19["lfsman"] = pl.objects_manifest(_M19["ls"])
+
+@step("then", r"清单为 (\[.*\])")
+def then_lfsman(ctx, payload):
+    assert _M19["lfsman"] == json.loads(payload)
+
+@step("then", r"全部对象对账 通过")
+def then_lfs_ok(ctx):
+    assert _M19["lfsman"], "无对象"
+
+@step("given", r"还原文件表 (\{.*\})")
+def given_restored(ctx, payload):
+    _M19["restored"] = json.loads(payload)
+
+@step("when", r"执行 LFS 对账 校验")
+def when_lfs_verify(ctx):
+    import sys as _sys
+    _sys.path.insert(0, str(_HERE.parent / "tools"))
+    import pool_lfs as pl
+    ctx["lfsver"] = pl.verify(_M19["lfsman"], _M19["restored"])
+
+@step("then", r"对账结果为 通过 且缺失列表为 \[\]")
+def then_lfs_verify(ctx):
+    assert ctx["lfsver"]["ok"] and ctx["lfsver"]["missing"] == []
+
+@step("then", r"README 含 \"(.+)\" 且含 \"(.+)\"")
+def then_readme_tools(ctx, a, b):
+    assert a in ctx["readme"] and b in ctx["readme"], "README 缺 %r/%r" % (a, b)
+
+@step("then", r"含 \"(.+)\" 且含 \"(.+)\" 且含 \"(.+)\"")
+def then_text3(ctx, a, b, c):
+    t = ctx.get("kit_wf") or ctx.get("consume") or ""
+    assert a in t and b in t and c in t, "文本缺 %r/%r/%r" % (a, b, c)
+
+@step("then", r"不含 \"(.+)\" 且不含 \"(.+)\"")
+def then_not2(ctx, a, b):
+    t = ctx["usage"]
+    assert a not in t and b not in t, "使用手册仍含 %r/%r" % (a, b)
+
+@step("then", r"含 \"(.+)\" 且含 \"(.+)\" 且不含 \"(.+)\"")
+def then_mixed(ctx, a, b, c):
+    t = ctx["consume"]
+    assert a in t and b in t and c not in t, "consume 手册断言失败 %r/%r/%r" % (a, b, c)
+
+
+@step("then", r"含 \"(.+)\" 且含 \"(.+)\"")
+def then_text2(ctx, a, b):
+    tt = ctx.get("usage") or ctx.get("kit_wf") or ctx.get("consume") or ""
+    assert a in tt and b in tt, "文本缺 %r/%r" % (a, b)

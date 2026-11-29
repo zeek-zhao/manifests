@@ -51,52 +51,46 @@ jobs:
           mkdir -p kit
           cp tools/pool_restore.py tools/pool_mirror.py kit/
           cp "$RUNNER_TEMP/ctd-decoder" kit/
-          cat > kit/README.txt <<'EOF'
-          manifests 消费套件（离线工作流）
-          ==========================================
-          前提：python3.10+（标准库）；还原 private 仓库需 JWE 私钥（管理员离线分发）。
-
-          一、解包本套件
-            docker pull ghcr.io/zeek-zhao/manifests:kit
-            docker create --name kit ghcr.io/zeek-zhao/manifests:kit
-            docker cp kit:/kit ./pool-kit && docker rm kit
-            cd pool-kit && sha256sum -c checksums.txt
-
-          二、还原仓库（组镜像内仓库 tar；本工具直连 ghcr API，不需要 docker pull 组镜像）
-            python3 pool_restore.py \
-              --image ghcr.io/zeek-zhao/manifests:<组> \
-              --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
-              --repo <仓库名> \
-              [--key <私钥路径> --decoder ./ctd-decoder] \
-              --out restore/
-            预期：RESTORE_OK <仓库> -> restore/pools/<组>/<仓库>.tar（sha256 … 对账一致）
-            说明：<组> 为固定 tag（始终最新成功构建）；要取历史版本用日期 tag：
-                  ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD>
-                  public 仓（明文层）无需 --key/--decoder。
-
-          三、镜像仓库落位（池产物 format=git-mirror）
-            python3 pool_mirror.py \
-              --image ghcr.io/zeek-zhao/manifests:<组> \
-              --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
-              --all --key <私钥> --decoder ./ctd-decoder \
-              --mirror-root ~/mirror [--flat]
-            预期：MIRROR_OK <仓> -> ~/mirror/<组>/<仓>.git；生成 mirror-manifest-<组>.txt
-                  与 pool-manifest.xml（remote fetch 指向本地路径，repo sync --local-only 直接用）。
-
-          FAQ：
-          Q1  docker pull ghcr.io/zeek-zhao/manifests:<组> 报
-              "failed to get stream processor for ...encrypted: ctd-decoder not found"？
-          A1  这是预期行为，不是故障。组镜像含加密层（tar+gzip+encrypted），docker daemon
-              无法解包属正常。还原/落位请用本套件的 pool_restore.py / pool_mirror.py
-              （它们走 ghcr HTTP API 直拉层 blob 并本地解密，不依赖 docker daemon）。
-              只有 :kit 镜像（纯明文）可以直接 docker pull + docker cp。
-
-          Q2  --repo 指定的仓报"位于加密层，还原需 --key"？
-          A2  该仓属于 private 组（加密层），向管理员索取 JWE 私钥后加
-              --key <私钥> --decoder ./ctd-decoder 再执行。
-
-          完整文档：GUIDE-20261128-017-pool-consume（manifests 仓库 docs/00-guide/）。
-          EOF
+      - name: 生成 README（可用镜像清单 = ghcr 实时查询）
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          python3 - <<'PY'
+          import json, sys, os, urllib.request, base64
+          sys.path.insert(0, "tools")
+          from pool_kit import render_readme
+          repo = "zeek-zhao/manifests"
+          basic = base64.b64encode(("zeek-zhao:" + os.environ["GH_PAT"]).encode()).decode()
+          tok = json.load(urllib.request.urlopen(urllib.request.Request(
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo,
+              headers={"Authorization": "Basic %s" % basic}), timeout=30))["token"]
+          def get(url, accept=None):
+              h = {"Authorization": "Bearer %s" % tok}
+              if accept: h["Accept"] = accept
+              return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=30))
+          tags = set(get("https://ghcr.io/v2/%s/tags/list" % repo).get("tags", []))
+          ACC = ("application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json,"
+                 " application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json")
+          groups = [g.strip() for g in open("config/pool-groups.txt").read().replace(",", "\n").split()
+                    if g.strip() and not g.startswith("#")]
+          summary = {}
+          for g in sorted(groups):
+              if g not in tags:
+                  continue
+              try:
+                  man = get("https://ghcr.io/v2/%s/manifests/%s-meta" % (repo, g), ACC)
+                  if "manifests" in man and "layers" not in man:   # buildx attestation index
+                      real = [m for m in man["manifests"] if m.get("platform", {}).get("architecture") != "unknown"]
+                      man = get("https://ghcr.io/v2/%s/manifests/%s" % (repo, real[0]["digest"]),
+                                "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json")
+                  pm = get("https://ghcr.io/v2/%s/blobs/%s" % (repo, man["layers"][-1]["digest"]))
+                  repos = pm.get("repos", [])
+                  summary[g] = {"repos": len(repos),
+                                "private": sum(1 for r in repos if r.get("encrypted"))}
+              except Exception as exc:  # noqa: BLE001 单组失败不阻断
+                  summary[g] = {"repos": -1, "private": 0, "note": str(exc)[:60]}
+          open("kit/README.txt", "w", encoding="utf-8").write(render_readme(summary))
+          PY
           (cd kit && sha256sum pool_restore.py pool_mirror.py ctd-decoder README.txt > checksums.txt)
           (cd kit && sha256sum -c checksums.txt)
           ls -la kit/

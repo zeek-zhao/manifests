@@ -5,7 +5,7 @@
 | 编号 | DSN-20261129-001-lfs-pool-plan-v1.0 |
 | 版本 | v1.0（2026-11-29） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
-| 状态 | **已批准**（2026-11-29 用户确认决策点全部同意；实施排在主链 git-mirror 收口后按 §6 复用主链执行） |
+| 状态 | **已批准·机制层落地**（M19：白名单/对象清单/OID 对账 25 测试全绿；CLI 接线按 §6 复用主链，待首个白名单仓登记时实施——已知唯一实例 autoware2020-course 上游 LFS 404 不可用） |
 | 适用 | 满足 Git LFS 条件的仓库纳入镜像池的处理规划 |
 | 关联 | DSN-20261128-017（主方案，D1~D6 决策沿用）、GUIDE-20261129-001（操作手册） |
 
@@ -85,3 +85,8 @@
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-11-29 | 首版：选型（推荐独立镜像）、双层体系、触发方式、风险与决策点；暂缓实施 |
+## 8. M19 实施记录
+
+- 机制层已交付：`tools/pool_lfs.py`（parse_whitelist/objects_manifest/verify，SC-M19-05~07 红灯驱动）+ `config/pool-lfs-whitelist.txt`（空模板：登记格式与已知不可用实例说明）。
+- CLI 接线（`--lfs-repo` 构建 / `--lfs` 还原回填）待首个白名单仓登记时实施：复用主链 stage_fetch（禁 filter）/stage_encrypt（private 层 JWE）/redline_check/stage_push·meta（sync_stable 固定 tag），镜像 tag=`<组>-<仓>-lfs[-<date>]`；还原侧 OID=sha256 天然对账后按 path 回填 `.git/lfs/objects/`。
+- 未实施原因（诚实记录）：当前无可用白名单仓（唯一已知实例上游 LFS 404），接线代码无法端到端验证；不在无验证条件下上线未验证代码。
