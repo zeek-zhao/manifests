@@ -75,15 +75,39 @@ PULL_REF="${MIRROR:+$MIRROR/}ghcr.io/zeek-zhao/manifests"
 
 echo "== [3/6] 拉取工具包并解出 =="
 IMG_REF="${KIT_REF:-${PULL_REF}:kit${DATE_TAG:+-$DATE_TAG}}"
-if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then echo "复用 $TOOLS_DIR（--force 重取）";
-else
+# 完整性校验（M26-01：关键文件缺失自动降级强制重取；M26-02：复用时 checksums 仅警告）
+KIT_FILES="pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh ctd-decoder README.txt checksums.txt"
+kit_ok() { for f in $KIT_FILES; do [ -f "$TOOLS_DIR/$f" ] || return 1; done; return 0; }
+if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
+  if ! kit_ok; then
+    echo "检测到 $TOOLS_DIR 不完整（缺关键文件，可能为密钥放置目录或旧版布局）——自动降级为强制重取"
+    FORCE=1
+  elif ! (cd "$TOOLS_DIR" && sha256sum -c checksums.txt >/dev/null 2>&1); then
+    echo "警告: 复用目录 checksums 校验未通过（跨机拷贝差异请忽略）；如异常可用 --force 重取"
+  fi
+fi
+if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
   mkdir -p "$TOOLS_DIR"
-  docker pull -q "$IMG_REF" || echo "（远端拉取失败，尝试使用本地已有镜像）"
-  docker create --name pool-installer-tmp "$IMG_REF" true >/dev/null
-  docker cp pool-installer-tmp:/kit/. "$TOOLS_DIR/"
-  docker rm pool-installer-tmp >/dev/null
-  (cd "$TOOLS_DIR" && sha256sum -c checksums.txt)
+  while :; do
+    docker pull -q "$IMG_REF" || echo "（远端拉取失败，尝试使用本地已有镜像）"
+    if docker create --name pool-installer-tmp "$IMG_REF" true >/dev/null 2>&1 \
+       && docker cp pool-installer-tmp:/kit/. "$TOOLS_DIR/" \
+       && docker rm pool-installer-tmp >/dev/null; then
+      break
+    fi
+    docker rm -f pool-installer-tmp >/dev/null 2>&1 || true
+    [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包重取失败即退出"; exit 1; }
+    read -rp "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
+    case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
+  done
+  (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"
   echo "工具已就绪: $TOOLS_DIR"
+  # 密钥保留提示（M26-03：解包为合并拷贝，用户放置的 key 不受影响）
+  if [ -f "$TOOLS_DIR/key.txt" ] || [ -f "$TOOLS_DIR/jwe.key" ]; then
+    echo "密钥保留: $TOOLS_DIR 中的 key.txt / jwe.key 未被覆盖——加密仓可还原"
+  fi
+else
+  echo "复用 $TOOLS_DIR（--force 重取）"
 fi
 
 echo "== [4/6] 仓库清单（动态，来自镜像）=="

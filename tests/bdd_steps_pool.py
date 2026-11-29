@@ -1112,3 +1112,22 @@ def step_then_key_retry(ctx):
 def step_then_key_ready(ctx):
     s = ctx["script"]
     assert "key_ready" in s and '-f "$TOOLS_DIR/jwe.key"' in s and '-f "$TOOLS_DIR/key.txt"' in s, "key_ready 未兼容双文件名"
+
+@step("then", r"脚本含 kit_ok 清单校验且缺失自动降级强制重取")
+def step_then_kit_ok(ctx):
+    s = ctx["script"]
+    for want in ("kit_ok()", "KIT_FILES=", "自动降级为强制重取"):
+        assert want in s, "缺完整性校验要素: %s" % want
+
+
+@step("then", r"脚本含复用 checksums 校验且不通过仅警告")
+def step_then_reuse_sha(ctx):
+    s = ctx["script"]
+    assert "checksums.txt >/dev/null 2>&1" in s and "警告: 复用目录 checksums 校验未通过" in s, "缺复用校验警告"
+
+
+@step("then", r"脚本含重取失败 r/q 重试入口与密钥保留提示")
+def step_then_retry_key(ctx):
+    s = ctx["script"]
+    for want in ("重试(r) 或 退出(q)", "密钥保留", "key.txt"):
+        assert want in s, "缺重取交互要素: %s" % want
