@@ -111,6 +111,7 @@ def load_group(snapshot_path, group, big_mb):
             "platform": r.get("platform", "github"),
             "encrypted": str(r.get("仓库属性", "")).strip() == "private",
             "size_mb": size,
+            "purpose": str(r.get("purpose") or "").strip(),  # M23：用途随 manifest 分发
         }
         if size > big_mb:
             item["reason"] = "超大仓独立镜像按需拉取（D3 决策）"
@@ -218,6 +219,8 @@ def stage_build(args, entries, image):
                 "path": "pools/%s/%s.tar" % (args.group, ent["name"]),
                 "encrypted": ent["encrypted"],
                 "sha256": ent["sha256"],
+                # M23/SC-M23-07：用途说明随池分发（数据源=Excel snapshot purpose 列，供 installer 展示）
+                "purpose": ent.get("purpose", ""),
             }
             for i, ent in enumerate(entries)
         ],
@@ -472,6 +475,13 @@ def _ghcr_api_token(pat, repo):
         headers={"Authorization": "Basic %s" % basic})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)["token"]
+
+
+def inject_purpose(entry, purpose):
+    """M23/SC-M23-07：pools-manifest 条目注入用途说明（数据源=Excel snapshot purpose 列）。"""
+    entry = dict(entry)
+    entry["purpose"] = purpose or ""
+    return entry
 
 
 def extra_stale_tags(all_tags, keep=3):

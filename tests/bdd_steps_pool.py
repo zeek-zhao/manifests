@@ -27,6 +27,7 @@ import pool_lfs  # noqa: E402
 from pool_build import load_group, pure_name, redline_check, repo_url  # noqa: E402
 import pool_mirror  # noqa: E402
 from pool_scan import scan, split_hits as scan_mod_split_hits  # noqa: E402
+import pool_installer as installer_mod  # noqa: E402
 
 
 # ---------------------------------------------------------------- pool_build
@@ -882,3 +883,153 @@ def when_check_cache(ctx):
 @step("then", r"group-pool 含 (.+) 且 consumer-kit 含 (.+)")
 def then_cache_present(ctx, a, b):
     assert a.strip('"\'') in ctx["grouppool"] and b.strip('"\'') in ctx["kitwf"], (a, b)
+
+
+# ===== M23 独立交付安装器（SC-M23-01~08）=====
+
+@step("given", r"代理列表文件 (.+)")
+def given_mirror_file(ctx, payload):
+    d = Path(ctx.setdefault("tmpdir", tempfile.mkdtemp(prefix="bdd-m23-")))
+    f = d / "pool-mirrors.txt"
+    f.write_text(payload.strip('"').replace("\\n", "\n"), encoding="utf-8")
+    ctx["mirror_text"] = f.read_text(encoding="utf-8")
+
+
+@step("when", r"解析代理列表")
+def when_parse_mirrors(ctx):
+    ctx["mirrors"] = installer_mod.parse_mirrors(ctx["mirror_text"])
+
+
+@step("then", r"首项为 (\S+) 且共 (\d+) 项")
+def then_mirror_first(ctx, first, n):
+    first = first.strip('"')
+    assert ctx["mirrors"][0][0] == first, ctx["mirrors"]
+    assert len(ctx["mirrors"]) == int(n), ctx["mirrors"]
+
+
+@step("when", r"改写镜像地址 (\S+) 用代理 (\S+)")
+def when_rewrite_image(ctx, img, mirror):
+    ctx["rewritten"] = installer_mod.rewrite_image(mirror.strip('"\''), img)
+
+
+@step("when", r"改写 API 地址 (\S+) 用代理 (\S+)")
+def when_rewrite_api(ctx, url, mirror):
+    ctx["rewritten"] = installer_mod.rewrite_api(mirror.strip('"\''), url)
+
+
+@step("then", r"结果为 (\S+)")
+def then_result(ctx, expected):
+    assert ctx["rewritten"] == expected, ctx["rewritten"]
+
+
+@step("when", r"读取仓库默认代理列表")
+def when_default_mirrors(ctx):
+    ctx["default_mirrors"] = installer_mod.parse_mirrors(
+        (_ROOT / "config" / "pool-mirrors.txt").read_text(encoding="utf-8"))
+
+
+@step("then", r"含条目 (\S+) 且位于首位")
+def then_default_first(ctx, prefix):
+    prefix = prefix.strip('"')
+    assert ctx["default_mirrors"], "默认列表为空"
+    assert ctx["default_mirrors"][0][0] == prefix, ctx["default_mirrors"]
+
+
+@step("given", r"池清单 夹具 (.+)")
+def given_pools_man(ctx, payload):
+    ctx["pools_man"] = json.loads(payload)
+
+
+@step("when", r"组装展示清单")
+def when_build_display(ctx):
+    ctx["display"] = installer_mod.build_display(ctx["pools_man"])
+
+
+@step("then", r"输出含 (\S+ / \S+ / \S+) 且含 (\S+ / \S+ / \S+)")
+def then_display_rows(ctx, a, b):
+    a, b = a.strip('"'), b.strip('"')
+    lines = [r[0] for r in ctx["display"]]
+    assert any(a == l for l in lines), lines
+    assert any(b == l for l in lines), lines
+
+
+@step("then", r"加密仓标记为 (\[.*\])")
+def then_encrypted_list(ctx, expected):
+    enc = [r[1] for r in ctx["display"] if r[2]]
+    assert enc == json.loads(expected), enc
+
+
+@step("given", r"可选仓 (\[.*\])")
+def given_names(ctx, payload):
+    ctx["names"] = json.loads(payload)
+
+
+@step("when", r"解析勾选 (.+) 默认全选 (True|False)")
+def when_parse_selection(ctx, spec, default_all):
+    ctx["picked"] = installer_mod.parse_selection(spec.strip('"'), ctx["names"], default_all == "True")
+
+
+@step("then", r"勾选结果为 (\[.*\])")
+def then_picked(ctx, expected):
+    assert ctx["picked"] == json.loads(expected), ctx["picked"]
+
+
+@step("given", r"勾选仓 (\[.*\]) 清单含加密标记 (\[.*\])")
+def given_selected_enc(ctx, sel, enc):
+    ctx["selected"] = json.loads(sel)
+    ctx["enc_names"] = json.loads(enc)
+
+
+@step("when", r"生成密钥提示")
+def when_key_notice(ctx):
+    ctx["notice"] = installer_mod.key_notice(ctx["selected"], ctx["enc_names"])
+
+
+@step("then", r"提示含 (\S+) 且含 (\S+) 且含 (\S+)")
+def then_notice(ctx, a, b, c):
+    a, b, c = (x.strip('"') for x in (a, b, c))
+    assert a in ctx["notice"] and b in ctx["notice"] and c in ctx["notice"], ctx["notice"]
+
+
+@step("given", r"组镜像尾层清单 夹具 (.+)")
+def given_tail_manifest(ctx, payload):
+    ctx["tail_man"] = json.loads(payload)
+
+
+@step("when", r"执行清单列举")
+def when_list_manifest(ctx):
+    rows = installer_mod.build_display(ctx["tail_man"])
+    ctx["list_out"] = "\n".join("组: %s" % ctx["tail_man"].get("group") for _ in [0]) + "\n" + "\n".join(r[0] for r in rows)
+
+
+@step("then", r"清单输出 含 (.+) 与 (.+) 与 (.+)")
+def then_list_out(ctx, a, b, c):
+    a, b, c = (x.strip('"') for x in (a, b, c))
+    assert a in ctx["list_out"] and b in ctx["list_out"] and c in ctx["list_out"], ctx["list_out"]
+
+
+@step("given", r"快照仓 (\S+) 用途 (.+) 条目 (.+)")
+def given_entry_purpose(ctx, name, purpose, payload):
+    ctx["entry_in"] = json.loads(payload)
+    ctx["purpose"] = purpose.strip('"')
+
+
+@step("when", r"注入用途")
+def when_inject(ctx):
+    ctx["entry_out"] = pool_build.inject_purpose(ctx["entry_in"], ctx["purpose"])
+
+
+@step("then", r"条目 purpose 为 (.+)")
+def then_purpose(ctx, expected):
+    assert ctx["entry_out"]["purpose"] == expected.strip('"'), ctx["entry_out"]
+
+
+@step("when", r"审视 kit 打包步骤")
+def when_check_kit_files(ctx):
+    ctx["kit"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"kit 清单含 (.+?) 且含 (.+?) 且含 (.+?) 且含 (.+)")
+def then_kit_v2(ctx, a, b, c, d):
+    a, b, c, d = (x.strip('"') for x in (a, b, c, d))
+    assert a in ctx["kit"] and b in ctx["kit"] and c in ctx["kit"] and d in ctx["kit"], (a, b, c, d)

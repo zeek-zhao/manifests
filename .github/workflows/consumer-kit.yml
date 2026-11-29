@@ -23,6 +23,8 @@ on:
       - ".github/workflows/consumer-kit.yml"
       - "tools/pool_restore.py"
       - "tools/pool_mirror.py"
+      - "tools/pool_installer.py"
+      - "tools/pool_mirror.py"
       - "tools/pool_kit.py"
 
 permissions:
@@ -62,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p kit
-          cp tools/pool_restore.py tools/pool_mirror.py kit/
+          cp tools/pool_restore.py tools/pool_mirror.py pool-installer.sh kit/
           cp /tmp/imgcrypt-out/ctd-decoder kit/
       - name: 生成 README（可用镜像清单 = ghcr 实时查询）
         env:
@@ -110,7 +112,7 @@ jobs:
                   summary[g] = {"repos": -1, "private": 0, "note": str(exc)[:60]}
           open("kit/README.txt", "w", encoding="utf-8").write(render_readme(summary))
           PY
-          (cd kit && sha256sum pool_restore.py pool_mirror.py ctd-decoder README.txt > checksums.txt)
+          (cd kit && sha256sum pool_restore.py pool_mirror.py pool-installer.sh ctd-decoder README.txt > checksums.txt)
           (cd kit && sha256sum -c checksums.txt)
           ls -la kit/
 
@@ -119,7 +121,7 @@ jobs:
           set -euxo pipefail
           cat > kit/Dockerfile <<'DOCKERFILE'
           FROM scratch
-          COPY pool_restore.py pool_mirror.py ctd-decoder README.txt checksums.txt /kit/
+          COPY pool_restore.py pool_mirror.py pool-installer.sh ctd-decoder README.txt checksums.txt /kit/
           DOCKERFILE
           echo "${{ secrets.GH_PAT }}" | docker login ghcr.io -u zeek-zhao --password-stdin
           KIT_DATE=$(date -u +%Y%m%d)

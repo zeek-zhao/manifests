@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""pool_installer.py — 独立交付安装器纯逻辑库（TSK-20261129-022）。
+
+bash 壳（pool-installer.sh）负责环境自检/docker 拉取解包/交互菜单；
+本模块提供可测试的纯函数：代理列表解析与 URL 改写、展示清单组装、
+勾选解析（含默认全选）、密钥提示文案。全部标准库，无网络调用。
+"""
+
+DEFAULT_MIRROR_FIRST = "ghcr.nju.edu.cn"  # 用户指定必选项（南京大学）
+
+
+def parse_mirrors(text):
+    """解析代理列表：非注释非空行 `前缀 说明` → [(prefix, desc)]，保持文件顺序。"""
+    out = []
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        parts = ln.split(None, 1)
+        out.append((parts[0], parts[1] if len(parts) > 1 else ""))
+    return out
+
+
+def rewrite_image(mirror, image_ref):
+    """docker pull 地址改写：ghcr.io/owner/name:tag → mirror/owner/name:tag。"""
+    if not mirror:
+        return image_ref
+    return image_ref.replace("ghcr.io/", mirror + "/", 1)
+
+
+def rewrite_api(mirror, api_url):
+    """ghcr API/blob 地址改写：https://ghcr.io/v2/... → https://mirror/v2/...。"""
+    if not mirror:
+        return api_url
+    return api_url.replace("https://ghcr.io", "https://" + mirror, 1)
+
+
+def build_display(pools_man):
+    """组装展示清单：[(行文本, name, encrypted)]；行=组 / 仓 / 用途。"""
+    group = pools_man.get("group", "")
+    rows = []
+    for r in pools_man.get("repos", []):
+        purpose = r.get("purpose") or "（用途未登记）"
+        rows.append(("%s / %s / %s" % (group, r["name"], purpose), r["name"], bool(r.get("encrypted"))))
+    return rows
+
+
+def parse_selection(spec, names, default_all=True):
+    """勾选解析：空串=默认全选（default_all）；否则按 1 起始序号（支持逗号/范围 a-b）。"""
+    spec = (spec or "").strip()
+    if not spec:
+        return list(names) if default_all else []
+    picked = set()
+    for tok in spec.replace("，", ",").split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if "-" in tok:
+            a, b = tok.split("-", 1)
+            for i in range(int(a), int(b) + 1):
+                picked.add(i)
+        else:
+            picked.add(int(tok))
+    return [names[i - 1] for i in sorted(picked) if 1 <= i <= len(names)]
+
+
+def key_notice(selected, encrypted_names):
+    """加密仓密钥提示文案：分发渠道=管理者备份仓库（URL 由管理者提供）。"""
+    enc = [n for n in selected if n in set(encrypted_names)]
+    if not enc:
+        return ""
+    return ("所选包含加密仓：%s\n"
+            "需要 JWE 私钥（jwe.key，PKCS8）。密钥分发渠道=管理者的备份仓库（地址由管理者提供）。\n"
+            "取得后存放 ./pool-tools/jwe.key（权限 600）。公开仓无需密钥。" % "、".join(enc))

@@ -18,6 +18,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ import tempfile
 import urllib.request
 import urllib.error
 from pathlib import Path
+
+GHCR_BASE = os.environ.get("GHCR_BASE", "https://ghcr.io")  # M23：installer 经 env 注入 mirror 前缀
 
 
 def http_json(url, token=None, accept=(
@@ -42,12 +45,40 @@ def http_json(url, token=None, accept=(
         return json.load(resp)
 
 
-def ghcr_token(image_repo):
-    """匿名 token 优先；403（包仍 private）时回退 GH_PAT。"""
-    url = "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % image_repo
+def _registry_token(token_url):
+    """标准 registry token 交换：401 时按 WWW-Authenticate realm 重试（M23 mirror 通道）。"""
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp:
-            return json.load(resp)["token"], "anonymous"
+        with urllib.request.urlopen(token_url, timeout=30) as resp:
+            data = json.load(resp)
+            return data.get("token") or data.get("access_token", ""), "anonymous"
+    except urllib.error.HTTPError as e:
+        query = token_url.split("?", 1)[1] if "?" in token_url else ""
+        fallbacks = []
+        if e.code == 401:  # 标准 realm 发现（WWW-Authenticate: Bearer realm="…"）
+            realm_hdr = (e.headers or {}).get("WWW-Authenticate", "")
+            m = re.search(r'realm="([^"]+)"', realm_hdr)
+            if m:
+                sep = "&" if "?" in m.group(1) else "?"
+                fallbacks.append(m.group(1) + sep + "scope=" + urllib.parse.quote(
+                    token_url.split("scope=")[1].split("&")[0], safe=""))
+        elif e.code == 403:  # daocloud 约定：token 端点在 /auth/token
+            fallbacks.append(GHCR_BASE + "/auth/token" + ("?" + query if query else ""))
+        for fallback_url in fallbacks:
+            try:
+                with urllib.request.urlopen(fallback_url, timeout=30) as resp:
+                    data = json.load(resp)
+                    return data.get("token") or data.get("access_token", ""), "mirror"
+            except urllib.error.HTTPError:
+                continue
+        raise
+
+
+def ghcr_token(image_repo):
+    """匿名 token 优先（ghcr 直连或 mirror=GHCR_BASE）；mirror realm 发现；
+    403（包仍 private）回退 GH_PAT。"""
+    url = GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % image_repo
+    try:
+        return _registry_token(url)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403) and os.environ.get("GH_PAT"):
             basic = base64.b64encode(("zeek-zhao:%s" % os.environ["GH_PAT"]).encode()).decode()
@@ -118,11 +149,11 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
         if not quiet:
             print("token: %s" % mode)
 
-        man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (repo_path, ref), tok)
+        man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
         # 尾层 = pools-manifest.json（FROM scratch 尾层 COPY）
         tail = man["layers"][-1]
         tail_blob = work / "tail.tar"
-        http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, tail_blob)
+        http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, tail_blob)
         with tarfile.open(tail_blob) as tf:
             member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
             pools_man = json.load(tf.extractfile(member))
@@ -140,18 +171,18 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             if not key:
                 raise RuntimeError("仓库 %s 位于加密层，还原需 --key <JWE 私钥>" % repo)
             meta_tok = ghcr_token(meta_path)[0]
-            meta_man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (meta_path, meta_ref), meta_tok)
+            meta_man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (meta_path, meta_ref), meta_tok)
             if "layers" not in meta_man and "manifests" in meta_man:
                 # buildx attestation index：取目标平台单 manifest 再拉一层
                 cand = [m for m in meta_man["manifests"]
                         if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
                 if len(cand) != 1:
                     raise RuntimeError("meta 镜像 index 无法唯一定位目标 manifest（%d 候选）" % len(cand))
-                meta_man = http_json("https://ghcr.io/v2/%s/manifests/%s"
+                meta_man = http_json(GHCR_BASE + "/v2/%s/manifests/%s"
                                      % (meta_path, cand[0]["digest"]), meta_tok)
             meta_layer = meta_man["layers"][0]
             meta_blob = work / "meta.tar"
-            http_blob("https://ghcr.io/v2/%s/blobs/%s" % (meta_path, meta_layer["digest"]), meta_tok, meta_blob)
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (meta_path, meta_layer["digest"]), meta_tok, meta_blob)
             with tarfile.open(meta_blob) as tf:
                 for m in tf.getmembers():
                     tf.extract(m, work, filter="data")
@@ -161,12 +192,12 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
                     payload_bin.name,
                     [p.name for p in (work / "payloads").glob("*.bin")]))
             enc_blob = work / "enc-layer.bin"
-            http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob)
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob)
             dec_tar = work / "dec-layer.tar"
             decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
         else:
             dec_tar = work / "plain-layer.bin"
-            http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, dec_tar)
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, dec_tar)
 
         # 每仓一层：层 blob 解包后，仓 tar 位于镜像 fs 内的 entry["path"]——对账对象是它
         ex = work / "extracted"
@@ -188,7 +219,8 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
-    p.add_argument("--meta", required=True, help="meta 镜像（同 tag + -meta）")
+    p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；--list 模式可省）")
+    p.add_argument("--list", action="store_true", help="只列组/仓清单（名称/用途/加密标记），不还原")
     p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
     p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
     p.add_argument("--jobs", type=int, default=4, help="多仓并行线程数（默认 4）")
@@ -197,6 +229,9 @@ def main(argv=None):
     p.add_argument("--out", default="restore", help="还原输出目录")
     args = p.parse_args(argv)
 
+    if args.list:
+        _list_manifest(args.image)
+        return
     repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else ([args.repo] if args.repo else [])
     if not repos or (args.repo and args.repos):
         p.error("--repo 与 --repos 二选一且必填其一")
@@ -228,6 +263,49 @@ def _restore_one(args, repo):
     man_out = Path(args.out) / "pools-manifest.json"
     man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")
     print("manifest -> %s" % man_out)
+
+
+
+def _list_manifest(image):
+    """--list：拉组镜像尾层 pools-manifest.json 打印组/仓/用途（不还原）。"""
+    import json as _json
+    import urllib.request as _rq
+    full = image if "/" in image.rsplit(":", 1)[0] else "ghcr.io/zeek-zhao/" + image
+    repo_path = full.rsplit(":", 1)[0].replace("https://", "")
+    ref = full.rsplit(":", 1)[1]
+    tok_q = GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % repo_path
+    tok = _json.loads(_rq.urlopen(tok_q).read())["token"]
+    accept = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+              "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
+    req = _rq.Request(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref),
+                      headers={"Authorization": "Bearer " + tok, "Accept": accept})
+    man = _json.loads(_rq.urlopen(req).read())
+    if "manifests" in man:  # attestation index：取非 unknown 平台唯一条目
+        cand = [m for m in man["manifests"]
+                if m.get("platform", {}).get("architecture") not in ("unknown", None)]
+        man = _json.loads(_rq.urlopen(_rq.Request(
+            GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]),
+            headers={"Authorization": "Bearer " + tok, "Accept": accept})).read())
+    layer = man["layers"][-1]
+    import tempfile as _tf, tarfile as _tarf
+    with _tf.TemporaryDirectory(prefix="pool-list-") as td:
+        blob = _rq.urlopen(_rq.Request(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
+                                       headers={"Authorization": "Bearer " + tok})).read()
+        blob_path = Path(td) / "tail.tgz"
+        blob_path.write_bytes(blob)
+        with _tarf.open(blob_path) as tf:
+            tf.extractall(td, filter="data")
+        man_file = None
+        for cand in Path(td).rglob("pools-manifest.json"):
+            man_file = cand
+            break
+        if not man_file:
+            raise RuntimeError("尾层无 pools-manifest.json")
+        pm = _json.loads(man_file.read_text(encoding="utf-8"))
+    print("组: %s（%d 仓）" % (pm.get("group"), len(pm.get("repos", []))))
+    for r in pm.get("repos", []):
+        print("  - %s / %s / %s" % (r["name"], r.get("purpose") or "（用途未登记）",
+                                    "加密" if r.get("encrypted") else "明文"))
 
 
 if __name__ == "__main__":

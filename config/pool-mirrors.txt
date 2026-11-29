@@ -1,0 +1,6 @@
+# pool-mirrors.txt — Docker 镜像代理源候选（pool-installer 菜单数据源，与脚本同源分发）
+# 格式：<前缀域名> <说明>（# 注释行忽略；首个必含项 ghcr.nju.edu.cn 为用户指定必选）
+ghcr.nju.edu.cn 南京大学镜像站（默认推荐）
+docker.m.daocloud.io DaoCloud 镜像站
+ghfast.top GhFast 加速
+docker.1ms.run 1MS 镜像站

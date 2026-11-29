@@ -1,0 +1,60 @@
+@M23
+功能: 独立交付安装器（代理菜单/全量勾选/密钥提示/自包含打包）
+  作为镜像池消费者
+  我需要一个不依赖仓库克隆的安装脚本
+  以便交互式完成还原与落位
+
+  @SC-M23-01
+  场景: 代理源列表解析与 URL 改写
+    假如 代理列表文件 "ghcr.nju.edu.cn 南京大学\n# 注释\ndocker.m.daocloud.io DaoCloud"
+    当 解析代理列表
+    那么 首项为 "ghcr.nju.edu.cn" 且共 2 项
+    当 改写镜像地址 "ghcr.io/zeek-zhao/manifests:kit" 用代理 "ghcr.nju.edu.cn"
+    那么 结果为 "ghcr.nju.edu.cn/zeek-zhao/manifests:kit"
+    当 改写 API 地址 "https://ghcr.io/v2/zeek-zhao/manifests/manifests/smoke" 用代理 "ghcr.nju.edu.cn"
+    那么 结果为 "https://ghcr.nju.edu.cn/v2/zeek-zhao/manifests/manifests/smoke"
+
+  @SC-M23-02
+  场景: 默认代理列表必含南京大学源
+    当 读取仓库默认代理列表
+    那么 含条目 "ghcr.nju.edu.cn" 且位于首位
+
+  @SC-M23-03
+  场景: 仓库清单展示数据组装（组/仓/用途）
+    假如 池清单 夹具 {"group":"smoke","repos":[{"name":"product-sample","encrypted":false,"purpose":"示例仓库"},{"name":"vue-sample","encrypted":true,"purpose":"前端模板"}]}
+    当 组装展示清单
+    那么 输出含 "smoke / product-sample / 示例仓库" 且含 "smoke / vue-sample / 前端模板"
+    而且 加密仓标记为 ["vue-sample"]
+
+  @SC-M23-04
+  场景: 勾选解析含默认全选
+    假如 可选仓 ["product-sample", "CThreadPool", "vue-sample"]
+    当 解析勾选 "1,3" 默认全选 True
+    那么 勾选结果为 ["product-sample", "vue-sample"]
+    当 解析勾选 "" 默认全选 True
+    那么 勾选结果为 ["product-sample", "CThreadPool", "vue-sample"]
+    当 解析勾选 "2" 默认全选 False
+    那么 勾选结果为 ["CThreadPool"]
+
+  @SC-M23-05
+  场景: 加密仓密钥提示文案
+    假如 勾选仓 ["product-sample", "vue-sample"] 清单含加密标记 ["vue-sample"]
+    当 生成密钥提示
+    那么 提示含 "vue-sample" 且含 "备份仓库" 且含 "jwe.key"
+
+  @SC-M23-06
+  场景: pool_restore --list 输出组仓清单
+    假如 组镜像尾层清单 夹具 {"group":"smoke","repos":[{"name":"product-sample","purpose":"示例仓库","encrypted":false}]}
+    当 执行清单列举
+    那么 清单输出 含 "smoke" 与 "product-sample" 与 "示例仓库"
+
+  @SC-M23-07
+  场景: 构建清单注入用途说明
+    假如 快照仓 "vue-sample" 用途 "前端模板" 条目 {"name":"vue-sample","path":"pools/smoke/vue-sample.tar","encrypted":true,"sha256":"abc"}
+    当 注入用途
+    那么 条目 purpose 为 "前端模板"
+
+  @SC-M23-08
+  场景: kit v2 自包含清单
+    当 审视 kit 打包步骤
+    那么 kit 清单含 "pool_mirror.py" 且含 "pool-installer.sh" 且含 "pool_restore.py" 且含 "ctd-decoder"
