@@ -1,0 +1,176 @@
+# group-pool.yml — 组镜像池 CI（manifests 适配，DSN-20261128-017 / ADR 决策 D1~D6）
+#
+# 阶段链：原子 fetch+build（pool_build）→ 泄漏/一致性门禁（pool_scan）→ 定向加密（ctr-enc JWE，
+# 仅 private 层）→ 红线自检后 push ghcr → -meta payload 镜像 → 清理（用户决策 D3：构建后 prune，
+# 明文 ctx 不出构建机）。
+#
+# 触发说明（平台约束 F-4）：workflow_dispatch 需 workflow 在默认分支注册方可调用；
+# 当前分支 image-pool-ghcr 阶段以 push 触发（paths 限定）执行试点，dispatch/call
+# 在合入 main 后自动生效。超大仓（>500MB，当前 apollo/qt）按 D3 决策不入池，另行按需构建。
+name: group-pool
+
+on:
+  schedule:
+    # 每周一 02:23 UTC 全量重建（15 组 + 大仓白名单）；dispatch 可随时手动触发
+    - cron: "23 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: "逗号分隔的组名（如 app,qt）"
+        required: false
+        default: "app"
+      tag:
+        description: "镜像日期 tag（缺省 UTC 当日）"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      groups:
+        required: false
+        type: string
+        default: "app"
+      tag:
+        required: false
+        type: string
+        default: ""
+  push:
+    branches:
+      - image-pool-ghcr
+      - main
+    paths:
+      - ".github/workflows/group-pool.yml"
+      - "config/pool-groups.txt"
+      - "tools/pool_build.py"
+      - "tools/pool_restore.py"
+      - "tools/pool_scan.py"
+      - "tools/pool-tools/**"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: group-pool-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.split.outputs.matrix }}
+      tag: ${{ steps.split.outputs.tag }}
+    steps:
+      - name: 检出（读组清单）
+        uses: actions/checkout@v4
+      - name: BDD 门禁（场景红则不构建，M16）
+        run: python3 -m unittest tests.test_bdd_features -v
+
+      - name: 生成组矩阵与 tag
+        id: split
+        env:
+          GROUPS: ${{ inputs.groups }}
+          TAG_IN: ${{ inputs.tag }}
+        run: |
+          # 组清单唯一出处：dispatch inputs > config/pool-groups.txt（push 触发无 inputs）
+          if [ -n "$GROUPS" ]; then
+            GROUPS="$GROUPS"
+          else
+            GROUPS="$(cat config/pool-groups.txt 2>/dev/null || echo app)"
+          fi
+          TAG="${TAG_IN:-$(date -u +%Y%m%d)}"
+          {
+            echo "matrix={\"group\":$(printf '%s' "$GROUPS" | python3 -c 'import json,sys; print(json.dumps([g.strip() for line in sys.stdin.read().splitlines() for g in line.split("#",1)[0].strip().split(",") if g.strip()]))')}"
+            echo "tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
+
+  pool:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      GROUP: ${{ matrix.group }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 安装 Go 工具链（genpayload 编译）
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - name: 原子 fetch + build（pool_build；大仓按 D3 自动跳过）
+        run: |
+          PYTHONPATH=. python3 tools/pool_build.py \
+            --stage fetch,build --group "$GROUP" --tag "$TAG" --ctx out/pool
+
+      - name: 门禁扫描（pool_scan：ctx 审计 + manifest 一致性 + 敏感文件名）
+        run: |
+          python3 tools/pool_scan.py \
+            --ctx "out/pool/$GROUP" --snapshot catalogs/manifests-excel-snapshot.json
+
+      - name: 安装 imgcrypt ctr-enc（v2.0.3 编译）与 containerd 静态运行时
+        run: |
+          set -x
+          git clone --depth 1 --branch v2.0.3 https://github.com/containerd/imgcrypt.git /tmp/imgcrypt-src
+          cd /tmp/imgcrypt-src/cmd
+          mkdir -p /tmp/bin
+          go build -o /tmp/bin/ctr-enc ./ctr
+          sudo install -D /tmp/bin/ctr-enc /usr/local/bin/ctr-enc
+          CONTAINERD_VER=1.7.24
+          curl -sfL --retry 3 --connect-timeout 30 \
+            "https://github.com/containerd/containerd/releases/download/v${CONTAINERD_VER}/containerd-${CONTAINERD_VER}-linux-amd64.tar.gz" \
+            -o /tmp/containerd.tgz
+          ls -la /tmp/containerd.tgz
+          sudo mkdir -p /usr/local/containerd-pool
+          sudo tar -xzf /tmp/containerd.tgz -C /usr/local/containerd-pool
+          test -x /usr/local/containerd-pool/bin/containerd
+
+      - name: 启动独立 containerd daemon（root + socket 放开给 runner 用户）
+        run: |
+          sudo /usr/local/containerd-pool/bin/containerd \
+            --address /tmp/pool-containerd.sock --root /tmp/pool-root --state /tmp/pool-state \
+            --log-level error > /tmp/pool-containerd.log 2>&1 &
+          for i in $(seq 1 30); do
+            [ -S /tmp/pool-containerd.sock ] && break
+            sleep 1
+          done
+          sudo chmod 666 /tmp/pool-containerd.sock
+          cat /tmp/pool-containerd.log || true
+          ctr-enc -a /tmp/pool-containerd.sock --namespace pool version
+
+      - name: 定向加密 private 层（JWE；公钥 keys/jwe.pub）
+        run: |
+          python3 tools/pool_build.py --stage encrypt --group "$GROUP" --tag "$TAG" --ctx out/pool \
+            --ctr-enc ctr-enc --address /tmp/pool-containerd.sock
+
+      - name: 红线自检 + push（encrypted 层未加密即拒绝）
+        run: |
+          python3 tools/pool_build.py --stage push --group "$GROUP" --tag "$TAG" --ctx out/pool \
+            --ctr-enc ctr-enc --address /tmp/pool-containerd.sock
+
+      - name: meta 镜像（payloads 分发，消费侧零 go 依赖）
+        run: |
+          mkdir -p /tmp/imgcrypt-src/cmd/genpayload-ci
+          cp tools/pool-tools/genpayload/main.go /tmp/imgcrypt-src/cmd/genpayload-ci/genpayload_ci.go
+          export GENPAYLOAD_DIR=/tmp/imgcrypt-src/cmd/genpayload-ci
+          echo "${{ secrets.GH_PAT }}" | docker login ghcr.io -u zeek-zhao --password-stdin
+          python3 tools/pool_build.py --stage meta --group "$GROUP" --tag "$TAG" --ctx out/pool
+
+      - name: 清理（D3：明文 ctx 不出构建机；构建缓存 prune）
+        if: always()
+        run: |
+          python3 -c "import sys; sys.path.insert(0,'tools'); from pool_build import prune_stale_tags; prune_stale_tags('$GROUP', keep=3)"
+          rm -rf out/pool
+          docker system prune -af >/dev/null 2>&1 || true
+          docker image rm "ghcr.io/zeek-zhao/manifests:$GROUP-$TAG" >/dev/null 2>&1 || true
+
+      - name: 产物摘要
+        if: always()
+        run: |
+          echo "GROUP=$GROUP TAG=$TAG"
+          echo "主镜像: ghcr.io/zeek-zhao/manifests:$GROUP-$TAG（固定 $GROUP）"
+          echo "meta  : ghcr.io/zeek-zhao/manifests:$GROUP-meta-$TAG（固定 $GROUP-meta）"

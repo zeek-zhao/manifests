@@ -1,0 +1,5 @@
+# LFS 内容镜像白名单（DSN-20261129-001；行格式 组:owner/repo.git）
+# 登记后该仓以独立镜像 manifests:<组>-<仓>-lfs 分发对象内容（OID=sha256 对账）。
+# 组池镜像维持指针语义（lfs_policy 声明），互不影响。
+# 已知实例：t-thanh/autoware2020-course（上游 LFS 对象 404——不可登记，fetch 会失败）。
+# 首个可用仓登记时，CLI 接线复用主链 stage_*（实施说明见 DSN §6）。

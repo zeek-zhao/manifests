@@ -2,7 +2,7 @@
 
 | 文档编号 | GUIDE-20261128-001 |
 | --- | --- |
-| 版本 | v1.2 |
+| 版本 | v1.3 |
 | 日期 | 2026-11-28 |
 | 作者 | zeek.zhao（Agent 代笔） |
 | 状态 | 已发布 |
@@ -97,37 +97,21 @@ pre-commit run --all-files
 
 ### 5.1 认证方式（四选一）
 
-**gh CLI（GitHub 推荐）**
+**统一经镜像池获取（默认路径，M19 起）**
+
+仓库内容不再从 GitHub 直接下载。镜像池（ghcr.io/zeek-zhao/manifests）
+按组分发全部仓库的裸仓本体：
 
 ```bash
-gh auth login                       # 或 export GH_TOKEN=<PAT>
-gh auth setup-git                   # 将 gh 注册为 git 凭据助手（含私有仓）
-gh repo clone zeek-zhao/ai-book     # 单仓直取
+# 离线落位（详见 GUIDE-20261128-017-pool-consume-v1.7）
+# 大仓（>500MB，如 ApolloAuto/apollo）：独立镜像 manifests:robot-apollo-big（浅仓），同一套 pool_mirror 工具
+pool_mirror.py --image ghcr.io/zeek-zhao/manifests:<组> \
+  --meta ghcr.io/zeek-zhao/manifests:<组>-meta \
+  --all --mirror-root ~/mirror
+git clone file://$HOME/mirror/<组>/<仓>.git        # 或 repo init -u file://…/pool-manifest.xml
 ```
 
-**SSH**
-
-```bash
-ssh-keygen -t ed25519 && cat ~/.ssh/id_ed25519.pub   # 公钥录入 GitHub/Gitee 账号
-git clone git@github.com:zeek-zhao/ai-book.git
-git clone git@gitee.com:owner/repo.git               # 多平台在 ~/.ssh/config 配别名
-```
-
-**HTTPS + PAT**
-
-```bash
-git clone https://github.com/zeek-zhao/ai-book.git
-# 用户名填账号、密码填 PAT；凭据缓存用 git config credential.helper store/cache（仅仓库局部配置）
-```
-
-**本地代理（禁全局，按仓库局部或一次性）**
-
-```bash
-git -c http.proxy=socks5://127.0.0.1:1080 clone https://github.com/owner/repo.git  # 一次性
-git config http.proxy http://127.0.0.1:7890        # 仓库目录内执行，仅该仓库生效
-# repo 全清单场景：remotes 表已内置 proxy_https_url，config.use_proxy_https=TRUE 时
-# 生成的 fetch 地址自动切代理，pushurl 恒为真实地址
-```
+维护者直连上游（push/同步场景）请参阅 GUIDE-20261129-001-image-pool-operations-v1.3.md。
 
 ### 5.2 拉取范围（三种）
 
@@ -179,3 +163,5 @@ repo sync -j30 -c    # default.xml 聚合全部维度；-c 仅拉当前分支
 - **私有仓公开/私有如何判定？** 自有行由 excel-sync 从 GitHub API（`/user/repos`，需 `GH_PAT` Secret）直接写入 public/private 英文原值；外部行默认 public（gitee 平台行无 API 数据保持既有值）。
 - **协议列去哪了？** TSK-015 已删除：全站统一 HTTPS，remote 名一律 `{platform}_https`，git 协议与代理分支退役（仓库大小列用于浅/深拷贝决策，见 REF-008）。
 - **分支规范？** 多分支开发；Issue/PR 必须标注所属分支；提交身份仅 zeek.zhao。
+变更记录：
+- v1.3（2026-11-29）：M19 mirror 流程主线重构——删除「直接下载仓库」教程（gh/SSH/HTTPS clone 三段），§5.1 统一改为镜像池获取路径（pool_mirror 落位 + file:// 使用）；维护者直连场景收敛至 operations 手册。

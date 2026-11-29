@@ -1,8 +1,8 @@
-# consumer-kit.yml — 消费套件镜像（离线消费场景，GUIDE-20261128-017-pool-consume v1.2）
+# consumer-kit.yml — 消费套件镜像（离线消费场景，GUIDE-20261128-017-pool-consume v1.6；README 清单=ghcr 实时查询）
 #
 # 目的：消费者可能无法访问 manifests 仓库（国内网络）。本工作流把还原所需的全部组件
 # （pool_restore.py 纯标准库 + ctd-decoder 静态二进制 + 离线指引 + sha256 校验清单）
-# 打包为公开 OCI 镜像 ghcr.io/zeek-zhao/manifests-pool-kit:latest，
+# 打包为 OCI 镜像 ghcr.io/zeek-zhao/manifests（tag: kit-<日期> + 固定 kit），
 # 消费者/管理者 docker pull 后解包即得，无需 checkout 任何仓库。
 #
 # 密钥不进 kit（JWE 私钥仅离线分发，见 GUIDE-20261129-002 生产手册）。
@@ -17,6 +17,8 @@ on:
     paths:
       - ".github/workflows/consumer-kit.yml"
       - "tools/pool_restore.py"
+      - "tools/pool_mirror.py"
+      - "tools/pool_kit.py"
 
 permissions:
   contents: read
@@ -28,6 +30,8 @@ jobs:
     steps:
       - name: 检出
         uses: actions/checkout@v4
+      - name: BDD 门禁（场景红则不构建，M16）
+        run: python3 -m unittest tests.test_bdd_features -v
 
       - name: 安装 Go 工具链（编译 ctd-decoder）
         uses: actions/setup-go@v5
@@ -46,50 +50,76 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p kit
-          cp tools/pool_restore.py kit/
+          cp tools/pool_restore.py tools/pool_mirror.py kit/
           cp "$RUNNER_TEMP/ctd-decoder" kit/
-          cat > kit/README.txt <<'EOF'
-          manifests-pool 消费套件（离线工作流）
-          ==========================================
-          前提：python3.10+（标准库）；JWE 私钥（管理员离线分发）；
-                目标组镜像已 docker pull（或可直连 ghcr.io）。
-
-          一、解包本套件
-            docker pull ghcr.io/zeek-zhao/manifests-pool-kit:latest
-            docker create --name kit ghcr.io/zeek-zhao/manifests-pool-kit:latest
-            docker cp kit:/kit ./pool-kit && docker rm kit
-            cd pool-kit && sha256sum -c checksums.txt
-
-          二、还原 private 仓库（加密层）
-            python3 pool_restore.py \
-              --image ghcr.io/zeek-zhao/manifests-pool-<组>:<tag> \
-              --meta  ghcr.io/zeek-zhao/manifests-pool-<组>:<tag>-meta \
-              --repo <仓库名> \
-              --key <私钥路径> \
-              --decoder ./ctd-decoder \
-              --out restore/
-            预期：RESTORE_OK <仓库> -> restore/pools/<组>/<仓库>.tar（sha256 … 对账一致）
-
-          三、取 public 仓库（明文层）：命令同上（无加密层时直接对账落盘）。
-
-          完整文档：GUIDE-20261128-017-pool-consume（manifests 仓库 docs/00-guide/）。
-          EOF
-          (cd kit && sha256sum pool_restore.py ctd-decoder README.txt > checksums.txt)
-          sha256sum -c kit/checksums.txt
+      - name: 生成 README（可用镜像清单 = ghcr 实时查询）
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          python3 - <<'PY'
+          import json, sys, os, urllib.request, base64
+          sys.path.insert(0, "tools")
+          from pool_kit import render_readme
+          repo = "zeek-zhao/manifests"
+          basic = base64.b64encode(("zeek-zhao:" + os.environ["GH_PAT"]).encode()).decode()
+          tok = json.load(urllib.request.urlopen(urllib.request.Request(
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo,
+              headers={"Authorization": "Basic %s" % basic}), timeout=30))["token"]
+          def get(url, accept=None):
+              h = {"Authorization": "Bearer %s" % tok}
+              if accept: h["Accept"] = accept
+              return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=30))
+          tags = set(get("https://ghcr.io/v2/%s/tags/list" % repo).get("tags", []))
+          ACC = ("application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json,"
+                 " application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json")
+          groups = [g.strip() for g in open("config/pool-groups.txt").read().replace(",", "\n").split()
+                    if g.strip() and not g.startswith("#")]
+          summary = {}
+          for g in sorted(groups):
+              if g not in tags:
+                  continue
+              try:
+                  import tarfile, io
+                  man = get("https://ghcr.io/v2/%s/manifests/%s" % (repo, g), ACC)
+                  if "manifests" in man and "layers" not in man:   # buildx attestation index
+                      real = [m for m in man["manifests"] if m.get("platform", {}).get("architecture") != "unknown"]
+                      man = get("https://ghcr.io/v2/%s/manifests/%s" % (repo, real[0]["digest"]),
+                                "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json")
+                  blob = urllib.request.urlopen(urllib.request.Request(
+                      "https://ghcr.io/v2/%s/blobs/%s" % (repo, man["layers"][-1]["digest"]),
+                      headers={"Authorization": "Bearer %s" % tok}), timeout=60).read()
+                  tf = tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz")
+                  name = [n for n in tf.getnames() if n.endswith("pools-manifest.json")][0]
+                  pm = json.load(tf.extractfile(name))
+                  repos = pm.get("repos", [])
+                  summary[g] = {"repos": len(repos),
+                                "private": sum(1 for r in repos if r.get("encrypted"))}
+              except Exception as exc:  # noqa: BLE001 单组失败不阻断
+                  summary[g] = {"repos": -1, "private": 0, "note": str(exc)[:60]}
+          open("kit/README.txt", "w", encoding="utf-8").write(render_readme(summary))
+          PY
+          (cd kit && sha256sum pool_restore.py pool_mirror.py ctd-decoder README.txt > checksums.txt)
+          (cd kit && sha256sum -c checksums.txt)
           ls -la kit/
 
       - name: 构建并推送 kit 镜像
         run: |
           set -euxo pipefail
+          cat > kit/Dockerfile <<'DOCKERFILE'
+          FROM scratch
+          COPY pool_restore.py pool_mirror.py ctd-decoder README.txt checksums.txt /kit/
+          DOCKERFILE
           echo "${{ secrets.GH_PAT }}" | docker login ghcr.io -u zeek-zhao --password-stdin
-          docker build --provenance=false --sbom=false -t ghcr.io/zeek-zhao/manifests-pool-kit:latest kit/
-          docker push ghcr.io/zeek-zhao/manifests-pool-kit:latest
+          KIT_DATE=$(date -u +%Y%m%d)
+          docker build --provenance=false --sbom=false -t ghcr.io/zeek-zhao/manifests:kit-${KIT_DATE} -t ghcr.io/zeek-zhao/manifests:kit kit/
+          docker push ghcr.io/zeek-zhao/manifests:kit-${KIT_DATE}
+          docker push ghcr.io/zeek-zhao/manifests:kit
 
       - name: 回拉验证（kit 完整性）
         run: |
           set -euxo pipefail
-          docker pull ghcr.io/zeek-zhao/manifests-pool-kit:latest
-          docker create --name kitv ghcr.io/zeek-zhao/manifests-pool-kit:latest
+          docker pull ghcr.io/zeek-zhao/manifests:kit
+          docker create --name kitv --entrypoint /bin/true ghcr.io/zeek-zhao/manifests:kit
           docker cp kitv:/kit ./kit-verify && docker rm kitv
           (cd kit-verify && sha256sum -c checksums.txt)
           test -x kit-verify/ctd-decoder && echo KIT_VERIFY_OK

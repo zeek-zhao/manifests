@@ -1,0 +1,210 @@
+# GUIDE-20261128-017-pool-consume-v1.3
+
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | GUIDE-20261128-017-pool-consume-v1.3 |
+| 版本 | v1.7（2026-11-29）：统一版本号（文件名 v1.6 与内容版本 v1.3 漂移，本轮归一）+新增 D3 大仓独立镜像消费节（M20） |
+| 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
+| 状态 | 生效中 |
+| 适用 | manifests 组镜像池消费侧（DSN-20261128-017-v1.0） |
+
+## 0. 消费套件（kit 镜像，推荐入口）
+
+`ghcr.io/zeek-zhao/manifests:kit` 是离线消费的一体化套件（FROM scratch，四个文件）：
+
+| 文件 | 作用 |
+|---|---|
+| `pool_restore.py` | 还原工具（纯标准库，Python 3.10+） |
+| `ctd-decoder` | 解密器静态二进制（linux-amd64，imgcrypt v2.0.3） |
+| `README.txt` | 离线速查（同本文档精简版） |
+| `checksums.txt` | 完整性校验（`sha256sum -c`） |
+
+**国内网络/完全离线场景**（连 manifests 仓库都无法访问时）：
+
+```bash
+# ①（有网机器，一次性）拉取并导出三个镜像为离线文件
+docker pull ghcr.io/zeek-zhao/manifests:kit
+docker pull ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD>
+docker pull ghcr.io/zeek-zhao/manifests:<组>-meta-<YYYYMMDD>
+docker save ghcr.io/zeek-zhao/manifests:kit -o pool-kit.tar
+docker save ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD> -o pool-<组>.tar
+docker save ghcr.io/zeek-zhao/manifests:<组>-meta-<YYYYMMDD> -o pool-<组>-meta.tar
+# ②（U 盘/内网传输这三个 .tar 文件）
+# ③（离线机器）导入
+docker load -i pool-kit.tar && docker load -i pool-<组>.tar && docker load -i pool-<组>-meta.tar
+```
+
+此后所有步骤只依赖本地 docker 与（还原 private 仓时）一份 JWE 私钥。
+
+## 0.1 消费全流程（每步命令与预期结果）
+
+```bash
+# 步骤 1：解包 kit 套件
+docker pull ghcr.io/zeek-zhao/manifests:kit
+docker create --name kit --entrypoint /bin/true ghcr.io/zeek-zhao/manifests:kit
+docker cp kit:/kit ./pool-kit && docker rm kit
+# 预期：./pool-kit/ 下有 pool_restore.py、ctd-decoder、README.txt、checksums.txt
+
+# 步骤 2：完整性校验
+cd pool-kit && sha256sum -c checksums.txt && cd ..
+# 预期：四个文件全部输出 OK
+
+# 步骤 3：拉取目标组镜像（离线场景已由 docker load 提供，跳过）
+docker pull ghcr.io/zeek-zhao/manifests:smoke
+
+# 步骤 4：还原 public 仓库（无需私钥）
+GH_PAT=<可选> python3 pool-kit/pool_restore.py \
+  --image ghcr.io/zeek-zhao/manifests:smoke \
+  --meta  ghcr.io/zeek-zhao/manifests:smoke-meta \
+  --repo CThreadPool \
+  --decoder ./pool-kit/ctd-decoder --out restore/
+# 预期：RESTORE_OK CThreadPool -> restore/pools/smoke/CThreadPool.tar（sha256 … 对账一致）
+
+# 步骤 5：还原 private 仓库（需 JWE 私钥）
+python3 pool-kit/pool_restore.py \
+  --image ghcr.io/zeek-zhao/manifests:smoke \
+  --meta  ghcr.io/zeek-zhao/manifests:smoke-meta \
+  --repo database-sample \
+  --key /path/to/jwe.key --decoder ./pool-kit/ctd-decoder --out restore/
+# 预期：RESTORE_OK database-sample -> restore/pools/smoke/database-sample.tar（sha256 … 对账一致）
+# 私钥误缺时预期：FATAL: 仓库 database-sample 位于加密层，还原需 --key <JWE 私钥>
+
+# 步骤 6：核对产物
+ls restore/pools/<组>/   # 预期：各 <仓库>.tar 与 pools-manifest.json（工具自动落盘供二次对账）
+tar -tf restore/pools/<组>/<仓库>.tar | head   # 预期：git 快照目录树
+```
+
+**实测矩阵**（run-27/smoke 组，2026-11-29）：6/6 对账一致——public 2 仓（product-sample、CThreadPool）无 key 匿名路径；private 4 仓（standard-version、database-sample、docker-sample、vue-sample）带 key 解密；缺 key 保护文案验证。
+
+## 1. 你将得到什么
+
+每个 topic 组一个公开 OCI 镜像（ghcr.io/zeek-zhao/manifests:<组名>-<日期>（固定 tag :<组名> 自动跟随））：
+
+- **public 仓库**：明文层，`docker pull` 后解包即得（`pools/<组>/<仓库>.tar`，git 快照 tar）；
+- **private 仓库**：imgcrypt(JWE) 加密层，任何人可拉到**密文**，持私钥者用 `tools/pool_restore.py` 还原；
+- **-meta 镜像**（同名 tag + `-meta`）：明文小镜像，只含解密 payload（公钥参数+摘要，无机密），还原工具自动取用。
+
+镜像内布局（每仓一层，层内路径统一）：
+
+```
+pools/<组>/<仓库>.tar          # git 快照（git archive HEAD）
+pools/<组>/pools-manifest.json # 条目：name/layer_index/encrypted/sha256/head
+```
+
+## 2. 前提准备（一次性）
+
+| 项 | 说明 |
+|---|---|
+| ctd-decoder | containerd 解密工具（imgcrypt v2.0.3 `cmd/ctd-decoder` 编译产物；无 release 二进制，可用 go 构建或向管理员索取） |
+| JWE 私钥 | 与构建公钥（仓库 `keys/jwe.pub`）配对的私钥，本机存放 `.secrets/jwe-pool.key`（600） |
+| Python 3.10+ | 仅标准库 |
+| token（可选） | 镜像公开后匿名可拉；若镜像仍为 private，导出 `GH_PAT` |
+
+## 3. 还原命令
+
+### 3.1 还原 private 仓库（加密层）
+
+```bash
+python3 tools/pool_restore.py \
+  --image ghcr.io/zeek-zhao/manifests:app \
+  --meta  ghcr.io/zeek-zhao/manifests:app-meta \
+  --repo kuaidian \
+  --key ~/.secrets/jwe-pool.key \
+  --decoder ./ctd-decoder \
+  --out restore/
+# 成功输出：RESTORE_OK kuaidian -> restore/pools/app/kuaidian.tar（sha256 对账一致）
+```
+
+### 3.2 还原 public 仓库（明文层）
+
+```bash
+docker pull ghcr.io/zeek-zhao/manifests:app
+docker create --name t ghcr.io/zeek-zhao/manifests:app
+docker cp t:pools/app/WorthTrack.tar .
+docker rm t
+```
+
+（或直接 `pool_restore.py`——public 层不加密，工具同样按 sha256 对账输出。）
+
+### 3.3 批量还原
+
+对 `pools-manifest.json` 中目标条目循环调用 3.1（`--repo` 换名即可；工具每次独立对账）。
+
+## 3.5 仓库本体落位（git-mirror 布局，M15 起）
+
+池内容自 run-31 起为 **git mirror 裸仓本体**（tar 内为 `./HEAD ./objects ./refs ./config` 等，pools-manifest `format: "git-mirror"`）。除"还原为 tar"外，可直接落位为可用裸仓，供 `repo`/`git clone file://` 离线使用：
+
+```bash
+# 落位命令（kit 解包目录内执行；pool_mirror.py 随 kit 分发）
+python3 pool_mirror.py --image <池镜像:tag> --meta <池镜像:tag-meta> \
+  --repo database-sample --key jwe.key --decoder ctd-decoder \
+  --mirror-root ./mirror           # 分组布局 ./mirror/<组>/<仓>.git
+  # 加 --flat                      # 平铺布局 ./mirror/<仓>.git
+  # 加 --all                       # 全部落位（替代多次 --repo）
+
+# 全部落位 + 生成 repo manifest（fetch 指向本地路径，可自定义）
+python3 pool_mirror.py --image <池镜像:tag> --meta <池镜像:tag-meta> --all \
+  --key jwe.key --decoder ctd-decoder --mirror-root ./mirror --flat \
+  --fetch-base file:///data/mirror/
+# 预期：逐仓打印 MIRROR_OK <仓> -> ./mirror/<仓>.git；
+#       生成 mirror-manifest.txt（仓<TAB>路径<TAB>HEAD 三列）与 pool-manifest.xml
+
+# repo 消费（离线）：
+repo init -u ./mirror/pool-manifest.xml && repo sync --local-only
+# 预期：各工程从 file:// 落位路径拉取，revision 与 mirror-manifest.txt 一致
+
+# 单仓 git 消费：
+git clone file://$(pwd)/mirror/<仓>.git
+```
+
+落位校验：`pool_mirror` 自动 `git rev-parse HEAD` 与池清单 `head` 字段比对（不一致拒绝落位），mirror 侧无需再手工校验哈希。sha256 对账在下载/解密阶段已内置。
+
+### 3.6 大仓独立镜像（D3，浅仓）
+
+超过 500MB 的仓库不进组池，按 `config/pool-big-whitelist.txt` 单独构建为
+`manifests:<组>-<仓>-big[-<YYYYMMDD>]`（如 `manifests:robot-apollo-big`）。
+
+浅仓语义：仅含 default 分支当前版本（depth-1 单分支），**无历史、无其他分支**；
+仓库本体格式与组池一致（git-mirror 裸仓），还原/落位工具完全相同，
+只是镜像内没有加密层（当前白名单仓均为 public），因此无需 --key/--decoder/--meta：
+
+    python3 pool_mirror.py --image ghcr.io/zeek-zhao/manifests:robot-apollo-big \
+      --repo apollo --mirror-root ~/mirror
+    预期：MIRROR_OK apollo -> ~/mirror/robot/apollo.git（manifest 标注 shallow:true）
+
+## 4. 安全须知
+
+1. **密文公开 ≠ 明文公开**：加密层可被任何人下载，但没有 JWE 私钥无法解开（RFC 5652/JWE，RSA-2048）；私钥一旦泄漏，42 个私有仓的快照全部暴露——按最高等级保管（`.secrets/` 600，不落日志、不入库、不进聊天）；
+2. 私钥轮换 = 全量重推（轮换前与 OWNER 确认）；
+3. `pools-manifest.json` 与 `-meta` 镜像公开无害（只有公钥参数与摘要）；
+4. 还原产物含完整 git 快照，还原后按原仓库的密级管理，勿再分发。
+
+## 5. 已知限制（与 DSN 风险表对应）
+
+| 限制 | 说明 | 状态 |
+|---|---|---|
+| F-19 | containerd pull 自动解密管线 payload TypeUrl 为空，`ctr images pull` 的 unpack 路径不可用 | 消费侧统一走 `pool_restore.py`（ctd-decoder 手动路径，实测双样本 PASS）；待 containerd/imgcrypt 版本对齐后可复评 |
+| F-20 | user-owned 包可见性无 API，公开化需 UI（Settings→Packages→Change visibility→Public） | 待 OWNER UI 操作 |
+| 超大仓 | >500MB（apollo、qtkaifajingyan）不入组镜像（D3 决策），按需单独构建 | 待需求 |
+
+## 6. 变更记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| v1.0 | 2026-11-28 | 首版（A8 治理，随 image-pool-ghcr 分支交付） |
+| v1.1 | 2026-11-29 | 占位符表述规范化，状态更新 |
+| v1.2 | 2026-11-29 | 离线消费工作流重写（kit 套件为主线）；smoke 组 6 仓实测矩阵；public 明文还原免 key |
+| v1.3 | 2026-11-29 | 新增「3.5 仓库本体落位」：git-mirror 布局 + pool_mirror 落位/repo XML 工作流（M15） |
+| v1.7 | 2026-11-29 | 版本号归一（v1.3 后文件名已递进至 v1.6 但头/变更记录未同步——治理漂移修正）；新增「3.6 大仓独立镜像（D3 浅仓）」：big 镜像消费方式与 shallow 语义（M20） |
+变更记录：
+- v1.5（2026-11-29）：消费侧 FAQ 与边界澄清（消费机实测反馈）——①组镜像（含加密层）docker pull 在解包阶段失败属**预期行为**（daemon 无 ctd-decoder），还原/落位必须走 pool_restore.py/pool_mirror.py（ghcr HTTP API 直拉 blob 本地解密，不依赖 daemon）；仅 :kit 镜像可 docker pull+cp。②README.txt（kit 内）同步 FAQ。③tag 自动清理上线：CI 构建尾部自动保留「固定 tag+最近 3 个日期 tag」（SC-M17-07；本组旧日期 tag 自动删除，回滚窗口=最近 3 天）。
+
+## 可用镜像清单（与 kit 内 README 一致，M19）
+
+- 镜像池唯一包：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta*` 载荷 + `kit` 套件）。
+- 组全集（15 组，M19 起全量）：ai app blog devops esp linux log openharmony qt raspberrypi rk robot smoke tools vue。
+  查询方式：①kit 内 README「可用镜像清单」节（构建时自 ghcr 实时生成）；②`curl https://ghcr.io/v2/zeek-zhao/manifests/tags/list`（需 token 交换）；③还原/落位后读 `pools-manifest.json`（各组内仓清单）。
+- LFS 内容镜像（白名单制）：`manifests:<组>-<仓>-lfs`（对象 OID=sha256 对账，`pool_restore.py --lfs` 回填）；白名单 `config/pool-lfs-whitelist.txt`。
+
+变更记录：
+- v1.6（2026-11-29）：M19 mirror 主线一致化——与 kit README 同源（pool_kit.render_readme）；补可用镜像清单节（15 组全集+查询方式）与 LFS 内容镜像说明；全量组清单生效。

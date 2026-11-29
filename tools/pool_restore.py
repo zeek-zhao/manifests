@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""pool_restore.py — 消费侧组镜像还原（manifests 适配，DSN-20261128-017-v1.0）。
+
+用法（消费侧仅需：python3 + ctd-decoder 二进制 + JWE 私钥）：
+  python3 tools/pool_restore.py \
+    --image ghcr.io/zeek-zhao/manifests:<组> \
+    --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
+    --repo kuaidian --key ~/.secrets/jwe.key --out restore/
+
+流程：token 交换（匿名优先，必要时 GH_PAT）→ 主镜像 manifest → 尾层 pools-manifest.json
+  → -meta 镜像取 payload.bin（F-19：ctd-decoder 需 fd3 payload）→ 拉加密层 blob
+  → ctd-decoder 解密 → tar 解包 → sha256 对账 manifest（RESTORE_OK / RESTORE_FAIL）。
+公开镜像匿名可拉（R2 收口待 UI 切 public）；private 镜像需 GH_PAT 环境变量。
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import urllib.error
+from pathlib import Path
+
+
+def http_json(url, token=None, accept=(
+        "application/vnd.oci.image.index.v1+json, "
+        "application/vnd.oci.image.manifest.v1+json, "
+        "application/vnd.docker.distribution.manifest.v2+json, "
+        "application/vnd.docker.distribution.manifest.list.v2+json")):
+    req = urllib.request.Request(url)
+    if token:
+        req.add_header("Authorization", "Bearer %s" % token)
+    req.add_header("Accept", accept)
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        return json.load(resp)
+
+
+def ghcr_token(image_repo):
+    """匿名 token 优先；403（包仍 private）时回退 GH_PAT。"""
+    url = "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % image_repo
+    try:
+        with urllib.request.urlopen(url, timeout=30) as resp:
+            return json.load(resp)["token"], "anonymous"
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403) and os.environ.get("GH_PAT"):
+            basic = base64.b64encode(("zeek-zhao:%s" % os.environ["GH_PAT"]).encode()).decode()
+            req = urllib.request.Request(url, headers={"Authorization": "Basic %s" % basic})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.load(resp)["token"], "pat"
+        raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
+
+
+def http_blob(url, token, dest):
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer %s" % token})
+    with urllib.request.urlopen(req, timeout=600) as resp, open(dest, "wb") as fh:
+        shutil.copyfileobj(resp, fh, 1 << 20)
+
+
+def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
+    """ctd-decoder：密文走 stdin，payload 走 fd3（imgcrypt main_unix.go payloadFD=3）。"""
+    # 子进程 cwd=work，所有相对路径先转绝对（否则在 work 下解析失败）
+    decoder = os.path.abspath(decoder)
+    key_file = os.path.abspath(key_file)
+    enc_blob = Path(enc_blob).resolve()
+    payload_bin = Path(payload_bin).resolve()
+    out_tar = Path(out_tar).resolve()
+    keys_dir = Path(work) / "dec-keys"
+    keys_dir.mkdir(exist_ok=True)
+    shutil.copy(key_file, keys_dir / "key")
+    fd = os.open(payload_bin, os.O_RDONLY)
+    if fd != 3:
+        os.dup2(fd, 3)  # 保证 payload 恰好落在 fd3
+        os.close(fd)
+    try:
+        with open(enc_blob, "rb") as fin, open(out_tar, "wb") as fout, \
+                open(str(Path(work) / "dec-err.log"), "wb") as ferr:
+            r = subprocess.run(
+                [decoder, "--decryption-keys-path", str(keys_dir)],
+                stdin=fin, stdout=fout, stderr=ferr,
+                pass_fds=(3,), cwd=str(work))
+        if r.returncode != 0:
+            raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
+                               % (r.returncode, Path(work) / "dec-err.log"))
+    finally:
+        os.close(3)
+
+
+
+def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None, quiet=False):
+    """拉取某仓库在组镜像中的层 tar（加密层解密/明文直拉）并完成 sha256 对账。
+
+    返回 (repo_path, pools_man, entry, tar_path)；work 为 None 时自建临时目录并自清。
+    """
+    if ":" not in image.rsplit("/", 1)[-1] or ":" not in meta.rsplit("/", 1)[-1]:
+        raise RuntimeError("镜像引用必须带 tag")
+    repo_path = image.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
+    meta_path = meta.rsplit(":", 1)[0].split("/", 1)[1]
+    ref = image.rsplit(":", 1)[1]
+    meta_ref = meta.rsplit(":", 1)[1]
+    own_work = work is None
+    work = Path(tempfile.mkdtemp(prefix="pool-restore-")) if own_work else Path(work)
+
+    try:
+        tok, mode = ghcr_token(repo_path)
+        if not quiet:
+            print("token: %s" % mode)
+
+        man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (repo_path, ref), tok)
+        # 尾层 = pools-manifest.json（FROM scratch 尾层 COPY）
+        tail = man["layers"][-1]
+        tail_blob = work / "tail.tar"
+        http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, tail_blob)
+        with tarfile.open(tail_blob) as tf:
+            member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
+            pools_man = json.load(tf.extractfile(member))
+
+        entry = next((m for m in pools_man["repos"] if m.get("name") == repo), None)
+        if entry is None:
+            raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
+                               % (repo, [entry_name(m) for m in pools_man["repos"]]))
+        layer = man["layers"][entry["layer_index"]]
+
+        # 拉层：加密层走 meta payload + ctd-decoder；明文层（public）直接落 tar
+        is_encrypted = layer["mediaType"].endswith("+encrypted") or \
+            "enc.keys.jwe" in str(layer.get("annotations") or {})
+        if is_encrypted:
+            if not key:
+                raise RuntimeError("仓库 %s 位于加密层，还原需 --key <JWE 私钥>" % repo)
+            meta_tok = ghcr_token(meta_path)[0]
+            meta_man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (meta_path, meta_ref), meta_tok)
+            if "layers" not in meta_man and "manifests" in meta_man:
+                # buildx attestation index：取目标平台单 manifest 再拉一层
+                cand = [m for m in meta_man["manifests"]
+                        if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
+                if len(cand) != 1:
+                    raise RuntimeError("meta 镜像 index 无法唯一定位目标 manifest（%d 候选）" % len(cand))
+                meta_man = http_json("https://ghcr.io/v2/%s/manifests/%s"
+                                     % (meta_path, cand[0]["digest"]), meta_tok)
+            meta_layer = meta_man["layers"][0]
+            meta_blob = work / "meta.tar"
+            http_blob("https://ghcr.io/v2/%s/blobs/%s" % (meta_path, meta_layer["digest"]), meta_tok, meta_blob)
+            with tarfile.open(meta_blob) as tf:
+                for m in tf.getmembers():
+                    tf.extract(m, work, filter="data")
+            payload_bin = work / "payloads" / ("%s.bin" % layer["digest"].split(":")[1][:12])
+            if not payload_bin.exists():
+                raise RuntimeError("meta 镜像缺 payload：%s（可用: %s）" % (
+                    payload_bin.name,
+                    [p.name for p in (work / "payloads").glob("*.bin")]))
+            enc_blob = work / "enc-layer.bin"
+            http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob)
+            dec_tar = work / "dec-layer.tar"
+            decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
+        else:
+            dec_tar = work / "plain-layer.bin"
+            http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, dec_tar)
+
+        # 每仓一层：层 blob 解包后，仓 tar 位于镜像 fs 内的 entry["path"]——对账对象是它
+        ex = work / "extracted"
+        ex.mkdir(exist_ok=True)
+        with tarfile.open(dec_tar) as tf:
+            tf.extractall(ex, filter="data")
+        target = ex / (entry.get("path") or entry.get("tar"))
+        if not target.exists():
+            raise RuntimeError("层内未找到 %s（层解包异常）" % (entry.get("path") or entry.get("tar")))
+        got = hashlib.sha256(target.read_bytes()).hexdigest()
+        if got != entry["sha256"]:
+            raise RuntimeError("sha256 对账失败 %s != %s" % (got[:16], entry["sha256"][:16]))
+        return repo_path, pools_man, entry, target
+    finally:
+        if own_work:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
+    p.add_argument("--meta", required=True, help="meta 镜像（同 tag + -meta）")
+    p.add_argument("--repo", required=True, help="要还原的仓库名（纯名）")
+    p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
+    p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
+    p.add_argument("--out", default="restore", help="还原输出目录")
+    args = p.parse_args(argv)
+
+    work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
+    try:
+        repo_path, pools_man, entry, tar_p = fetch_repo_tar(
+            args.image, args.meta, args.repo, key=args.key, decoder=args.decoder, work=work)
+        target = Path(args.out) / entry["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tar_p, target)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    got = hashlib.sha256(target.read_bytes()).hexdigest()
+    print("RESTORE_OK %s -> %s（sha256 %s… 对账一致）" % (args.repo, target, got[:16]))
+    # pools-manifest.json 随还原落盘，便于二次对账与追溯
+    man_out = Path(args.out) / "pools-manifest.json"
+    man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("manifest -> %s" % man_out)
+
+
+if __name__ == "__main__":
+    main()
