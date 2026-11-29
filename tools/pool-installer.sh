@@ -4,6 +4,8 @@
 #   pool-installer.sh [--list-only] [--group <g>] [--repos <a,b>] [--mirror <prefix>]
 #                     [--date <YYYYMMDD>] [--yes] [--force] [--version]
 set -euo pipefail
+# unbound 兜底（M25-01：外部可选变量统一默认值，禁裸引用）
+JWE_KEY="${JWE_KEY:-}"
 
 # 代理候选（与 config/pool-mirrors.txt 同源同步；ghcr.nju.edu.cn 为用户指定必选）
 MIRROR_CANDIDATES=("ghcr.nju.edu.cn:南京大学镜像站（默认推荐）" "docker.m.daocloud.io:DaoCloud 镜像站" "ghfast.top:GhFast 加速" "docker.1ms.run:1MS 镜像站")
@@ -23,12 +25,33 @@ for c in docker curl git python3; do
 done
 echo "OK: docker/curl/git/python3"
 
-# 密钥前置提示（M24-03：进入交互前告知）
-if [ -f "$TOOLS_DIR/jwe.key" ] || [ -n "$JWE_KEY" ]; then
-  echo "密钥状态: 已就绪（${TOOLS_DIR}/jwe.key）——加密仓可还原"
+# 密钥环节（M25：进入交互前检测；支持放置 key.txt 后等待重检）
+key_ready() { [ -f "$TOOLS_DIR/jwe.key" ] || [ -f "$TOOLS_DIR/key.txt" ]; }
+if key_ready || [ -n "${JWE_KEY:-}" ]; then
+  echo "密钥状态: 已就绪（${TOOLS_DIR}/jwe.key 或 key.txt）——加密仓可还原"
+elif [ "$ASSUME_YES" = 1 ]; then
+  echo "密钥状态: 未发现 jwe.key / key.txt——本次 --yes 跳过等待（仅公开仓模式）"
 else
-  echo "密钥状态: 未发现 jwe.key——加密仓将无法还原（仅公开仓可还原）"
-  echo "          密钥来源=管理者的备份仓库；获取后放置 ${TOOLS_DIR}/jwe.key 即可"
+  echo "密钥状态: 未发现 jwe.key / key.txt——加密仓将无法还原（仅公开仓可还原）"
+  echo "          密钥来源=管理者的备份仓库"
+  echo "          请将 key.txt 放置到: ${TOOLS_DIR}/key.txt（可另开窗口操作）"
+  _try=0
+  while :; do
+    read -rp "放置完成后输入 yes 重检；输入 skip 跳过（仅公开仓）；输入 q 退出: " _ans
+    case "$_ans" in
+      yes|y)
+        if key_ready; then
+          echo "密钥状态: 已就绪（重检通过）——可还原加密仓"; break
+        else
+          echo "重检失败: ${TOOLS_DIR} 下仍无 jwe.key / key.txt（请核对文件名与路径）"
+          _try=$((_try+1))
+          if [ "$_try" -ge 3 ]; then echo "连续 3 次未通过，转为仅公开仓模式（可随时重跑安装器补放密钥）"; break; fi
+        fi ;;
+      skip|s) echo "已跳过密钥（仅公开仓模式，加密仓稍后可用 --repos 补还原）"; break ;;
+      q|quit) echo "已按用户要求退出"; exit 1 ;;
+      *) echo "请输入 yes（重检）/ skip（跳过）/ q（退出）" ;;
+    esac
+  done
 fi
 
 echo "== [2/6] 代理配置 =="

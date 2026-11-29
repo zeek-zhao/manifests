@@ -1084,3 +1084,31 @@ def step_then_mirron_ask(ctx, a, b):
     assert line, "未找到落位询问行"
     a, b = a.strip('"'), b.strip('"')
     assert a in line[0] and b in line[0], "落位询问行缺 %s/%s：%s" % (a, b, line[0])
+
+@step("then", r"脚本对 JWE_KEY 全部带默认值兜底")
+def step_then_jwe_guarded(ctx):
+    s = ctx["script"]
+    assert "set -euo pipefail" in s, "脚本未启用 set -u"
+    import re as _re
+    bare = _re.findall(r"\$JWE_KEY(?![:\-}])", s)
+    assert not bare, "存在未兜底的 $JWE_KEY 引用: %s" % bare[:3]
+
+
+@step("then", r"脚本含 key\.txt 放置指引与等待重检环节")
+def step_then_key_gate(ctx):
+    s = ctx["script"]
+    for want in ("请将 key.txt 放置到", "yes 重检", "read -rp"):
+        assert want in s, "脚本缺 key 门禁要素: %s" % want
+
+
+@step("then", r"重检失败给失败原因与重试入口且不中断安装")
+def step_then_key_retry(ctx):
+    s = ctx["script"]
+    for want in ("重检失败", "转为仅公开仓模式", "skip"):
+        assert want in s, "脚本缺重试要素: %s" % want
+
+
+@step("then", r"密钥就绪路径兼容 jwe\.key 与 key\.txt")
+def step_then_key_ready(ctx):
+    s = ctx["script"]
+    assert "key_ready" in s and '-f "$TOOLS_DIR/jwe.key"' in s and '-f "$TOOLS_DIR/key.txt"' in s, "key_ready 未兼容双文件名"
