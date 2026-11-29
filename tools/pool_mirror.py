@@ -4,8 +4,8 @@
 
 用法（消费侧；kit 套件第 5 个文件）：
   python3 tools/pool_mirror.py \
-    --image ghcr.io/zeek-zhao/manifests-pool-app:run-N \
-    --meta  ghcr.io/zeek-zhao/manifests-pool-app:run-N-meta \
+    --image ghcr.io/zeek-zhao/manifests:<组> \
+    --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
     [--repo kuaidian | --all] \
     [--key ~/jwe.key --decoder ./pool-kit/ctd-decoder] \
     --mirror-root ~/mirror [--flat] [--fetch-base file:///home/user/mirror] \
@@ -104,7 +104,7 @@ def _write_xml(repos, fetch_base, xml_out, group):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests-pool-<g>:tag）")
+    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
     p.add_argument("--meta", required=True, help="meta 镜像（同 tag + -meta）")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--repo", help="单个仓库名（纯名）")

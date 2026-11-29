@@ -4,8 +4,8 @@
 
 用法（消费侧仅需：python3 + ctd-decoder 二进制 + JWE 私钥）：
   python3 tools/pool_restore.py \
-    --image ghcr.io/zeek-zhao/manifests-pool-app:enc \
-    --meta  ghcr.io/zeek-zhao/manifests-pool-app:enc-meta \
+    --image ghcr.io/zeek-zhao/manifests:<组> \
+    --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
     --repo kuaidian --key ~/.secrets/jwe.key --out restore/
 
 流程：token 交换（匿名优先，必要时 GH_PAT）→ 主镜像 manifest → 尾层 pools-manifest.json
@@ -121,11 +121,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
             pools_man = json.load(tf.extractfile(member))
 
-        def entry_name(m):
-            # 新 schema 用 name；demo 历史 schema 用 repo(owner/name)——向后兼容
-            return m.get("name") or m.get("repo", "").rsplit("/", 1)[-1]
-
-        entry = next((m for m in pools_man["repos"] if entry_name(m) == repo), None)
+        entry = next((m for m in pools_man["repos"] if m.get("name") == repo), None)
         if entry is None:
             raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
                                % (repo, [entry_name(m) for m in pools_man["repos"]]))
@@ -185,7 +181,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests-pool-<g>:tag）")
+    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
     p.add_argument("--meta", required=True, help="meta 镜像（同 tag + -meta）")
     p.add_argument("--repo", required=True, help="要还原的仓库名（纯名）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
@@ -197,7 +193,7 @@ def main(argv=None):
     try:
         repo_path, pools_man, entry, tar_p = fetch_repo_tar(
             args.image, args.meta, args.repo, key=args.key, decoder=args.decoder, work=work)
-        target = Path(args.out) / (entry.get("path") or entry.get("tar"))  # path=新 schema；tar=demo 历史版
+        target = Path(args.out) / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(tar_p, target)
     finally:
