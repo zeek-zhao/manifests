@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-20261128-017-pool-consume-v1.3 |
-| 版本 | v1.7（2026-11-29）：统一版本号（文件名 v1.6 与内容版本 v1.3 漂移，本轮归一）+新增 D3 大仓独立镜像消费节（M20） |
+| 版本 | v1.8（2026-11-29）：新增 4.5 零克隆快速安装章（pool-installer.sh/GHCR_BASE 通道/密钥提示/落位询问）；沿用 v1.7 版本号归一 |（文件名 v1.6 与内容版本 v1.3 漂移，本轮归一）+新增 D3 大仓独立镜像消费节（M20） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 组镜像池消费侧（DSN-20261128-017-v1.0） |
@@ -179,6 +179,28 @@ git clone file://$(pwd)/mirror/<仓>.git
 3. `pools-manifest.json` 与 `-meta` 镜像公开无害（只有公钥参数与摘要）；
 4. 还原产物含完整 git 快照，还原后按原仓库的密级管理，勿再分发。
 
+## 4.5 零克隆快速安装（pool-installer.sh，M23）
+
+不克隆 manifests 仓库，一条命令完成拉取/解包/列仓/还原：
+
+```bash
+# 只看清单（不还原）
+curl -fsSL https://raw.githubusercontent.com/zeek-zhao/manifests/image-pool-ghcr/tools/pool-installer.sh | bash -s -- --list-only
+
+# 完整安装（交互选择组与仓库；仓库勾选回车=全选）
+curl -fsSL https://raw.githubusercontent.com/zeek-zhao/manifests/image-pool-ghcr/tools/pool-installer.sh | bash
+```
+
+交互要点与预期行为：
+1. 环境自检：docker/curl/git/python3 缺失即提示（git 仅落位需要）；
+2. 代理探测：ghcr.io 直连失败时弹出候选菜单（ghcr.nju.edu.cn / docker.m.daocloud.io / ghfast.top / docker.1ms.run，与 `config/pool-mirrors.txt` 同源）。**实测结论（诚实标注）**：API 直拉通道对 ghcr 代理站为"尽力而为"（daocloud ghcr 域（ghcr.m.daocloud.io）对本项目镜像当前回源 500、nju 不支持 owner 路径），**直连为首选**；代理菜单保留作尝试入口，亦可 `GHCR_BASE=https://<mirror>` 显式指定（token realm 自动发现已支持）；
+3. 动态列仓：`pool_restore.py --list` 输出组/仓/用途/加密标记（用途=构建时 manifest `purpose` 字段，旧构建显示"（用途未登记）"）；
+4. 勾选：回车=全选"我的仓库"（zeek-zhao 命名空间）；支持 `1,3-5` 选段；
+5. 密钥：加密仓提示密钥来源=**管理者的备份仓库**（带外获取 jwe.key 后置于 pool-tools/ 目录）；
+6. 还原+落位：完成后询问是否落位裸仓（`pool_mirror --flat`，file:// 可被 repo/git clone 使用）。
+
+升级：镜像与 kit 均为 `latest` 浮动 tag（最新功能保证）；重跑安装器加 `--force` 即更新。
+
 ## 5. 已知限制（与 DSN 风险表对应）
 
 | 限制 | 说明 | 状态 |
@@ -195,6 +217,7 @@ git clone file://$(pwd)/mirror/<仓>.git
 | v1.1 | 2026-11-29 | 占位符表述规范化，状态更新 |
 | v1.2 | 2026-11-29 | 离线消费工作流重写（kit 套件为主线）；smoke 组 6 仓实测矩阵；public 明文还原免 key |
 | v1.3 | 2026-11-29 | 新增「3.5 仓库本体落位」：git-mirror 布局 + pool_mirror 落位/repo XML 工作流（M15） |
+| v1.8 | 2026-11-29 | 新增「4.5 零克隆快速安装」：pool-installer.sh 六步交互、GHCR_BASE+realm 通道、密钥来源提示、落位询问（M23） |
 | v1.7 | 2026-11-29 | 版本号归一（v1.3 后文件名已递进至 v1.6 但头/变更记录未同步——治理漂移修正）；新增「3.6 大仓独立镜像（D3 浅仓）」：big 镜像消费方式与 shallow 语义（M20） |
 ## 可用镜像清单（与 kit 内 README 一致，M19）
 

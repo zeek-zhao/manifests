@@ -6,7 +6,7 @@
 | 版本 | v1.0（2026-11-29） |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | 用户（M23 方案三点调整已确认） |
-| 状态 | 执行中 |
+| 状态 | 已完成 |
 | 分支 | image-pool-ghcr |
 
 ## 1. 目标
@@ -37,3 +37,7 @@
 - 私钥不进镜像/不进 CI（H1 不变）；密钥提示文案指向备份仓库（URL 待管理者补充，文档【待定】标注）。
 - mirror 对 ghcr /v2/ 转发完整度实施时逐个实测，文档只列实测通过者。
 - 平台矩阵：Linux/macOS+Docker Desktop/Windows Git Bash（bash+curl+docker 三依赖）。
+
+## 5. 收口记录
+
+- 全部交付项完成；BDD 40 场景绿；mirror 实测定论与通道设计见 LOG A17；提交 707b6fb（feat) + fix(ci) + docs。
