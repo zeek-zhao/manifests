@@ -474,6 +474,23 @@ def _ghcr_api_token(pat, repo):
         return json.load(resp)["token"]
 
 
+def extra_stale_tags(all_tags, keep=3):
+    """prune 扩展（M21/审计 M1）：大仓独立镜像（*-big-<date>）与消费套件（kit-<date>）
+    的日期 tag 超过最近 keep 个的删除；固定 tag（*-big / kit）与组池 tag 不动。"""
+    buckets = {}
+    for t in all_tags:
+        if not re.search(r"-\d{8}$", t):
+            continue  # 固定 tag / 组池固定名
+        stem = t.rsplit("-", 1)[0]
+        if stem.endswith("-big") or stem == "kit":
+            buckets.setdefault(stem, []).append(t.rsplit("-", 1)[-1])
+    stale = []
+    for stem, dates in sorted(buckets.items()):
+        for d in sorted(dates)[:max(len(dates) - keep, 0)]:
+            stale.append("%s-%s" % (stem, d))
+    return stale
+
+
 def prune_stale_tags(group, keep=3, pat=None, repo="zeek-zhao/manifests"):
     """列 manifests 包 tags，删除该组超出最近 keep 个日期的 tag（固定 tag 不动）。"""
     tok = _ghcr_api_token(pat or gh_pat(), repo)

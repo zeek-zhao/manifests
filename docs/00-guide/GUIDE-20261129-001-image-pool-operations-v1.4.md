@@ -1,9 +1,9 @@
-# GUIDE-20261129-001-image-pool-operations-v1.2
+# GUIDE-20261129-001-image-pool-operations-v1.4
 
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-20261129-001-image-pool-operations-v1.2 |
-| 版本 | v1.2（git-mirror 布局与 pool_mirror 落位工具，M15）原 v1.1（2026-11-29）：密钥全生命周期章节、消费套件（kit）构建维护、smoke 冒烟组 |
+| 版本 | v1.4（2026-11-29）：新增「密钥备份与恢复演练」小节（审计 H1）；补记 v1.2/v1.3（变更表漂移修正）。原 v1.2（git-mirror 布局与 pool_mirror，M15）原 v1.1（密钥全生命周期/kit/smoke） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 仓库组镜像池全流程（使用者 / 管理者操作手册；分支 image-pool-ghcr） |
@@ -23,6 +23,28 @@
 | 泄漏处置 | 视同全量重推：立即轮换（上一步骤）+评估泄漏窗口内被下载的镜像，必要时组镜像下架（ghcr 包 settings） | 新私钥仅新分发名单持有 |
 
 注意：轮换=新 tag 全量重推（旧 tag 仍绑旧公钥 annotations），不改动已发布 tag。
+
+### 密钥备份与恢复演练（审计 H1，季度一次）
+私钥单点=全部 private 池永久不可解（密文公开可下载）。备份至少 2 份离线介质并按季演练：
+
+```bash
+# 1. 备份（演练用宿主副本模拟；真实备份=离线 U 盘/密码管理器附件，登记台账）
+mkdir -p /tmp/key-bak && cp /home/jenkins/zeek_work/.secrets/jwe.key /tmp/key-bak/jwe.key
+chmod 600 /tmp/key-bak/jwe.key
+sha256sum /home/jenkins/zeek_work/.secrets/jwe.key /tmp/key-bak/jwe.key   # 预期：两行哈希一致
+
+# 2. 提取消费侧解码器（kit 镜像自带，无需编译）
+docker create --name kitch ghcr.io/zeek-zhao/manifests:kit true
+docker cp kitch:/kit/ctd-decoder /tmp/ctd-decoder && docker rm kitch
+
+# 3. 用备份副本还原一仓（--meta 为载荷镜像 tag，必填——演练实测抓出）（预期输出含「对账一致」）
+python3 tools/pool_restore.py --image manifests:smoke --meta manifests:smoke-meta --repo vue-sample \
+  --key /tmp/key-bak/jwe.key --decoder /tmp/ctd-decoder --out /tmp/restore-drill
+
+# 4. 清理演练产物；将真实离线介质备份登记台账（介质/位置/日期/经手人）
+rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
+```
+
 
 ## 0--. 消费套件（kit）构建与维护
 
@@ -266,5 +288,6 @@ chmod 600 .secrets/jwe-pool.key
 |---|---|---|
 | v1.0 | 2026-11-29 | 首版：A~G 全场景操作手册（清单/触发/还原/密钥/加密解密/联动对账） |
 | v1.1 | 2026-11-29 | 密钥全生命周期（生成/存放/分发/轮换/泄漏处置）；kit 构建维护；smoke 冒烟组 |
-变更记录：
-- v1.3（2026-11-29）：M17 单一 manifests 镜像+类型+日期双 tag 体系（tag=<类型>-<YYYYMMDD>，推送日期 tag 同步重指固定 tag；保留策略=固定+最近 3 个日期 tag）；产物清单收敛为 ghcr.io/zeek-zhao/manifests 一包；旧 manifests-pool-* 五包已删除（授权 A2）。
+| v1.2 | 2026-11-29 | git-mirror 布局与 pool_mirror 落位工具（M15） |
+| v1.3 | 2026-11-29 | 单一 manifests 镜像+类型+日期双 tag 体系（M17）；旧 manifests-pool-* 五包删除 |
+| v1.4 | 2026-11-29 | 密钥备份与恢复演练小节（审计 H1）；变更表漂移修正（本表补记 v1.2/v1.3） |

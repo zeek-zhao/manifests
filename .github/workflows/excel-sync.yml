@@ -6,6 +6,12 @@ name: excel-sync
 
 on:
   workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: [catalogs/manifests.xlsx]
+  schedule:
+    # 每周六 01:13 UTC 兜底全量同步（审计 H2）
+    - cron: "13 1 * * 6"
 
 permissions:
   contents: write

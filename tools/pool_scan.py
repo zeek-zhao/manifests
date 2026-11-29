@@ -22,6 +22,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_build import pure_name  # noqa: E402  （命名口径与构建侧一致）
 
+def split_hits(entries):
+    """分层门禁判定（SC-M21-06/07）：entries=[(tar, encrypted, hit_name)]。
+    明文层命中=FAIL（公开可解包，无例外）；加密层命中=WARN（JWE 保护，记录不拦）。"""
+    fails = ["%s :: %s" % (t, n) for t, enc, n in entries if not enc]
+    warns = ["%s :: %s" % (t, n) for t, enc, n in entries if enc]
+    return fails, warns
+
+
 SENSITIVE_NAME_RE = re.compile(
     r"(^|/)(\.env|\.env\.[^/]*|id_rsa|id_ed25519|id_ecdsa|.*\.pem$|.*\.key$|"
     r"credentials|credentials\.json|\.npmrc|\.netrc|\.git-credentials|"
@@ -62,15 +70,16 @@ def scan(args):
     hits = []
     warns = []
     enc_by_name = {m["name"]: bool(m.get("encrypted")) for m in man["repos"]}
+    entries = []
     for t in tars:
         encrypted = enc_by_name.get(t.stem, False)
         with tarfile.open(t) as tf:
             for name in tf.getnames():
                 if SENSITIVE_NAME_RE.search(name):
-                    if encrypted:
-                        warns.append("%s :: %s（加密层内，记录不拦截）" % (t.name, name))
-                    else:
-                        hits.append("%s :: %s" % (t.name, name))
+                    entries.append((t.name, encrypted, name))
+    hits_raw, warns_raw = split_hits(entries)
+    hits.extend(hits_raw)
+    warns.extend("%s（加密层内，记录不拦截）" % w for w in warns_raw)
     if hits:
         failures.append("敏感文件名命中（明文层）:\n  " + "\n  ".join(hits[:20]))
     if warns:
