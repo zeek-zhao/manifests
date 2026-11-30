@@ -45,3 +45,10 @@
 | MS-5 | .github/workflows/e2e-smoke.yml（每日 UTC21:00）：kit 完整性→明文还原对账→增量 SKIP_RESTORE 验证→密钥校验失败路径验证（H1：私钥不进 CI） |
 
 风险对账：packages API 删除权经 PAT 实测通过；CI secrets.GH_PAT 删除权由 plan job 清理步骤实测（warning 不阻塞）；版本→组映射正则 ^([a-z]+)-(meta-)?(\d{8})$，kit 稳定 tag（含精确 "kit"）保护。
+
+## 4. CI 验证与收口（2026-12-01）
+
+- CI@f2bfbbe success、group-pool@f2bfbbe success（BDD 门禁 78/78 + plan 清理步骤枚举 52 版/计划删除 0（幂等）+ smoke 组构建还原成功）。
+- F-50：M32 步骤初版硬编码 /home/jenkins 绝对路径致 CI BDD 门禁红一轮——已改仓库相对路径（教训：BDD 步骤禁止绝对路径，CI runner 无本地根）。
+- 平台约束（F-4 同源）：e2e-smoke 的 schedule/workflow_dispatch 需 workflow 注册于默认分支 main 方可生效，合入 main 后自动启用（当前文件层面就绪）。
+- ghcr 终态：78 tags = 15 组×3 日期×2（组+meta，部分新组单日期）+ kit×3，孤儿 0。
