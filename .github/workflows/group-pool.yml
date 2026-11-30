@@ -53,6 +53,12 @@ concurrency:
   group: group-pool-${{ github.ref }}
   cancel-in-progress: false
 
+# 同一 tag 只允许一个 run 推送——并发 run 会交错覆盖组镜像（manifest 与 blob 不同源）
+# 导致消费端 sha256 对账失败（final11 实证：dispatch+push 双跑竞态）
+concurrency:
+  group: group-pool
+  cancel-in-progress: true
+
 jobs:
   plan:
     runs-on: ubuntu-latest
