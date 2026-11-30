@@ -221,6 +221,8 @@ def stage_build(args, entries, image):
                 "sha256": ent["sha256"],
                 # M23/SC-M23-07：用途说明随池分发（数据源=Excel snapshot purpose 列，供 installer 展示）
                 "purpose": ent.get("purpose", ""),
+                # M31-01：origin 随池分发（owner 过滤数据源；格式 owner/repo.git）
+                "origin": ent.get("origin", ""),
             }
             for i, ent in enumerate(entries)
         ],

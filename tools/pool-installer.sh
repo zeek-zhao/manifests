@@ -86,7 +86,8 @@ export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
 PULL_REF="${MIRROR:+$MIRROR/}ghcr.io/zeek-zhao/manifests"
 
 echo "== [3/6] 拉取工具包并解出 =="
-IMG_REF="${KIT_REF:-${PULL_REF}:kit${DATE_TAG:+-$DATE_TAG}}"
+# kit 默认拉固定 tag :kit（CI sync 最新稳定版）；--date 仅作用于池镜像 tag（M31：默认最新功能）
+IMG_REF="${KIT_REF:-${PULL_REF}:kit}"
 # 完整性校验（M26-01：关键文件缺失自动降级强制重取；M26-02：复用时 checksums 仅警告）
 KIT_FILES="pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh ctd-decoder README.txt checksums.txt"
 kit_ok() { for f in $KIT_FILES; do [ -f "$TOOLS_DIR/$f" ] || return 1; done; return 0; }
@@ -158,10 +159,11 @@ else
       OWNER_LIST=""
       for g in "${POOL_GROUPS[@]}"; do
         GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list --owner "$OWNER_PREFIX" > "$TOOLS_DIR/.list-owner-$g.txt" 2>/dev/null || true
+        grep '^  - ' "$TOOLS_DIR/.list-owner-$g.txt" > "$TOOLS_DIR/.list-owner-rows-$g.txt" || true
         while IFS= read -r line; do
           nm=$(echo "$line" | sed 's/^  - \([^ ]*\).*/\1/')
           [ -n "$nm" ] && OWNER_LIST="$OWNER_LIST $nm"
-        done < "$TOOLS_DIR/.list-owner-$g.txt"
+        done < "$TOOLS_DIR/.list-owner-rows-$g.txt"
       done
       [ -n "$(echo "$OWNER_LIST" | tr -d ' ')" ] || { echo "owner 名下无池内仓库"; continue; }
       REPOS_ARG=$(echo "$OWNER_LIST" | tr ' ' '\n' | sed '/^$/d' | paste -sd, -)

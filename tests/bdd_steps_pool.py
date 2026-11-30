@@ -1284,6 +1284,12 @@ def then_owner_filter(ctx):
     assert "--owner" in src and "startswith" in src, "owner 过滤缺失"
 
 
+@step("then", r"构建器清单条目携带 origin 字段（owner 过滤数据链）")
+def then_build_origin(ctx):
+    src = (_ROOT / "tools" / "pool_build.py").read_text(encoding="utf-8")
+    assert '"origin": ent.get("origin"' in src, "stage_build 清单缺 origin 字段"
+
+
 @step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")
 def then_mirror_guide(ctx):
     s = ctx["script"]
