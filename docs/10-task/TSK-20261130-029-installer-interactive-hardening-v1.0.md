@@ -31,3 +31,26 @@
 ## 2. 验收
 
 SC-M31-01~06 BDD 红灯→绿（64→70 场景）；e2e 实测（含 key 无效路径阻断）；CI 双绿。
+
+
+## 3. 执行记录（2026-11-30 晚，追加）
+
+### 3.1 提交链
+| commit | 内容 |
+|---|---|
+| 6d99a79 | feat(installer): M31 六项交互强化（owner 菜单/key 直问/序号挑选/空输入重问/--check-key/mirror 指引） |
+| 5ef95d7 | fix(installer): owner 过滤数据链——stage_build 清单携带 origin 字段；kit 恒拉 :kit 固定 tag |
+| 964c68d | fix(installer): owner 模式跨组分段还原（OWNER_PLAN 组:仓段） |
+| 01b9f8c | fix(installer): 组菜单枚举 meta 成对校验（剔除 stray tag） |
+| 3760f7c | fix(ci): 清理段括号错位（不完整修复） |
+| a2d2a11 | fix(ci): 清理逻辑收编 pool_build.cleanup_after_build |
+
+### 3.2 过程缺陷（e2e/CI 揭示，均已修复）
+1. **F-40 kit 日期化**：--date 同时拼进 kit tag → 拉 kit-<旧日期> 验证全被旧 kit 污染；改为 kit 恒 :kit。
+2. **F-41 owner 过滤 0 命中**：尾层 pools-manifest repos 条目无 origin 字段（origin 仅在仓库快照）→ stage_build 补 origin；假镜像真实验证过滤命中。
+3. **F-42 owner 跨组还原缺失**：36 仓混合列表+首组 → 仅首组仓可还原；改 OWNER_PLAN 按组分段。
+4. **F-43 stray tag 污染组菜单**：临时测试镜像（ghcr 禁 API 删 tag）混入组列表；list_groups 校验 <组>-meta 成对。
+5. **F-44 CI 清理段括号地狱**：workflow 内联 python 两轮 SyntaxError/TypeError → 收编 pool_build.cleanup_after_build。
+
+### 3.3 BDD
+SC-M31-01 增补：build origin 断言、owner 跨组还原断言、组枚举 meta 成对校验断言。70/70 绿（tests/bdd_runner.py 经 tests/test_bdd_features.py discover）。
