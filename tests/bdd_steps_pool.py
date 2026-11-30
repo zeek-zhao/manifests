@@ -1307,7 +1307,8 @@ def then_group_pair_check(ctx):
 @step("then", r"单仓还原对 ghcr 断连退避重试（3 次退避）")
 def then_restore_retry(ctx):
     src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
-    assert "for attempt in range(3)" in src and "sleep(5 * (attempt + 1))" in src, "还原重试缺失"
+    # F-47 后：5 次指数退避（5/15/45/90/120s）+ RESTORE_RETRY 进度打印
+    assert "(5, 15, 45, 90, 120)" in src and "RESTORE_RETRY" in src, "还原重试缺失"
 
 
 @step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")
