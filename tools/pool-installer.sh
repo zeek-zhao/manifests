@@ -254,7 +254,9 @@ for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do
 done
 [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
 # M31-06：下载前密钥可用性校验——选中组含加密仓时必须试解通过，否则退出
-GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key ${_KEYF:+--key "$_KEYF"} --decoder "$TOOLS_DIR/$CTD"
+GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key ${_KEYF:+--key "$_KEYF"} --decoder "$TOOLS_DIR/$CTD" || {
+  echo "错误：$GROUP 组密钥校验未通过——按约定终止，不得跳过继续下载（请核对密钥后重跑）"; exit 1
+}
 RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$TOOLS_DIR/restore/$GROUP" --jobs 4)
 [ -n "$REPOS_ARG" ] && RESTORE_ARGS+=(--repos "$REPOS_ARG")
 [ -n "$_KEYF" ] && RESTORE_ARGS+=(--key "$_KEYF" --decoder "$TOOLS_DIR/$CTD")

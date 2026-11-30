@@ -1295,6 +1295,7 @@ def then_owner_cross_restore(ctx):
     s = ctx["script"]
     assert "OWNER_PLAN" in s and "owner 预选" in s and 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
     assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
+    assert "密钥校验未通过" in s and "exit 1" in s, "check-key 失败必须终止（不得跳过继续下载）"
 
 
 @step("then", r"组菜单枚举经 meta 成对校验（剔除无载荷镜像的 stray tag）")
