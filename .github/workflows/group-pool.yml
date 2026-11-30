@@ -49,12 +49,10 @@ permissions:
   contents: read
   packages: write
 
-concurrency:
-  group: group-pool-${{ github.ref }}
-  cancel-in-progress: false
-
 # 同一 tag 只允许一个 run 推送——并发 run 会交错覆盖组镜像（manifest 与 blob 不同源）
-# 导致消费端 sha256 对账失败（final11 实证：dispatch+push 双跑竞态）
+# 导致消费端 sha256 对账失败（final11 实证：dispatch+push 双跑竞态）。
+# 注意：concurrency 键只能出现一次（重复键会被 GitHub Actions 判定 workflow 无效）——
+# key 用固定 group-pool（跨 ref 互斥），cancel-in-progress 保证重跑时取消旧 run 而非排队
 concurrency:
   group: group-pool
   cancel-in-progress: true
