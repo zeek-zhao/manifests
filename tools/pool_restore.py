@@ -312,7 +312,9 @@ def _restore_one(args, repo):
     work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
     try:
         last_exc = None
-        for attempt in range(3):  # M31：ghcr 匿名限流偶发断连（RemoteDisconnected），退避重试
+        # F-47：36 仓全克隆长跑下 ghcr CDN 断连常态化（final11/12 实证 27/36、7/36 随机炸），
+        # 3 次×5s 线性退避不够——改 5 次指数退避（5/15/45/90/120s）
+        for attempt, backoff in enumerate((5, 15, 45, 90, 120)):
             try:
                 repo_path, pools_man, entry, tar_p = fetch_repo_tar(
                     args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work)
@@ -320,8 +322,9 @@ def _restore_one(args, repo):
                 break
             except Exception as exc:
                 last_exc = exc
+                print("RESTORE_RETRY %s（第 %d 次失败：%s）——%ds 后重试" % (repo, attempt + 1, exc, backoff))
                 import time as _t
-                _t.sleep(5 * (attempt + 1))
+                _t.sleep(backoff)
         if last_exc is not None:
             raise last_exc
         target = Path(args.out) / entry["path"]
