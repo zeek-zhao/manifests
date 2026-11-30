@@ -161,6 +161,9 @@ jobs:
 
       - name: meta 镜像（payloads 分发，消费侧零 go 依赖）
         run: |
+          # F-45：genpayload go run 需要 imgcrypt module 树（go.mod + 依赖元数据）——
+          # 缓存命中会跳过「安装 imgcrypt」step 的 clone，此处必须兜底补克隆
+          [ -f /tmp/imgcrypt-src/go.mod ] || git clone --depth 1 --branch v2.0.3 https://github.com/containerd/imgcrypt.git /tmp/imgcrypt-src
           mkdir -p /tmp/imgcrypt-src/cmd/genpayload-ci
           cp tools/pool-tools/genpayload/main.go /tmp/imgcrypt-src/cmd/genpayload-ci/genpayload_ci.go
           export GENPAYLOAD_DIR=/tmp/imgcrypt-src/cmd/genpayload-ci
