@@ -170,7 +170,7 @@ jobs:
       - name: 清理（D3：明文 ctx 不出构建机；构建缓存 prune）
         if: always()
         run: |
-          python3 -c "import sys; sys.path.insert(0,'tools'); from pool_build import prune_stale_tags, extra_stale_tags; prune_stale_tags('$GROUP', keep=3); import json,urllib.request; tok=urllib.request.urlopen(urllib.request.Request('https://ghcr.io/token?service=ghcr.io&scope=repository:zeek-zhao/manifests:pull')).read(); print('EXTRA_PRUNE', extra_stale_tags(json.loads(urllib.request.urlopen(urllib.request.Request('https://ghcr.io/v2/zeek-zhao/manifests/tags/list', headers={'Authorization': 'Bearer '+json.loads(tok)['token']}))).read().decode())['tags'], keep=3)"
+          python3 -c "import sys; sys.path.insert(0,'tools'); from pool_build import prune_stale_tags, extra_stale_tags; prune_stale_tags('$GROUP', keep=3); import json,urllib.request; tok=urllib.request.urlopen(urllib.request.Request('https://ghcr.io/token?service=ghcr.io&scope=repository:zeek-zhao/manifests:pull')).read(); print('EXTRA_PRUNE', extra_stale_tags(json.loads(urllib.request.urlopen(urllib.request.Request('https://ghcr.io/v2/zeek-zhao/manifests/tags/list', headers={'Authorization': 'Bearer '+json.loads(tok)['token']})).read().decode())['tags'], keep=3)"
           rm -rf out/pool
           docker system prune -af >/dev/null 2>&1 || true
           docker image rm "ghcr.io/zeek-zhao/manifests:$GROUP-$TAG" >/dev/null 2>&1 || true
