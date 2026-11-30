@@ -1294,12 +1294,19 @@ def then_build_origin(ctx):
 def then_owner_cross_restore(ctx):
     s = ctx["script"]
     assert "OWNER_PLAN" in s and "owner 预选" in s and 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
+    assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
 
 
 @step("then", r"组菜单枚举经 meta 成对校验（剔除无载荷镜像的 stray tag）")
 def then_group_pair_check(ctx):
     src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
     assert '"-meta") not in tagset' in src, "组枚举缺 meta 成对校验"
+
+
+@step("then", r"单仓还原对 ghcr 断连退避重试（3 次退避）")
+def then_restore_retry(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert "for attempt in range(3)" in src and "sleep(5 * (attempt + 1))" in src, "还原重试缺失"
 
 
 @step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")

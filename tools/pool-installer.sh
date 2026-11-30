@@ -185,9 +185,11 @@ r, e = parse_group_selection(sys.argv[1], groups)
 print("\n".join(r) if r else "ERR:" + (e or "未知错误"))' "$picks" "$TOOLS_DIR/.groups.txt")
     case "$SEL_JSON" in ERR:*) echo "${SEL_JSON#ERR:}"; [ "$ASSUME_YES" = 1 ] && exit 1; continue ;; *) break ;; esac
   done
-  mapfile -t SELECTED <<< "$SEL_JSON"
-  MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
-  [ "$MULTI" = 1 ] && echo "多组模式：${#SELECTED[@]} 组（每组编号挑选，回车=全选该组）" || echo "当前组: ${SELECTED[0]}"
+  if [ -n "${SEL_JSON:-}" ]; then  # owner 模式不经 SEL_JSON（SELECTED 已按有仓组设置）
+    mapfile -t SELECTED <<< "$SEL_JSON"
+    MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
+    [ "$MULTI" = 1 ] && echo "多组模式：${#SELECTED[@]} 组（每组编号挑选，回车=全选该组）" || echo "当前组: ${SELECTED[0]}"
+  fi
 fi
 
 _ok_sum=0; _skip_sum=0

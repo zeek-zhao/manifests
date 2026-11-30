@@ -311,8 +311,19 @@ def _restore_one(args, repo):
     """单仓还原 + 落盘 + 对账打印（多仓并行时每线程独立调用）。"""
     work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
     try:
-        repo_path, pools_man, entry, tar_p = fetch_repo_tar(
-            args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work)
+        last_exc = None
+        for attempt in range(3):  # M31：ghcr 匿名限流偶发断连（RemoteDisconnected），退避重试
+            try:
+                repo_path, pools_man, entry, tar_p = fetch_repo_tar(
+                    args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work)
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                import time as _t
+                _t.sleep(5 * (attempt + 1))
+        if last_exc is not None:
+            raise last_exc
         target = Path(args.out) / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(tar_p, target)
