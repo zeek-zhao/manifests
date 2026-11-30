@@ -53,4 +53,19 @@ SC-M31-01~06 BDD 红灯→绿（64→70 场景）；e2e 实测（含 key 无效�
 5. **F-44 CI 清理段括号地狱**：workflow 内联 python 两轮 SyntaxError/TypeError → 收编 pool_build.cleanup_after_build。
 
 ### 3.3 BDD
-SC-M31-01 增补：build origin 断言、owner 跨组还原断言、组枚举 meta 成对校验断言。70/70 绿（tests/bdd_runner.py 经 tests/test_bdd_features.py discover）。
+SC-M31-01 增补：build origin 断言、owner 跨组还原断言、组枚举 meta 成对校验断言、还原重试指数退避断言（F-47 适配）。70/70 绿。
+
+### 3.4 追加提交与缺陷（F-45~47）
+| commit | 内容 |
+|---|---|
+| cc1ae5d | fix(ci): meta 镜像步骤兜底克隆 imgcrypt 源码树（F-45） |
+| e52d19b | fix(ci): group-pool 加 concurrency 防双跑竞态（F-46） |
+| 6425c25 | fix(restore): blob 下载重试 3→5 次指数退避（F-47） |
+| 97f399b | test(bdd): SC-M31-01 还原重试断言适配 F-47 |
+
+6. **F-45 meta 步骤齐炸**：imgcrypt 编译缓存命中 →「安装 imgcrypt」step（含 clone）被跳过 → meta 步骤 mkdir -p 只重建孤立的 genpayload-ci 目录 → go run cwd 父链无 go.mod → 5 个 import 全报 no required module（10 组 meta 全 failure）。兜底 `[ -f /tmp/imgcrypt-src/go.mod ] || git clone`。
+7. **F-46 双跑竞态**：workflow_dispatch + push 同 commit 双 run 并发推同组同 tag——Docker 构建非确定性 → manifest（A run）与 blob（B run）不同源 → 消费端 sha256 对账失败（final11 实证 9ca1494406c3a8fb != 058f6644abe30757）。concurrency group + cancel-in-progress 根治。
+8. **F-47 CDN 断连常态化**：36 仓全克隆长跑下 ghcr 断连随机炸（final11 27/36、final12 7/36），3 次×5s 线性退避不够 → 5 次指数退避（5/15/45/90/120s）+ RESTORE_RETRY 进度打印。
+
+### 3.5 CI 终态
+group-pool@cc1ae5d 双 run 全 success（15 组池镜像+meta 全新带 origin）；CI/consumer-kit@a02618b success（最终安装器 kit 已发布）。
