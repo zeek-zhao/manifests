@@ -156,19 +156,26 @@ else
     if [ "$picks" = 0 ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
       echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
-      OWNER_LIST=""
+      OWNER_LIST=""; OWNER_PLAN=""; OWNER_GROUPS=()
       for g in "${POOL_GROUPS[@]}"; do
         GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list --owner "$OWNER_PREFIX" > "$TOOLS_DIR/.list-owner-$g.txt" 2>/dev/null || true
         grep '^  - ' "$TOOLS_DIR/.list-owner-$g.txt" > "$TOOLS_DIR/.list-owner-rows-$g.txt" || true
+        gr=""
         while IFS= read -r line; do
           nm=$(echo "$line" | sed 's/^  - \([^ ]*\).*/\1/')
-          [ -n "$nm" ] && OWNER_LIST="$OWNER_LIST $nm"
+          [ -n "$nm" ] || continue
+          OWNER_LIST="$OWNER_LIST $nm"; gr="$gr,$nm"
         done < "$TOOLS_DIR/.list-owner-rows-$g.txt"
+        if [ -n "$gr" ]; then
+          gr="${gr#,}"
+          OWNER_PLAN="$OWNER_PLAN;$g:$gr"
+          OWNER_GROUPS+=("$g")
+        fi
       done
       [ -n "$(echo "$OWNER_LIST" | tr -d ' ')" ] || { echo "owner 名下无池内仓库"; continue; }
       REPOS_ARG=$(echo "$OWNER_LIST" | tr ' ' '\n' | sed '/^$/d' | paste -sd, -)
-      echo "owner 模式已选: $REPOS_ARG"
-      GROUP="${POOL_GROUPS[0]}"
+      echo "owner 模式已选 ${#OWNER_GROUPS[@]} 组共 $(echo "$OWNER_LIST" | wc -w) 仓: $REPOS_ARG"
+      SELECTED=("${OWNER_GROUPS[@]}"); MULTI=1  # owner=跨组分段还原（每段只还原该组名下仓）
       break
     fi
     SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
@@ -189,7 +196,11 @@ for GROUP in "${SELECTED[@]}"; do
   python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list
 
   echo "== [5/6] 勾选仓库（编号，空格分隔；直接回车=全选）=="
-  if [ "$MULTI" = 1 ]; then
+  if [ -n "${OWNER_PLAN:-}" ]; then
+    # M31-01 owner：按组归属预选（收集时已记录），不再逐仓交互
+    REPOS_ARG=$(echo "$OWNER_PLAN" | tr ';' '\n' | grep "^$GROUP:" | cut -d: -f2-)
+    echo "owner 预选 $GROUP: $REPOS_ARG"
+  elif [ "$MULTI" = 1 ]; then
     echo "多组模式：$GROUP 组（编号挑选，直接回车=全选该组）"
     if [ "$ASSUME_YES" = 1 ]; then
       REPOS_ARG=""

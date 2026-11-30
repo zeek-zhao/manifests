@@ -1290,6 +1290,12 @@ def then_build_origin(ctx):
     assert '"origin": ent.get("origin"' in src, "stage_build 清单缺 origin 字段"
 
 
+@step("then", r"owner 模式按组归属分段还原（收集时记录组内仓列表）")
+def then_owner_cross_restore(ctx):
+    s = ctx["script"]
+    assert "OWNER_PLAN" in s and "owner 预选" in s and 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
+
+
 @step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")
 def then_mirror_guide(ctx):
     s = ctx["script"]
