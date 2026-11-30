@@ -368,11 +368,16 @@ def list_groups():
     repo_path = "zeek-zhao/manifests"
     tok, _mode = ghcr_token(repo_path)
     data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
+    tagset = set(data.get("tags", []))
     groups = set()
-    for tag in data.get("tags", []):
+    for tag in tagset:
         if any(s in tag for s in ("-meta", "kit", "-big", "-lfs")) or tag.isdigit():
             continue
-        groups.add(tag.rsplit("-", 1)[0] if tag.rsplit("-", 1)[-1].isdigit() else tag)
+        g = tag.rsplit("-", 1)[0] if tag.rsplit("-", 1)[-1].isdigit() else tag
+        # 成对校验：正式组必有 <组>-meta 载荷镜像（M31：剔除 stray tag 污染组菜单）
+        if (g + "-meta") not in tagset:
+            continue
+        groups.add(g)
     return sorted(groups)
 
 

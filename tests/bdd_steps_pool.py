@@ -1296,6 +1296,12 @@ def then_owner_cross_restore(ctx):
     assert "OWNER_PLAN" in s and "owner 预选" in s and 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
 
 
+@step("then", r"组菜单枚举经 meta 成对校验（剔除无载荷镜像的 stray tag）")
+def then_group_pair_check(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert '"-meta") not in tagset' in src, "组枚举缺 meta 成对校验"
+
+
 @step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")
 def then_mirror_guide(ctx):
     s = ctx["script"]
