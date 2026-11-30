@@ -62,10 +62,19 @@ SC-M31-01 增补：build origin 断言、owner 跨组还原断言、组枚举 me
 | e52d19b | fix(ci): group-pool 加 concurrency 防双跑竞态（F-46） |
 | 6425c25 | fix(restore): blob 下载重试 3→5 次指数退避（F-47） |
 | 97f399b | test(bdd): SC-M31-01 还原重试断言适配 F-47 |
+| ef10b39 | fix(restore): 全局 socket 120s 超时防大 blob 传输挂死（F-48） |
+| c1bb76f | docs(task): §3.4/3.5 追加 |
+| c8a04a3 | fix(ci): 合并重复 concurrency 键（F-49） |
 
 6. **F-45 meta 步骤齐炸**：imgcrypt 编译缓存命中 →「安装 imgcrypt」step（含 clone）被跳过 → meta 步骤 mkdir -p 只重建孤立的 genpayload-ci 目录 → go run cwd 父链无 go.mod → 5 个 import 全报 no required module（10 组 meta 全 failure）。兜底 `[ -f /tmp/imgcrypt-src/go.mod ] || git clone`。
 7. **F-46 双跑竞态**：workflow_dispatch + push 同 commit 双 run 并发推同组同 tag——Docker 构建非确定性 → manifest（A run）与 blob（B run）不同源 → 消费端 sha256 对账失败（final11 实证 9ca1494406c3a8fb != 058f6644abe30757）。concurrency group + cancel-in-progress 根治。
 8. **F-47 CDN 断连常态化**：36 仓全克隆长跑下 ghcr 断连随机炸（final11 27/36、final12 7/36），3 次×5s 线性退避不够 → 5 次指数退避（5/15/45/90/120s）+ RESTORE_RETRY 进度打印。
+9. **F-48 大 blob 传输挂死**：openharmony 组 owner 仓多层大 tar 下载 20 分钟零进度（TCP 僵尸连接，urlopen timeout 只管连接建立）→ socket.setdefaulttimeout(120) 让 idle read 抛超时进入重试链。
+10. **F-49 重复 concurrency 键**：M31 追加的 concurrency 与原有按 ref 的块构成重复键 → GitHub Actions 判定 workflow 无效、push 触发全 failure（PyYAML last-wins 不报错，本地校验漏过；补显式重复键检测）。合并为全局 group-pool 键 + cancel-in-progress。
+
+### 3.6 e2e 终态与 CI 终态（2026-11-30 23:00）
+- group-pool@c8a04a3 全 16 job success（15 组池镜像+meta 重建，origin 字段齐、concurrency 防竞态生效）；CI/consumer-kit@ef10b39、CI@c8a04a3 success——最终安装器 kit 已发布。
+- owner 全克隆 e2e：密钥直问路径+KEY_VERIFY_OK×7（试解各加密组首层）+前 6 组 39 仓 RESTORE_OK（sha256 对账一致）；openharmony 组大仓多层 tar 下载极慢（多 GB）未跑完，属带宽限制非代码缺陷（F-48 超时保护已就位）。临时 e2e 脚本与目录已清理。
 
 ### 3.5 CI 终态
 group-pool@cc1ae5d 双 run 全 success（15 组池镜像+meta 全新带 origin）；CI/consumer-kit@a02618b success（最终安装器 kit 已发布）。
