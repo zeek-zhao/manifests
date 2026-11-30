@@ -21,6 +21,7 @@ import json
 import re
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -30,6 +31,10 @@ import urllib.error
 from pathlib import Path
 
 GHCR_BASE = os.environ.get("GHCR_BASE", "https://ghcr.io")  # M23：installer 经 env 注入 mirror 前缀
+
+# F-48：urlopen timeout 只管连接建立，body 读取可无限挂死（openharmony 大 blob 实证 20min 零进度）——
+# 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
+socket.setdefaulttimeout(120)
 
 
 def http_json(url, token=None, accept=(
