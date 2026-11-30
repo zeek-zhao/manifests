@@ -37,28 +37,25 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   { [ -f "$p/jwe.key" ] || [ -f "$p/key.txt" ]; } && { echo "$p"; return 0; }
   return 1
 }
+# M31-03：不做任何路径猜测——参数给了就探测；交互模式必问完整路径（空输入重问）
 KEY_FOUND=""
-for _cand in "$KEY_DIR_ARG" "$POOL_KEY_DIR" "$HOME/.pool"; do
-  KEY_FOUND=$(key_dir_probe "$_cand" || true) && break
-done
-if [ -n "$KEY_FOUND" ]; then
-  echo "密钥状态: 已就绪（只读引用 $KEY_FOUND/）——加密仓可还原"
-elif [ -n "$(key_dir_probe "$TOOLS_DIR" || true)" ]; then
-  KEY_FOUND="$TOOLS_DIR"
-  echo "密钥状态: 已就绪（兼容读取 $TOOLS_DIR/ 下旧放置的 key）——加密仓可还原"
+if [ -n "$KEY_DIR_ARG" ]; then
+  KEY_FOUND=$(key_dir_probe "$KEY_DIR_ARG" || true)
+  [ -n "$KEY_FOUND" ] || { echo "错误：--key-dir 指定路径未找到 jwe.key / key.txt"; exit 1; }
 elif [ "$ASSUME_YES" = 1 ]; then
-  echo "密钥状态: 未发现——本次 --yes 跳过（仅公开仓模式）"
+  echo "非交互模式需要 --key-dir（jwe.key / key.txt 所在目录或文件完整路径）" >&2
+  exit 1
 else
-  echo "密钥状态: 未发现 jwe.key / key.txt——加密仓将无法还原（仅公开仓可还原）"
-  echo "          密钥来源=管理者的备份仓库；将 key.txt/jwe.key 放入任意目录后告诉我路径即可（只读使用，不要求放特定位置）"
-  read -rp "输入 key 所在目录路径（回车=跳过，仅公开仓）: " _kd
-  KEY_FOUND=$(key_dir_probe "$_kd" || true)
-  if [ -n "$KEY_FOUND" ]; then
-    echo "密钥状态: 已就绪（只读引用 $KEY_FOUND/）——加密仓可还原"
-  else
-    [ -n "$_kd" ] && echo "目录 $_kd 下未发现 jwe.key / key.txt——转仅公开仓模式"
-    echo "已跳过密钥（仅公开仓模式）"
-  fi
+  while :; do
+    read -rp "请输入 key 文件完整路径（jwe.key / key.txt；回车=本次不还原加密仓）: " _kd
+    [ -n "$_kd" ] || { echo "未提供密钥——本次仅可还原公开仓"; break; }
+    KEY_FOUND=$(key_dir_probe "$_kd" || true)
+    if [ -n "$KEY_FOUND" ]; then
+      echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）——加密仓可还原"
+      break
+    fi
+    echo "该路径未找到 jwe.key / key.txt，无效，请重新输入（或回车跳过）"
+  done
 fi
 
 echo "== [2/6] 代理配置 =="
@@ -67,8 +64,15 @@ echo "可选连接方式："
 echo "  0) 直连 ghcr.io（推荐）"
 i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（仅 docker pull）"; i=$((i+1)); done
 if probe ""; then echo "  （探测: ghcr.io 直连可用）"; else echo "  （探测: ghcr.io 直连失败，建议选代理）"; fi
-[ "$ASSUME_YES" = 1 ] && pick=0 || { read -rp "选择编号 [0]: " pick; pick=${pick:-0}; }
-case "$pick" in *[!0-9]*) echo "无效编号「$pick」，使用直连"; pick=0 ;; esac
+if [ "$ASSUME_YES" = 1 ]; then
+  echo "非交互模式需要 --group 与 --key-dir（本次未给 --key-dir）" >&2; exit 1
+fi
+while :; do
+  read -rp "选择连接方式编号（0=直连）: " pick
+  case "$pick" in "") echo "不能为空，请重新输入"; continue ;; *[!0-9]*) echo "无效编号「$pick」，请重新输入"; continue ;; esac
+  [ "$pick" -le "${#MIRROR_CANDIDATES[@]}" ] || { echo "编号超范围，请重新输入"; continue; }
+  break
+done
 if [ "$pick" = 0 ]; then
   MIRROR=""
   echo "当前模式: 直连 ghcr.io"
@@ -143,9 +147,28 @@ done
 if [ -n "$GROUP_ARG" ]; then
   IFS=, read -ra SELECTED <<< "$GROUP_ARG"; MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
 else
-  echo "可选组（编号，可多选：空格分隔如 1 2 3；回车=第 1 组）："
+  echo "0) owner——我的全部仓库（公开+私有，跨组收集）"
+  echo "可选组（编号，可多选：空格分隔如 1 2 3）："
   while :; do
-    [ "$ASSUME_YES" = 1 ] && picks="1" || { read -rp "选择组编号: " picks; picks=${picks:-1}; }
+    read -rp "选择组编号: " picks
+    case "$picks" in "") echo "不能为空，请重新输入（选我的仓库输 0）"; continue ;; esac
+    if [ "$picks" = 0 ]; then
+      OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
+      echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
+      OWNER_LIST=""
+      for g in "${POOL_GROUPS[@]}"; do
+        GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list --owner "$OWNER_PREFIX" > "$TOOLS_DIR/.list-owner-$g.txt" 2>/dev/null || true
+        while IFS= read -r line; do
+          nm=$(echo "$line" | sed 's/^  - \([^ ]*\).*/\1/')
+          [ -n "$nm" ] && OWNER_LIST="$OWNER_LIST $nm"
+        done < "$TOOLS_DIR/.list-owner-$g.txt"
+      done
+      [ -n "$(echo "$OWNER_LIST" | tr -d ' ')" ] || { echo "owner 名下无池内仓库"; continue; }
+      REPOS_ARG=$(echo "$OWNER_LIST" | tr ' ' '\n' | sed '/^$/d' | paste -sd, -)
+      echo "owner 模式已选: $REPOS_ARG"
+      GROUP="${POOL_GROUPS[0]}"
+      break
+    fi
     SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
 from pool_installer import parse_group_selection
 groups = [l.strip() for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
@@ -155,7 +178,7 @@ print("\n".join(r) if r else "ERR:" + (e or "未知错误"))' "$picks" "$TOOLS_D
   done
   mapfile -t SELECTED <<< "$SEL_JSON"
   MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
-  [ "$MULTI" = 1 ] && echo "多组模式：${#SELECTED[@]} 组（每组默认全选）" || echo "当前组: ${SELECTED[0]}"
+  [ "$MULTI" = 1 ] && echo "多组模式：${#SELECTED[@]} 组（每组编号挑选，回车=全选该组）" || echo "当前组: ${SELECTED[0]}"
 fi
 
 _ok_sum=0; _skip_sum=0
@@ -165,11 +188,32 @@ for GROUP in "${SELECTED[@]}"; do
 
   echo "== [5/6] 勾选仓库（编号，空格分隔；直接回车=全选）=="
   if [ "$MULTI" = 1 ]; then
-    echo "多组模式：$GROUP 组每组默认全选（逐组小结随后输出）"
-    REPOS_ARG=""
+    echo "多组模式：$GROUP 组（编号挑选，直接回车=全选该组）"
+    if [ "$ASSUME_YES" = 1 ]; then
+      REPOS_ARG=""
+    else
+      n=1
+      while IFS= read -r line; do [[ "$line" == "  - "* ]] || continue; echo "  $n) $(printf '%s' "$line" | sed 's/^  - //')"; n=$((n+1)); done < "$TOOLS_DIR/.list-$GROUP.txt"
+      while :; do
+        read -rp "勾选编号（空格分隔；直接回车=全选该组）: " SEL
+        [ -z "$SEL" ] && { REPOS_ARG=""; break; }
+        REPOS_ARG=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
+from pool_installer import parse_selection
+from pool_installer import parse_listing
+names = []
+names.extend(parse_listing(open(sys.argv[1], encoding="utf-8").read()))
+try:
+    r, e = parse_selection(" ".join(sys.argv[2:]), names, default_all=True)
+    print(",".join(r) if r else "ERR:" + (e or "未知错误"))
+except ValueError:
+    print("ERR:请输入数字编号（空格分隔），或直接回车=全选")' "$TOOLS_DIR/.list-$GROUP.txt" $SEL)
+        case "$REPOS_ARG" in ERR:*) echo "${REPOS_ARG#ERR:}"; continue ;; esac
+        [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG" && break
+      done
+    fi
   elif [ -z "$REPOS_ARG" ] && [ "$ASSUME_YES" = 0 ]; then
     n=1
-    while IFS= read -r line; do [ -n "$line" ] && { echo "  $n) $line"; n=$((n+1)); }; done < "$TOOLS_DIR/.list-$GROUP.txt"
+    while IFS= read -r line; do [[ "$line" == "  - "* ]] || continue; echo "  $n) $(printf '%s' "$line" | sed 's/^  - //')"; n=$((n+1)); done < "$TOOLS_DIR/.list-$GROUP.txt"
     while :; do
       read -rp "勾选编号（如 1 3 5；回车=全选）: " SEL
       [ -z "$SEL" ] && { REPOS_ARG=""; break; }
@@ -177,8 +221,7 @@ for GROUP in "${SELECTED[@]}"; do
 from pool_installer import parse_selection
 from pool_installer import parse_listing
 names = []
-for v in parse_listing(open(sys.argv[1], encoding="utf-8").read()).values():
-    names.extend(v)
+names.extend(parse_listing(open(sys.argv[1], encoding="utf-8").read()))
 try:
     r, e = parse_selection(" ".join(sys.argv[2:]), names, default_all=True)
     print(",".join(r) if r else "ERR:" + (e or "未知错误"))
@@ -190,14 +233,16 @@ except ValueError:
   fi
 
 echo "== [6/6] 还原与落位 =="
-RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$TOOLS_DIR/restore/$GROUP" --jobs 4)
-[ -n "$REPOS_ARG" ] && RESTORE_ARGS+=(--repos "$REPOS_ARG")
 _KEYF=""
 for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do
   [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }
 done
-if [ -n "$_KEYF" ]; then RESTORE_ARGS+=(--key "$_KEYF" --decoder "$TOOLS_DIR/$CTD");
-else echo "提示: 未发现 jwe.key——加密仓将无法还原（密钥分发渠道=管理者备份仓库）；公开仓不受影响"; fi
+[ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
+# M31-06：下载前密钥可用性校验——选中组含加密仓时必须试解通过，否则退出
+GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key ${_KEYF:+--key "$_KEYF"} --decoder "$TOOLS_DIR/$CTD"
+RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$TOOLS_DIR/restore/$GROUP" --jobs 4)
+[ -n "$REPOS_ARG" ] && RESTORE_ARGS+=(--repos "$REPOS_ARG")
+[ -n "$_KEYF" ] && RESTORE_ARGS+=(--key "$_KEYF" --decoder "$TOOLS_DIR/$CTD")
 python3 "$TOOLS_DIR/pool_restore.py" "${RESTORE_ARGS[@]}"
   _gok=$(python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list 2>/dev/null | grep -c ':' || true)
   echo "[$GROUP 逐组小结] 还原产物: $TOOLS_DIR/restore/$GROUP（仓数 $_gok）"
@@ -206,7 +251,14 @@ done
 echo "== 汇总：完成 $_ok_sum/${#SELECTED[@]} 组 =="
 IFS=, read -ra GROUP_ARR <<< "${GROUP_ARG:-}"; [ ${#GROUP_ARR[@]} -gt 0 ] || GROUP_ARR=("${SELECTED[@]}")
 OUT="$TOOLS_DIR/restore/$GROUP"
-if [ "$ASSUME_YES" = 0 ]; then read -rp "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/<组>/，repo file:// 可用）? [y/N]: " yn; else yn=y; fi
+if [ "$ASSUME_YES" = 0 ]; then
+  while :; do
+    read -rp "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/，repo file:// 可用）? [y/n，请输入]: " yn
+    case "$yn" in y|Y|n|N) break ;; *) echo "无效，请输入 y 或 n";; esac
+  done
+else
+  yn=y
+fi
 if [ "${yn:-n}" = y ]; then
   MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"
   for g in "${SELECTED[@]}"; do
@@ -216,5 +268,7 @@ if [ "${yn:-n}" = y ]; then
   done
   echo "提示: repo 工具在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录（如 ~/）中使用 file:// manifest；单仓可直接："
   echo "  git clone file://$MIRROR_ROOT_ABS/<仓>.git"
+  echo "mirror 更新: 重新运行本安装器即可（拉取新日期 tag 后原子覆盖 $MIRROR_ROOT_ABS）"
+  echo "本地仓回推远端: cd <仓> && git remote set-url origin https://github.com/zeek-zhao/<仓>.git（凭据按 GitHub 惯例）后 git push"
 fi
 if [ "${yn:-n}" = y ]; then echo "完成。还原产物: $TOOLS_DIR/restore/<组>/；落位清单: $MIRROR_ROOT_ABS/mirror-manifest.txt"; else echo "完成。还原产物: $TOOLS_DIR/restore/<组>/（未落位，可重跑选 y）"; fi

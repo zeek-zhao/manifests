@@ -234,6 +234,8 @@ def main(argv=None):
     p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；--list 模式可省）")
     p.add_argument("--list", action="store_true", help="只列组/仓清单（名称/用途/加密标记），不还原")
     p.add_argument("--list-groups", action="store_true", help="只打印组名全集（每行一个，供 installer 使用）")
+    p.add_argument("--owner", default=None, help="--list 时按 owner 前缀过滤（如 zeek-zhao）")
+    p.add_argument("--check-key", action="store_true", help="仅校验密钥可用性（试解首个加密层，不落盘还原）")
     p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
     p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
     # M23：repo/repos 均省=还原该组全部仓（installer 默认全选语义）
@@ -253,7 +255,22 @@ def main(argv=None):
         return 0
 
     if args.list:
-        _list_manifest(args.image)
+        _list_manifest(args.image, owner=args.owner)
+        return
+    if args.check_key:
+        # 密钥可用性校验（M31-06）：试解该组首个加密层，不落盘还原内容
+        tok, _m = ghcr_token("zeek-zhao/manifests")
+        enc = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or [] if e.get("encrypted")]
+        if not enc:
+            print("KEY_VERIFY_SKIP: 该组无加密仓，无需密钥")
+            return
+        if not args.key:
+            _fail("密钥校验失败：组内存在加密仓（%s 等）但未提供 --key" % enc[0])
+        try:
+            fetch_repo_tar(args.image, args.meta, enc[0], key=args.key, decoder=args.decoder)
+        except Exception as exc:
+            _fail("KEY_VERIFY_FAIL: 密钥不可用（%s）——请核对私钥文件后重试" % exc)
+        print("KEY_VERIFY_OK: 密钥可用（试解 %s 加密层成功）" % enc[0])
         return
     if args.repo and args.repos:
         p.error("--repo 与 --repos 只能二选一")
@@ -359,7 +376,7 @@ def list_groups():
     return sorted(groups)
 
 
-def _list_manifest(image):
+def _list_manifest(image, owner=None):
     """--list：拉组镜像尾层 pools-manifest.json 打印组/仓/用途（不还原）。"""
     import json as _json
     import urllib.request as _rq
@@ -395,8 +412,12 @@ def _list_manifest(image):
         if not man_file:
             raise RuntimeError("尾层无 pools-manifest.json")
         pm = _json.loads(man_file.read_text(encoding="utf-8"))
-    print("组: %s（%d 仓）" % (pm.get("group"), len(pm.get("repos", []))))
-    for r in pm.get("repos", []):
+    repos = pm.get("repos", [])
+    if owner:  # owner 前缀过滤（origin/repo 完整标识 zeek-zhao/<repo>.git）
+        repos = [r for r in repos
+                 if str(r.get("origin") or r.get("repo") or "").startswith(owner.rstrip("/") + "/")]
+    print("组: %s（%d 仓）" % (pm.get("group"), len(repos)))
+    for r in repos:
         print("  - %s / %s / %s" % (r["name"], r.get("purpose") or "（用途未登记）",
                                     "加密" if r.get("encrypted") else "明文"))
 

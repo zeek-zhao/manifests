@@ -76,22 +76,22 @@ def key_notice(selected, encrypted_names):
 
 
 def parse_listing(text):
-    """解析 --list 输出（每组一段：'组: 仓1 仓2 …'）→ {组名: [仓名…]}。"""
-    out = {}
+    """解析 --list 输出（仓行='  - 仓名 / 用途 / 加密'）→ [仓名…]，保序。"""
+    out = []
     for line in (text or "").splitlines():
-        line = line.strip()
-        if not line or ":" not in line:
+        if not line.startswith("  - "):
             continue
-        grp, _, rest = line.partition(":")
-        names = rest.replace(",", " ").split()
-        if names:
-            out[grp.strip()] = names
+        name = line[4:].split(" / ")[0].strip()
+        if name:
+            out.append(name)
     return out
 
 
 def group_menu(listing):
     """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
-    return ["%d) %s（%d 仓）" % (i, g, len(v)) for i, (g, v) in enumerate(listing.items(), 1)]
+    if isinstance(listing, dict):
+        return ["%d) %s（%d 仓）" % (i, g, len(v)) for i, (g, v) in enumerate(listing.items(), 1)]
+    return ["1) owner（%d 仓）" % len(listing)]
 
 
 def probe_key_dir(candidates, exists_flags):

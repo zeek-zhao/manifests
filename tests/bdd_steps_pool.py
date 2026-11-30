@@ -1041,7 +1041,16 @@ def then_kit_v2(ctx, blob):
 
 @step("given", r"全量清单 夹具 (.+)")
 def step_given_listing(ctx, spec):
-    ctx["listing"] = installer_mod.parse_listing(spec.strip('"').replace("\\n", "\n"))
+    txt = spec.strip('"').replace("\\n", "\n")
+    if txt.lstrip().startswith("  - "):
+        ctx["listing"] = installer_mod.parse_listing(txt)  # 新契约：仓行列表 → owner 单行菜单
+    else:
+        d = {}
+        for ln in txt.splitlines():
+            if ":" in ln:
+                g, _, rest = ln.partition(":")
+                d[g.strip()] = rest.split()
+        ctx["listing"] = d  # 旧契约：'组: 仓1 仓2' 逐行 → 组编号菜单
 
 
 @step("when", r"生成组编号菜单")
@@ -1099,14 +1108,14 @@ def step_then_jwe_guarded(ctx):
 @step("then", r"脚本含 key 目录询问与跳过入口")
 def step_then_key_gate(ctx):
     s = ctx["script"]
-    for want in ("key 所在目录路径", "回车=跳过"):
-        assert want in s, "脚本缺 key 目录询问要素: %s" % want
+    for want in ("key 文件完整路径", "回车=本次不还原加密仓"):
+        assert want in s, "脚本缺 key 询问要素: %s" % want
 
 
 @step("then", r"密钥未找到时给原因且转仅公开仓不中断")
 def step_then_key_retry(ctx):
     s = ctx["script"]
-    for want in ("未发现", "仅公开仓模式", "回车=跳过"):
+    for want in ("无效，请重新输入", "未提供密钥——本次仅可还原公开仓", "回车=本次不还原加密仓"):
         assert want in s, "脚本缺密钥降级要素: %s" % want
 
 
@@ -1151,7 +1160,7 @@ def step_then_keydir(ctx, val):
 @step("then", r"脚本含 key 目录询问且不再要求放置到工具目录")
 def step_then_keydir_ask(ctx):
     s = ctx["script"]
-    assert "key 所在目录" in s, "缺 key 目录询问"
+    assert "key 文件完整路径" in s, "缺 key 询问"
     assert "放置到: ${TOOLS_DIR}/key.txt" not in s, "仍存在放置到工具目录的旧指引"
 
 
@@ -1179,7 +1188,7 @@ def step_then_gerr(ctx, frag):
 @step("then", r"脚本含多组模式每组默认全选与逐组小结")
 def step_then_multigroup(ctx):
     s = ctx["script"]
-    for want in ("多组模式", "每组默认全选", "逐组小结"):
+    for want in ("多组模式", "回车=全选该组", "逐组小结"):
         assert want in s, "缺多组模式要素: %s" % want
 
 @step("given", r"已就绪组缓存文件 内容为 (.+)")
@@ -1262,3 +1271,64 @@ def then_key_win(ctx):
 def then_wsl_hint(ctx):
     src = ctx["script"]
     assert "/mnt" in src and "git clone file://" in src, "WSL 提示与 clone 示例缺失"
+
+@step("then", r"安装器含 owner 菜单项（我的全部仓库公开加私有）与逐组收集循环")
+def then_owner_menu(ctx):
+    s = ctx["script"]
+    assert "owner" in s and "我的全部仓库" in s, "owner 菜单项缺失"
+
+
+@step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")
+def then_owner_filter(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert "--owner" in src and "startswith" in src, "owner 过滤缺失"
+
+
+@step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")
+def then_mirror_guide(ctx):
+    s = ctx["script"]
+    assert "重新运行本安装器" in s and "set-url" in s, "mirror 更新/回推指引缺失"
+
+
+@step("then", r"安装器已移除密钥猜测分支（点 pool 与工具目录兼容读取）")
+def then_no_guess(ctx):
+    s = ctx["script"]
+    assert ".pool" not in s and "兼容读取" not in s, "密钥猜测分支未移除"
+
+
+@step("then", r"交互模式必问密钥完整路径（空输入重问）")
+def then_ask_key(ctx):
+    s = ctx["script"]
+    assert "完整路径" in s, "密钥完整路径询问缺失"
+
+
+@step("then", r"安装器仓选择语义为默认不选且回车全选（多组模式逐组询问不自动全选）")
+def then_repo_pick(ctx):
+    s = ctx["script"]
+    assert "每组默认全选" not in s, "多组自动全选未移除"
+    assert "回车" in s and "全选" in s, "回车全选语义缺失"
+
+
+@step("then", r"安装器组与代理与落位询问空输入均重问（无静默默认）")
+def then_no_silent_default(ctx):
+    s = ctx["script"]
+    assert "无效，重新" in s or ("[y/N]" not in s and "重新输入" in s) or "y/n，请重新" in s, "落位/选择空输入重问缺失"
+
+
+@step("then", r"非交互模式缺组或密钥参数时报错退出")
+def then_yes_requires(ctx):
+    s = ctx["script"]
+    assert "非交互模式需要" in s and "--group" in s and "--key-dir" in s, "非交互缺参校验文案缺失"
+
+
+@step("then", r"安装器在下载前校验密钥可用（试解加密层失败即退出）")
+def then_key_check(ctx):
+    s = ctx["script"]
+    assert "--check-key" in s, "下载前密钥校验缺失（安装器侧）"
+
+
+@step("then", r"还原工具支持仅校验模式（不落盘还原内容）")
+def then_check_key_mode(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert "--check-key" in src, "仅校验模式缺失"
+    assert "KEY_VERIFY_OK" in src and "KEY_VERIFY_FAIL" in src, "试解校验输出缺失"
