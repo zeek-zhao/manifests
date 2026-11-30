@@ -1,0 +1,54 @@
+# e2e-smoke.yml — M32 nightly 端到端冒烟（TSK-20261201-030 SC-M32-06）
+# 目的：每天拉最新 kit，跑 smoke 组「工具链完整性 → 还原对账 → 增量更新 → 密钥校验」全流程，防 kit 回归。
+# H1 审计约束（同 smoke-check.yml）：JWE 私钥不进 CI——密钥校验只验证失败路径文案；
+# 加密还原抽验由持有私钥方本地季度演练承担。
+name: e2e-smoke
+
+on:
+  schedule:
+    - cron: "0 21 * * *"  # 每日 UTC 21:00（北京时间 05:00）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 取最新稳定 kit 并校验完整性
+        run: |
+          docker pull ghcr.io/zeek-zhao/consumer-kit:kit
+          docker create --name kitch ghcr.io/zeek-zhao/consumer-kit:kit true
+          docker cp kitch:/kit /tmp/kit && docker rm kitch
+          (cd /tmp/kit && sha256sum -c checksums.txt)
+
+      - name: 还原明文仓 + 对账断言
+        run: |
+          python3 /tmp/kit/pool_restore.py --image manifests:smoke \
+            --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill
+          test -f /tmp/drill/pools/smoke/product-sample.tar
+          sha256sum /tmp/drill/pools/smoke/product-sample.tar
+          test -f /tmp/drill/pools-manifest.json
+
+      - name: 增量更新验证（M32：二次还原应 SKIP_RESTORE）
+        run: |
+          python3 /tmp/kit/pool_restore.py --image manifests:smoke \
+            --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill | tee /tmp/skip.log
+          grep -q "SKIP_RESTORE" /tmp/skip.log || { echo "增量更新未生效"; exit 1; }
+
+      - name: 密钥校验失败路径验证（无私钥环境应给出 KEY_VERIFY_FAIL）
+        run: |
+          python3 /tmp/kit/pool_restore.py --image manifests:smoke \
+            --check-key --decoder /tmp/kit/ctd-decoder > /tmp/key.log 2>&1 || true
+          grep -q "KEY_VERIFY_FAIL" /tmp/key.log || { echo "密钥校验失败路径未生效"; cat /tmp/key.log; exit 1; }
+
+      - name: 巡检报告
+        if: always()
+        run: |
+          echo "== e2e-smoke 汇总 =="; echo "对账: $(sha256sum /tmp/drill/pools/smoke/product-sample.tar 2>/dev/null || echo N/A)"
+          echo "增量: $(grep -c SKIP_RESTORE /tmp/skip.log 2>/dev/null || echo 0) 次命中"

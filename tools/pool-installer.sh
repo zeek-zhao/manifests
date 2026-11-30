@@ -11,6 +11,14 @@ KEY_DIR_ARG="${KEY_DIR_ARG:-}"
 
 # 代理候选（与 config/pool-mirrors.txt 同源同步；ghcr.nju.edu.cn 为用户指定必选）
 MIRROR_CANDIDATES=("ghcr.nju.edu.cn:南京大学镜像站（默认推荐）" "docker.m.daocloud.io:DaoCloud 镜像站" "ghfast.top:GhFast 加速" "docker.1ms.run:1MS 镜像站")
+# M32：POOL_PROXIES 环境变量追加自定义代理（逗号分隔 host:描述 或仅 host）
+if [ -n "${POOL_PROXIES:-}" ]; then
+  while IFS= read -r _px; do
+    [ -n "$_px" ] || continue
+    case "$_px" in *:*) ;; *) _px="$_px:自定义代理" ;; esac
+    MIRROR_CANDIDATES+=("$_px")
+  done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
+fi
 IMAGE="ghcr.io/zeek-zhao/manifests"
 MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" REPOS_ARG="" TOOLS_DIR="./pool-tools"
 PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
@@ -156,6 +164,17 @@ else
     if [ "$picks" = 0 ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
       echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
+      # M32：私有仓需要 PAT（ghcr 匿名 token 拉私有包 403）——未注入 GH_PAT 时交互必问（屏蔽回显）
+      if [ -z "${GH_PAT:-}" ]; then
+        printf "请输入 GitHub PAT（访问私有仓必需；回车=仅还原公开仓）: "
+        read -rs GH_PAT_INPUT
+        echo
+        if [ -n "$GH_PAT_INPUT" ]; then
+          export GH_PAT="$GH_PAT_INPUT"
+        else
+          echo "（未提供 PAT：私有仓将被跳过或失败，仅公开仓可还原）"
+        fi
+      fi
       OWNER_LIST=""; OWNER_PLAN=""; OWNER_GROUPS=()
       for g in "${POOL_GROUPS[@]}"; do
         GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list --owner "$OWNER_PREFIX" > "$TOOLS_DIR/.list-owner-$g.txt" 2>/dev/null || true

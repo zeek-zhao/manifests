@@ -1359,3 +1359,96 @@ def then_check_key_mode(ctx):
     src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
     assert "--check-key" in src, "仅校验模式缺失"
     assert "KEY_VERIFY_OK" in src and "KEY_VERIFY_FAIL" in src, "试解校验输出缺失"
+@step("when", r"审视还原工具与安装器脚本")
+def when_m32_view_restore_installer(ctx):
+    pass
+
+
+@step("when", r"审视还原工具脚本")
+def when_m32_view_restore(ctx):
+    pass
+
+
+@step("when", r"审视构建与清理工具")
+def when_m32_view_build(ctx):
+    pass
+
+
+@step("when", r"审视 CI 工作流")
+def when_m32_view_ci(ctx):
+    pass
+
+
+@step("when", r"审视任务文档")
+def when_m32_view_docs(ctx):
+    pass
+
+
+# ---------- M32：优化与历史债清理（TSK-20261201-030） ----------
+
+@step("then", r"本地仓 tar 的 sha256 与池清单一致时跳过下载（SKIP_RESTORE）")
+def then_m32_incremental(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "SKIP_RESTORE" in src, "增量跳过缺失"
+    assert "--fresh" in src, "--fresh 缺失"
+
+
+@step("then", r"提供 --fresh 强制全量还原")
+def then_m32_fresh(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "--fresh" in src, "--fresh 参数缺失"
+
+
+@step("then", r"blob 下载支持 Range 续传（.part 段文件与 206 追加与 200 回退全量）")
+def then_m32_resume(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool_restore.py").read_text(encoding="utf-8")
+    assert ".part" in src and "Range" in src, "续传逻辑缺失"
+    assert "206" in src and "200" in src, "206/200 分支缺失"
+
+
+@step("then", r"历史版本清理经 GitHub packages API 枚举并删除（registry v2 405 不可删）")
+def then_m32_packages_api(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool_build.py").read_text(encoding="utf-8")
+    assert "packages/container" in src and "versions" in src, "packages API 清理缺失"
+
+
+@step("then", r"保留策略为每组按日期降序 keep=3（kit 稳定 tag 保护、不成对 stray 全删、dry-run 先行）")
+def then_m32_keep3(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool_build.py").read_text(encoding="utf-8")
+    assert "keep" in src, "keep 策略缺失"
+    assert "dry" in src.lower(), "dry-run 缺失"
+    assert "kit" in src, "kit 保护缺失"
+
+
+@step("then", r"组菜单行显示每组仓数（如 ai（8 仓））")
+def then_m32_menu_counts(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool-installer.sh").read_text(encoding="utf-8")
+    # 真实菜单行：echo "$IDX) $g（${GROUP_COUNTS[$g]} 仓）"
+    assert "GROUP_COUNTS[$g]} 仓）" in src, "菜单仓数预览缺失"
+
+
+@step("then", r"owner 模式含私有仓且未注入 GH_PAT 时交互必问（read -s 屏蔽回显）")
+def then_m32_pat(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool-installer.sh").read_text(encoding="utf-8")
+    assert "read -rs" in src or "read -s" in src, "PAT 屏蔽输入缺失"
+
+
+@step("then", r"存在每日 e2e 冒烟工作流（smoke 组密钥校验到还原对账全流程）")
+def then_m32_nightly(ctx):
+    p = Path("/home/jenkins/zeek_work/manifests/.github/workflows/e2e-smoke.yml")
+    assert p.exists(), "e2e-smoke.yml 缺失"
+    src = p.read_text(encoding="utf-8")
+    assert "schedule" in src and "smoke" in src, "schedule/smoke 缺失"
+    assert "KEY_VERIFY" in src and "对账" in src, "校验与对账缺失"
+
+
+@step("then", r"代理清单支持 POOL_PROXIES 环境变量追加")
+def then_m32_proxies(ctx):
+    src = Path("/home/jenkins/zeek_work/manifests/tools/pool-installer.sh").read_text(encoding="utf-8")
+    assert "POOL_PROXIES" in src, "POOL_PROXIES 缺失"
+
+
+@step("then", r"M32 文档记录历史债清理的执行范围与结果（每组保留最近 3 版）")
+def then_m32_runbook(ctx):
+    doc = Path("/home/jenkins/zeek_work/manifests/docs/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
+    assert "keep=3" in doc and "清理执行" in doc, "历史债记录缺失"

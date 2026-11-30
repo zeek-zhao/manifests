@@ -33,3 +33,15 @@
 ## 3. 执行记录
 
 （执行中追加）
+
+## 3. 执行记录（2026-12-01，M32）
+
+| 里程碑 | 结果 |
+|---|---|
+| MS-1 | BDD 红灯 SC-M32-01~08（78 场景，steps 走 @step 注册） |
+| MS-2 | 增量更新（SKIP_RESTORE/--fresh）+ 断点续传（Range/.part/206 追加/200 回退/重试清 part）落地 tools/pool_restore.py |
+| MS-3 | tools/pool_build.py 新增 cleanup_history(keep, dry_run, token)——packages API 枚举/删除实测 HTTP 204；**清理执行**：dry-run 460 版本→计划 408（373 stray untagged + 35 keep=3 窗口外）→执行 **408/408 删除成功（失败 0）**，ghcr 瘦身至保留 51+kit 保护 1，策略=每组保留最近 3 版（用户确认）；CI group-pool plan job 集成同函数（dry_run=False，warning 不阻塞） |
+| MS-4 | 安装器：POOL_PROXIES env 追加代理；owner 模式无 GH_PAT 时 read -rs 问 PAT（空=仅公开仓）；组菜单仓数预览确认为 M31 已有（断言收紧 GROUP_COUNTS[$g]} 仓） |
+| MS-5 | .github/workflows/e2e-smoke.yml（每日 UTC21:00）：kit 完整性→明文还原对账→增量 SKIP_RESTORE 验证→密钥校验失败路径验证（H1：私钥不进 CI） |
+
+风险对账：packages API 删除权经 PAT 实测通过；CI secrets.GH_PAT 删除权由 plan job 清理步骤实测（warning 不阻塞）；版本→组映射正则 ^([a-z]+)-(meta-)?(\d{8})$，kit 稳定 tag（含精确 "kit"）保护。

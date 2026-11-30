@@ -635,3 +635,88 @@ def cleanup_after_build(group, keep=3):
                       headers={"Authorization": "Bearer " + tok})
     tags = _json.loads(_rq.urlopen(req).read().decode()).get("tags", [])
     print("EXTRA_PRUNE", extra_stale_tags(tags, keep=keep))
+
+
+def cleanup_history(keep=3, dry_run=True, token=None):
+    """M32 历史债清理（GitHub packages API——registry v2 删 tag 405 不可删）：
+
+    枚举 manifests 包全部版本并分类：
+    - kit 稳定版本：tags 含精确 "kit" → 保护（installer 恒拉 :kit 最新）
+    - 组日期版本：tags 形如 <组>-YYYYMMDD / <组>-meta-YYYYMMDD → 按组按日期降序 keep 个日期，
+      窗口外的成对版本删除
+    - stray：无 tag 或 tag 不成对的版本（测试镜像、un digested 残渣）→ 全删
+
+    dry_run=True 只打印计划不删除。返回删除计划列表 [(tag描述, version_id), ...]。
+    凭据仅环境变量 GH_PAT（需要 delete:packages scope）。
+    """
+    import re
+    import urllib.error
+    import urllib.request
+    tok = (token or os.environ.get("GH_PAT") or "").strip()
+    if not tok:
+        raise RuntimeError("环境变量 GH_PAT 未设置（packages API 清理需要 delete:packages）")
+    api = "https://api.github.com"
+    headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
+
+    versions, page = [], 1
+    while True:
+        req = urllib.request.Request(
+            api + "/user/packages/container/manifests/versions?per_page=100&page=%d" % page,
+            headers=headers)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            batch = json.load(resp)
+        if not batch:
+            break
+        versions += batch
+        page += 1
+    print("枚举版本 %d 个（%d 页）" % (len(versions), page - 1))
+
+    dated_re = re.compile(r"^([a-z]+)-(meta-)?(\d{8})$")
+    protected, stray, by_group = [], [], {}
+    for v in versions:
+        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
+        if "kit" in tags:
+            protected.append(v)
+            continue
+        hits = [dated_re.match(t) for t in tags]
+        hits = [m for m in hits if m]
+        if hits:
+            m = hits[0]
+            by_group.setdefault(m.group(1), []).append((m.group(3), v))
+        else:
+            stray.append((tags or ["<untagged>"], v))
+
+    plan = []
+    for g, items in sorted(by_group.items()):
+        dates = sorted({d for d, _ in items}, reverse=True)
+        stale_dates = set(dates[keep:])
+        for d, v in items:
+            if d in stale_dates:
+                plan.append(("%s-%s" % (g, d), v["id"]))
+    for tags, v in stray:
+        plan.append(("stray:%s" % ",".join(tags), v["id"]))
+
+    print("保护（kit 稳定）：%d 个" % len(protected))
+    print("保留（每组最新 %d 个日期）：%d 个" % (keep, len(versions) - len(protected) - len(plan)))
+    print("计划删除 %d 个版本%s" % (len(plan), "（dry-run，仅打印）" if dry_run else ""))
+    for desc, vid in plan[:40]:
+        print("  - %s (id=%d)" % (desc, vid))
+    if len(plan) > 40:
+        print("  … 其余 %d 个略" % (len(plan) - 40))
+    if dry_run:
+        return plan
+
+    deleted, failed = 0, []
+    for desc, vid in plan:
+        req = urllib.request.Request(api + "/user/packages/container/manifests/versions/%d" % vid,
+                                     method="DELETE", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                if resp.status == 204:
+                    deleted += 1
+        except urllib.error.HTTPError as e:
+            failed.append((desc, vid, e.code))
+    print("已删除 %d / %d（失败 %d）" % (deleted, len(plan), len(failed)))
+    for desc, vid, code in failed[:10]:
+        print("  失败: %s (id=%d) HTTP %d" % (desc, vid, code))
+    return plan

@@ -68,6 +68,13 @@ jobs:
         uses: actions/checkout@v4
       - name: BDD 门禁（场景红则不构建，M16）
         run: python3 -m unittest tests.test_bdd_features -v
+      - name: ghcr 历史版本清理（M32 packages API：keep=3 日期 + stray 全删 + kit 保护）
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          PYTHONPATH=. python3 -c \
+            "from tools.pool_build import cleanup_history; cleanup_history(keep=3, dry_run=False)" \
+            || echo "::warning::历史版本清理失败（PAT 权限或网络），不阻塞构建"
 
       - name: 生成组矩阵与 tag
         id: split

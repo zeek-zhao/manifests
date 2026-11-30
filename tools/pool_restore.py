@@ -20,6 +20,7 @@ import hashlib
 import json
 import re
 import os
+import hashlib
 import shutil
 import socket
 import subprocess
@@ -93,10 +94,26 @@ def ghcr_token(image_repo):
         raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
 
 
-def http_blob(url, token, dest):
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer %s" % token})
-    with urllib.request.urlopen(req, timeout=600) as resp, open(dest, "wb") as fh:
-        shutil.copyfileobj(resp, fh, 1 << 20)
+def http_blob(url, token, dest, resume=True):
+    """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
+    服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
+    下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。"""
+    dest = Path(dest)
+    part = dest.with_suffix(dest.suffix + ".part")
+    headers = {"Authorization": "Bearer %s" % token}
+    offset = 0
+    if resume and part.exists():
+        offset = part.stat().st_size
+        headers["Range"] = "bytes=%d-" % offset
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=600) as resp:
+        if offset and resp.status == 206:
+            mode = "ab"  # 续传：从 part 末尾追加
+        else:
+            mode = "wb"  # 200 全量（或不支持 Range）回退重头
+        with open(part, mode) as fh:
+            shutil.copyfileobj(resp, fh, 1 << 20)
+    part.replace(dest)
 
 
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
@@ -129,7 +146,8 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
 
 
 
-def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None, quiet=False):
+def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None, quiet=False,
+                   out_dir=None, fresh=False):
     """拉取某仓库在组镜像中的层 tar（加密层解密/明文直拉）并完成 sha256 对账。
 
     返回 (repo_path, pools_man, entry, tar_path)；work 为 None 时自建临时目录并自清。
@@ -169,6 +187,20 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
         if entry is None:
             raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
                                % (repo, [m.get("name") for m in pools_man["repos"]]))
+
+        # M32 增量更新：本地仓 tar 的 sha256 与池清单一致 → 跳过下载解密（tar_p=None 信号）
+        if out_dir and not fresh:
+            local = Path(out_dir) / (entry.get("path") or entry.get("tar"))
+            if local.exists():
+                h = hashlib.sha256()
+                with open(local, "rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+                if h.hexdigest() == entry.get("sha256"):
+                    if not quiet:
+                        print("SKIP_RESTORE %s（本地与池清单 sha256 一致，跳过下载）" % repo)
+                    return repo_path, pools_man, entry, None
+
         layer = man["layers"][entry["layer_index"]]
 
         # 拉层：加密层走 meta payload + ctd-decoder；明文层（public）直接落 tar
@@ -245,6 +277,7 @@ def main(argv=None):
     p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
     # M23：repo/repos 均省=还原该组全部仓（installer 默认全选语义）
     p.add_argument("--jobs", type=int, default=4, help="多仓并行线程数（默认 4）")
+    p.add_argument("--fresh", action="store_true", help="强制全量还原（忽略本地增量比对，M32）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
     p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
     p.add_argument("--out", default="restore", help="还原输出目录")
@@ -322,16 +355,22 @@ def _restore_one(args, repo):
         for attempt, backoff in enumerate((5, 15, 45, 90, 120)):
             try:
                 repo_path, pools_man, entry, tar_p = fetch_repo_tar(
-                    args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work)
+                    args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work,
+                    out_dir=args.out, fresh=getattr(args, "fresh", False))
                 last_exc = None
                 break
             except Exception as exc:
                 last_exc = exc
+                # .part 内容可疑（解码/对账失败）→ 清掉重试，防坏尺寸循环续传
+                for stale in Path(work).glob("*.part"):
+                    stale.unlink()
                 print("RESTORE_RETRY %s（第 %d 次失败：%s）——%ds 后重试" % (repo, attempt + 1, exc, backoff))
                 import time as _t
                 _t.sleep(backoff)
         if last_exc is not None:
             raise last_exc
+        if tar_p is None:
+            return  # SKIP_RESTORE：增量命中，无需落盘
         target = Path(args.out) / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(tar_p, target)
