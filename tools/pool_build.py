@@ -617,3 +617,21 @@ def big_build(entry, date_tag, ctx_dir, jwe_pub=None):
     sh(["docker", "push", image])
     sh(["docker", "push", stable])
     return image, man
+
+
+def cleanup_after_build(group, keep=3):
+    """构建后清理（D3 明文 ctx 不出构建机）：组过期日期 tag prune + ghcr stray extra tag prune。
+
+    M31：workflow 内联版因嵌套括号错位（json.loads 吞 HTTPResponse / print 未闭合）
+    连续两轮标红——逻辑收编进本函数，workflow 只留一行调用。
+    """
+    prune_stale_tags(group, keep=keep)
+    import json as _json
+    import urllib.request as _rq
+    repo = "zeek-zhao/manifests"
+    tok_q = _rq.urlopen("https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo)
+    tok = _json.loads(tok_q.read())["token"]
+    req = _rq.Request("https://ghcr.io/v2/%s/tags/list" % repo,
+                      headers={"Authorization": "Bearer " + tok})
+    tags = _json.loads(_rq.urlopen(req).read().decode()).get("tags", [])
+    print("EXTRA_PRUNE", extra_stale_tags(tags, keep=keep))
