@@ -161,6 +161,9 @@ else
   while :; do
     read -rp "选择组编号: " picks
     case "$picks" in "") echo "不能为空，请重新输入（选我的仓库输 0）"; continue ;; esac
+    if [[ " $picks " == *" 0 "* && "$picks" != "0" ]]; then
+      echo "0 只能单独输入（=owner 全克隆），不能与其它组编号组合——请重新输入"; continue
+    fi
     if [ "$picks" = 0 ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
       echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
@@ -194,7 +197,8 @@ else
       [ -n "$(echo "$OWNER_LIST" | tr -d ' ')" ] || { echo "owner 名下无池内仓库"; continue; }
       REPOS_ARG=$(echo "$OWNER_LIST" | tr ' ' '\n' | sed '/^$/d' | paste -sd, -)
       echo "owner 模式已选 ${#OWNER_GROUPS[@]} 组共 $(echo "$OWNER_LIST" | wc -w) 仓: $REPOS_ARG"
-      SELECTED=("${OWNER_GROUPS[@]}"); MULTI=1  # owner=跨组分段还原（每段只还原该组名下仓）
+      SELECTED=("${OWNER_GROUPS[@]}"); MULTI=1 OWNER_MODE=1  # owner=跨组分段还原（每段只还原该组名下仓）
+      echo "（可在下一步逐组勾选调整要还原的仓；直接回车=全选该组）"
       break
     fi
     SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
@@ -217,10 +221,9 @@ for GROUP in "${SELECTED[@]}"; do
   python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list
 
   echo "== [5/6] 勾选仓库（编号，空格分隔；直接回车=全选）=="
-  if [ -n "${OWNER_PLAN:-}" ]; then
-    # M31-01 owner：按组归属预选（收集时已记录），不再逐仓交互
-    REPOS_ARG=$(echo "$OWNER_PLAN" | tr ';' '\n' | grep "^$GROUP:" | cut -d: -f2-)
-    echo "owner 预选 $GROUP: $REPOS_ARG"
+  REPOS_ARG=""
+  if [ -n "${OWNER_MODE:-}" ]; then
+    echo "owner 勾选：$GROUP 组（编号挑选，直接回车=全选该组）"
   elif [ "$MULTI" = 1 ]; then
     echo "多组模式：$GROUP 组（编号挑选，直接回车=全选该组）"
     if [ "$ASSUME_YES" = 1 ]; then
@@ -242,7 +245,7 @@ try:
 except ValueError:
     print("ERR:请输入数字编号（空格分隔），或直接回车=全选")' "$TOOLS_DIR/.list-$GROUP.txt" $SEL)
         case "$REPOS_ARG" in ERR:*) echo "${REPOS_ARG#ERR:}"; continue ;; esac
-        [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG" && break
+        [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG（✓ 生效）" && break
       done
     fi
   elif [ -z "$REPOS_ARG" ] && [ "$ASSUME_YES" = 0 ]; then
@@ -262,9 +265,76 @@ try:
 except ValueError:
     print("ERR:请输入数字编号（空格分隔），或直接回车=全选")' "$TOOLS_DIR/.list-$GROUP.txt" $SEL)
       case "$REPOS_ARG" in ERR:*) echo "${REPOS_ARG#ERR:}"; continue ;; esac
-      [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG" && break
+      [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG（✓ 生效）" && break
     done
   fi
+
+# ===== M33：manifest 三问（列候选选编号，全交互无默认；F-53 还原产物与 manifest 对齐）=====
+MANIFEST_URL=""; MANIFEST_XML=""; MANIFEST_BRANCH=""
+MANIFEST_GIT="$TOOLS_DIR/.manifest-ask.git"
+if [ "$ASSUME_YES" = 0 ]; then
+  echo "== manifest 对齐（repo mirror 布局）=="
+  _OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
+  while :; do
+    echo "manifest 仓候选："
+    _MCANDS=(); _mi=1
+    for g in "${SELECTED[@]}"; do
+      [ -f "$TOOLS_DIR/.list-$g.txt" ] || continue
+      while IFS= read -r line; do
+        case "$line" in "  - "*manifest*)
+          nm=$(printf '%s' "$line" | sed 's/^  - \([^ ]*\).*/\1/')
+          echo "  $_mi) $nm（池内）"; _MCANDS+=("$nm"); _mi=$((_mi+1)) ;;
+        esac
+      done < "$TOOLS_DIR/.list-$g.txt"
+    done
+    echo "  M) 手动输入 GitHub URL"
+    MS=""
+    while :; do
+      read -rp "选择编号或输入 M: " MS
+      [ -n "$MS" ] && break
+      echo "不能为空，请重新输入"
+    done
+    if [ "$MS" = "M" ] || [ "$MS" = "m" ]; then
+      MU=""
+      while :; do read -rp "GitHub URL（如 https://github.com/org/manifests.git）: " MU; [ -n "$MU" ] && break; echo "不能为空"; done
+      MANIFEST_URL="$MU"
+    else
+      [[ "$MS" =~ ^[0-9]+$ ]] || { echo "无效输入「$MS」"; continue; }
+      nm=""
+      [ "$MS" -ge 1 ] && [ "$MS" -le ${#_MCANDS[@]} ] && nm="${_MCANDS[$((MS-1))]}"
+      [ -n "$nm" ] || { echo "编号越界，请重新选择"; continue; }
+      MANIFEST_URL="https://github.com/$_OWNER_PREFIX/$nm.git"
+    fi
+    # XML + 分支（现场列出可选，无凭空输入）
+    rm -rf "$MANIFEST_GIT"
+    _clone_url="$MANIFEST_URL"
+    [ -n "${GH_PAT:-}" ] && _clone_url="$(printf '%s' "$MANIFEST_URL" | sed "s#https://#https://x-access-token:$GH_PAT@#")"
+    if git clone --bare --quiet "$_clone_url" "$MANIFEST_GIT" 2>/dev/null; then
+      mapfile -t _XMLS < <(git -C "$MANIFEST_GIT" ls-tree --name-only HEAD '*.xml' 2>/dev/null)
+      if [ "${#_XMLS[@]}" -eq 0 ]; then echo "该仓无 *.xml 清单文件，请换仓"; continue; fi
+      echo "可用 XML 清单："; _xi=1; for x in "${_XMLS[@]}"; do echo "  $_xi) $x"; _xi=$((_xi+1)); done
+      while :; do
+        read -rp "选择 XML 编号: " MX
+        [ -n "$MX" ] && [[ "$MX" =~ ^[0-9]+$ ]] && [ "$MX" -ge 1 ] && [ "$MX" -le ${#_XMLS[@]} ] && { MANIFEST_XML="${_XMLS[$((MX-1))]}"; break; }
+        echo "无效编号，请重新输入"
+      done
+      mapfile -t _BRS < <(git -C "$MANIFEST_GIT" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
+      echo "可用分支："; _bi=1; for b in "${_BRS[@]}"; do echo "  $_bi) $b"; _bi=$((_bi+1)); done
+      while :; do
+        read -rp "选择分支编号: " MB
+        [ -n "$MB" ] && [[ "$MB" =~ ^[0-9]+$ ]] && [ "$MB" -ge 1 ] && [ "$MB" -le ${#_BRS[@]} ] && { MANIFEST_BRANCH="${_BRS[$((MB-1))]}"; break; }
+        echo "无效编号，请重新输入"
+      done
+      echo "manifest 对齐：$MANIFEST_URL（$MANIFEST_XML @ $MANIFEST_BRANCH）"
+      break
+    else
+      echo "manifest 仓克隆失败（URL 或权限问题）：$MANIFEST_URL —— 请重选"
+      continue
+    fi
+  done
+else
+  echo "（非交互模式：跳过 manifest 对齐问询，产物保持池目录结构）"
+fi
 
 echo "== [6/6] 还原与落位 =="
 _KEYF=""
@@ -278,6 +348,7 @@ GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$
 }
 RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$TOOLS_DIR/restore/$GROUP" --jobs 4)
 [ -n "$REPOS_ARG" ] && RESTORE_ARGS+=(--repos "$REPOS_ARG")
+[ -n "$MANIFEST_URL" ] && RESTORE_ARGS+=(--manifest-url "$MANIFEST_URL" --manifest-xml "$MANIFEST_XML" --manifest-branch "$MANIFEST_BRANCH")
 [ -n "$_KEYF" ] && RESTORE_ARGS+=(--key "$_KEYF" --decoder "$TOOLS_DIR/$CTD")
 python3 "$TOOLS_DIR/pool_restore.py" "${RESTORE_ARGS[@]}"
   _gok=$(python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list 2>/dev/null | grep -c ':' || true)
@@ -294,6 +365,11 @@ if [ "$ASSUME_YES" = 0 ]; then
   done
 else
   yn=y
+fi
+if [ -d "$MANIFEST_GIT" ]; then
+  rm -rf "$TOOLS_DIR/restore/manifests.git"
+  mv "$MANIFEST_GIT" "$TOOLS_DIR/restore/manifests.git"
+  echo "manifest 仓已落盘: $TOOLS_DIR/restore/manifests.git"
 fi
 if [ "${yn:-n}" = y ]; then
   MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"

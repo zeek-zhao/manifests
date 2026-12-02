@@ -967,7 +967,9 @@ def given_names(ctx, payload):
 
 @step("when", r"解析勾选 (.+) 默认全选 (True|False)")
 def when_parse_selection(ctx, spec, default_all):
-    ctx["picked"] = installer_mod.parse_selection(spec.strip('"'), ctx["names"], default_all == "True")
+    _r, _e = installer_mod.parse_selection(spec.strip('"'), ctx["names"], default_all == "True")
+    ctx["picked"] = _r
+    ctx["picked_err"] = _e
 
 
 @step("then", r"勾选结果为 (\[.*\])")
@@ -1293,7 +1295,7 @@ def then_build_origin(ctx):
 @step("then", r"owner 模式按组归属分段还原（收集时记录组内仓列表）")
 def then_owner_cross_restore(ctx):
     s = ctx["script"]
-    assert "OWNER_PLAN" in s and "owner 预选" in s and 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
+    assert 'SELECTED=("${OWNER_GROUPS[@]}")' in s and "owner 勾选" in s, "owner 跨组还原缺失"
     assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
     assert "密钥校验未通过" in s and "exit 1" in s, "check-key 失败必须终止（不得跳过继续下载）"
 
@@ -1452,3 +1454,76 @@ def then_m32_proxies(ctx):
 def then_m32_runbook(ctx):
     doc = Path("docs/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
     assert "keep=3" in doc and "清理执行" in doc, "历史债记录缺失"
+
+
+# ---------- M33：交互修复与 repo mirror 对齐（TSK-20261202-031） ----------
+
+@step("then", r"勾选解析越界或 0 序号显式报错带 token（不静默丢弃）")
+def then_m33_pick_err(ctx):
+    src = Path("tools/pool_installer.py").read_text(encoding="utf-8")
+    assert "越界" in src and "ERR" in src.upper(), "勾选越界显式报错缺失"
+    assert "1 <= i <= len" not in src.split("def parse_selection")[1].split("def ")[0].replace("\n", " ⏎ ") or "raise" in src.split("def parse_selection")[1].split("def ")[0], "parse_selection 仍静默过滤越界项"
+
+
+@step("then", r"选定后回显已选清单确认生效")
+def then_m33_pick_echo(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "已选" in s and "生效" in s, "勾选回显确认缺失"
+
+
+@step("then", r"组输入含 0 且非单独 0 时拦截提示（0 只能单独输入即 owner 全克隆）")
+def then_m33_zero_guard(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "只能单独输入" in s, "0 复合输入拦截缺失"
+
+
+@step("then", r"owner 模式逐组列出仓清单供编号勾选（回车=该组全选）")
+def then_m33_owner_pick(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "回车=全选" in s, "勾选全选语义缺失"
+    assert "OWNER" in s and "逐组" in s, "owner 逐组勾选缺失"
+    assert "owner 勾选" in s, "owner 模式勾选问询缺失（仍预选全部）"
+
+
+@step("then", r"manifest 对齐采用三问列候选（仓候选含手动 URL、XML 文件列表、分支列表）")
+def then_m33_manifest_ask(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "manifest 仓候选" in s, "manifest 仓候选问缺失"
+    assert "可用 XML 清单" in s, "XML 列表问缺失"
+    assert "可用分支" in s, "分支列表问缺失"
+
+
+@step("then", r"全交互无默认（无输入重问）")
+def then_m33_no_default(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "重问" in s or "必填" in s, "无默认重问语义缺失"
+
+
+@step("then", r"产物落盘为 manifests.git 与 projects/<path>.git（池 tar 解压 repo 布局且无平铺 legacy）")
+def then_m33_mirror_layout(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert '"projects"' in src or "'projects'" in src or "projects" in src, "projects 布局缺失"
+    assert "mirror-info.txt" in src, "mirror-info 缺失"
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "restore/manifests.git" in s, "manifests.git 落盘缺失（应在 installer 归位）"
+
+
+@step("then", r"mirror-info.txt 记录选定 URL 分支与 XML")
+def then_m33_mirror_info(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "manifest-url" in src or "manifest_url" in src, "URL 记录缺失"
+    assert "manifest-xml" in src or "manifest_xml" in src, "XML 记录缺失"
+    assert "manifest-branch" in src or "manifest_branch" in src, "分支记录缺失"
+
+
+@step("when", r"审视构建与还原工具脚本")
+def when_m33_view_build_restore(ctx):
+    pass
+
+
+@step("then", r"构建清单 entry 记录 commit 且还原后 git rev-parse HEAD 与之对账（不一致报缺）")
+def then_m33_commit_check(ctx):
+    b = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    assert '"head"' in b, "构建 entry head（commit）缺失"
+    r = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "rev-parse" in r or "rev_parse" in r, "还原 HEAD 对账缺失"

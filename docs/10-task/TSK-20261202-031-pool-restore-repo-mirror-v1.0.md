@@ -35,6 +35,19 @@
 - manifest 问询=三问全「列出→选编号」（候选/XML/分支），无凭空输入、无输入重问
 - 产物结构直接替换，不保留平铺 legacy
 
-## 4. 执行记录
+## 4. 执行记录（2026-12-02 全部完成）
 
-（执行中追加）
+| 里程碑 | 结果 |
+|---|---|
+| MS-1 | SC-M33-01~06 追加 pool_installer.feature，红灯确认（6 ERROR→6 FAIL） |
+| MS-2 | parse_selection 返回 (list, err)：越界/0/非数字显式报错带 token（不静默丢弃）；连带修复 shell 端 `r, e =` 对旧 list 返回值错误拆包 bug；parse_group_selection 0 复合输入特判；installer.sh 组菜单 0 复合拦截+owner 模式（OWNER_MODE）逐组勾选（删 M31 预选）+勾选回显「✓ 生效」 |
+| MS-3 | installer.sh manifest 三问：池内含 manifest 名仓候选+手动 URL→clone --bare 列 XML（ls-tree）→列分支（for-each-ref）全选编号，空输入重问；GH_PAT 注入私有仓 clone |
+| MS-4 | pool_restore.py：落盘改 projects/<origin>.git（池 tar=mirror bare 本体直接解压，无平铺 legacy）；HEAD 对账（解压后 rev-parse vs entry head，不一致报缺）；mirror-info.txt（manifest url/xml/branch 头+每仓对账，threading 锁并发追加）；增量判断改 projects 目录 HEAD 对账（旧池无 head 全量覆盖）；CLI --manifest-url/--manifest-xml/--manifest-branch |
+| MS-5 | build 侧零改动：entry head 字段已存在（pool_build.py:217，M15 起） |
+| MS-6 | e2e 实测：smoke 组 product-sample 还原→projects/zeek-zhao/product-sample.git+HEAD_OK（e5f7be9008b6）+mirror-info 三行头；重跑 SKIP_RESTORE（增量 HEAD 路径）；bare 仓 log/branch 完整；BDD 84/84 绿 |
+
+## 5. 语义演进记录
+
+- M31-01「owner 预选全部」被 M33-03「owner 逐组勾选（回车=全选）」取代（用户三点调整第 1 点）；SC-M31-01 断言同步更新（OWNER_MODE 驱动）。
+- F-52 根因扩展：shell 端 `r, e = parse_selection(...)` 对旧 list 返回值错误拆包（选第一个仓当 r、第二个当 e）——tuple 化后语义归位。
+- manifests.git 落盘由 installer 承担（三问 clone .manifest-ask.git → 还原后 mv restore/manifests.git）；pool_restore.py 只管 projects 布局与对账。

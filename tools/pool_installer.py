@@ -47,10 +47,13 @@ def build_display(pools_man):
 
 
 def parse_selection(spec, names, default_all=True):
-    """勾选解析：空串=默认全选（default_all）；否则按 1 起始序号（支持逗号/范围 a-b）。"""
+    """勾选解析：空串=默认全选（default_all）；否则按 1 起始序号（支持逗号/范围 a-b）。
+
+    返回 (选中名列表或 None, 错误信息)；越界/非数字/0 序号显式报错带 token，绝不静默丢弃（M33/F-52）。
+    """
     spec = (spec or "").strip()
     if not spec:
-        return list(names) if default_all else []
+        return (list(names) if default_all else []), None
     picked = set()
     for tok in spec.replace("，", ",").replace(" ", ",").split(","):
         tok = tok.strip()
@@ -58,11 +61,23 @@ def parse_selection(spec, names, default_all=True):
             continue
         if "-" in tok:
             a, b = tok.split("-", 1)
-            for i in range(int(a), int(b) + 1):
+            if not (a.isdigit() and b.isdigit()):
+                return None, "ERR:编号「%s」非法（应为数字或范围 a-b，可选 1-%d）" % (tok, len(names))
+            a_i, b_i = int(a), int(b)
+            if a_i < 1 or b_i > len(names) or a_i > b_i:
+                return None, "ERR:编号「%s」越界（可选 1-%d）" % (tok, len(names))
+            for i in range(a_i, b_i + 1):
                 picked.add(i)
         else:
-            picked.add(int(tok))
-    return [names[i - 1] for i in sorted(picked) if 1 <= i <= len(names)]
+            if not tok.isdigit():
+                return None, "ERR:编号「%s」非数字（可选 1-%d）" % (tok, len(names))
+            i = int(tok)
+            if i == 0:
+                return None, "ERR:编号「%s」不是有效仓序号（仓序号从 1 开始，可选 1-%d）" % (tok, len(names))
+            if i > len(names):
+                return None, "ERR:编号「%s」越界（可选 1-%d）" % (tok, len(names))
+            picked.add(i)
+    return [names[i - 1] for i in sorted(picked)], None
 
 
 def key_notice(selected, encrypted_names):
@@ -112,6 +127,9 @@ def parse_group_selection(spec, groups):
         if not groups:
             return [], ""
         return [groups[0]], ""
+    if "0" in tokens and len(tokens) > 1:
+        # M33/F-51：0=owner 模式专用（只能单独输入），复合输入显式拦截
+        return None, "0 只能单独输入（=owner 全克隆），不能与其它组编号组合"
     picked = []
     for tok in tokens:
         if not tok.isdigit():

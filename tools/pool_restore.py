@@ -24,6 +24,7 @@ import hashlib
 import shutil
 import socket
 import subprocess
+import threading
 import sys
 import tarfile
 import tempfile
@@ -146,6 +147,27 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
 
 
 
+_MI_LOCK = threading.Lock()  # mirror-info.txt 多线程追加互斥（M22 并行还原）
+
+
+def _proj_rel(entry):
+    """M33/F-53：entry → repo mirror projects 相对路径（origin=owner/repo.git 优先，退仓名.git）。"""
+    o = entry.get("origin") or ""
+    if o:
+        return o
+    return (entry.get("name") or "repo") + ".git"
+
+
+def _git_head(proj_dir):
+    """读本地 bare 仓 HEAD commit；失败返回 None。"""
+    try:
+        r = subprocess.run(["git", "-C", str(proj_dir), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=30)
+        return r.stdout.strip() or None
+    except Exception:
+        return None
+
+
 def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None, quiet=False,
                    out_dir=None, fresh=False):
     """拉取某仓库在组镜像中的层 tar（加密层解密/明文直拉）并完成 sha256 对账。
@@ -188,17 +210,15 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
                                % (repo, [m.get("name") for m in pools_man["repos"]]))
 
-        # M32 增量更新：本地仓 tar 的 sha256 与池清单一致 → 跳过下载解密（tar_p=None 信号）
+        # M32 增量更新 + M33 新布局：本地 projects/<rel>.git 的 HEAD 与池清单 entry head 一致
+        # → 跳过下载解密（tar_p=None 信号）；旧池无 head 记录时不增量（全量解压覆盖）
         if out_dir and not fresh:
-            local = Path(out_dir) / (entry.get("path") or entry.get("tar"))
-            if local.exists():
-                h = hashlib.sha256()
-                with open(local, "rb") as f:
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
-                        h.update(chunk)
-                if h.hexdigest() == entry.get("sha256"):
+            proj_dir = Path(out_dir) / "projects" / _proj_rel(entry)
+            if proj_dir.exists() and entry.get("head"):
+                got = _git_head(proj_dir)
+                if got and got == entry["head"]:
                     if not quiet:
-                        print("SKIP_RESTORE %s（本地与池清单 sha256 一致，跳过下载）" % repo)
+                        print("SKIP_RESTORE %s（本地 HEAD 与池清单一致，跳过下载）" % repo)
                     return repo_path, pools_man, entry, None
 
         layer = man["layers"][entry["layer_index"]]
@@ -281,6 +301,10 @@ def main(argv=None):
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
     p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
     p.add_argument("--out", default="restore", help="还原输出目录")
+    # M33/F-53：manifest 对齐（installer 三问后传入；写入 mirror-info.txt 供 repo init --reference 使用）
+    p.add_argument("--manifest-url", default=None, help="manifest 仓库 URL（repo init -u 参数来源）")
+    p.add_argument("--manifest-xml", default=None, help="manifest XML 文件名（repo init -m 参数来源）")
+    p.add_argument("--manifest-branch", default=None, help="manifest 分支（repo init -b 参数来源）")
     args = p.parse_args(argv)
 
     if not args.image and not args.list_groups:
@@ -371,13 +395,34 @@ def _restore_one(args, repo):
             raise last_exc
         if tar_p is None:
             return  # SKIP_RESTORE：增量命中，无需落盘
-        target = Path(args.out) / entry["path"]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(tar_p, target)
+        # M33/F-53：repo mirror 布局落盘（projects/<origin>.git，池 tar=mirror bare 本体直接解压；无平铺 legacy）
+        rel = _proj_rel(entry)
+        proj_dir = Path(args.out) / "projects" / rel
+        proj_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["tar", "-xf", str(tar_p), "-C", str(proj_dir)], check=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    got = hashlib.sha256(target.read_bytes()).hexdigest()
-    print("RESTORE_OK %s -> %s（sha256 %s… 对账一致）" % (repo, target, got[:16]))
+    # M33/SC-M33-06：解压后 HEAD 与构建清单 entry head 对账（不一致=报缺，不静默）
+    got = _git_head(proj_dir)
+    if entry.get("head"):
+        if got != entry["head"]:
+            raise RuntimeError("HEAD 对账失败 %s: 本地 %s != 清单 %s" % (repo, (got or "None")[:12], entry["head"][:12]))
+        head_note = got[:12] if got else "None"
+        print("HEAD_OK %s（%s）" % (repo, head_note))
+    else:
+        head_note = "（池清单无 head 记录，跳过对账）"
+        print("RESTORE_OK %s -> projects/%s %s" % (repo, rel, head_note))
+    print("RESTORE_OK %s -> projects/%s" % (repo, rel))
+    # mirror-info.txt：manifest 对齐信息 + 每仓对账记录（多线程追加互斥）
+    with _MI_LOCK:
+        mi = Path(args.out) / "mirror-info.txt"
+        first = not mi.exists()
+        with open(mi, "a", encoding="utf-8") as fh:
+            if first:
+                fh.write("manifest-url: %s\n" % (getattr(args, "manifest_url", "") or "（未指定）"))
+                fh.write("manifest-xml: %s\n" % (getattr(args, "manifest_xml", "") or "（未指定）"))
+                fh.write("manifest-branch: %s\n" % (getattr(args, "manifest_branch", "") or "（未指定）"))
+            fh.write("%s -> projects/%s HEAD=%s\n" % (repo, rel, (got or "none")[:12]))
     # pools-manifest.json 随还原落盘，便于二次对账与追溯
     man_out = Path(args.out) / "pools-manifest.json"
     man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")
