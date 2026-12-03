@@ -210,3 +210,8 @@
 - MS-1：pool_mirror A/B 落位与 XML 口径统一（origin/refs/heads）；MS-2：check_snapshot_sync.py（132 条一致）；MS-3：ruff.toml + ruff --fix 11 处 + 手工 10 处——**修复既有 F821 真 bug 3 处**（pool_build build_pools_manifest return-后死代码激活校验、pool_restore _group_name 未定义改白名单非空判断、bdd_steps shutil）；F811 撞名步骤改名 2 处；MS-4：pre-commit 增 snapshot-sync-check/ruff-check 双钩子（11 hooks 全 Passed），ci.yml 安装行补 ruff==0.6.3。
 - 验证：ruff 0 处、BDD 99/99、lint_feature OK、bash -n OK、pre-commit 全绿。
 - 记录人：AI Agent (zeek.zhao)；任务书 TSK-20261203-033。
+
+### A20.9 F-58：校验激活暴露同名仓与消歧修复（2026-12-03 深夜）
+- group-pool@ca09f88 pool(robot) 失败：pools-manifest 校验 repos[18] 重名 ros_21_tutorials。MS-3 激活的死代码校验暴露 Excel 数据冲突（huchunxu/zeek-zhao 两个同名仓均入 robot 组；历史构建同名 tar 静默覆盖丢仓）。
+- 修复：pool_build.load_group 组内重名检测→重名条目 name=origin 去 .git 消歧（两仓保留，非重名不变）；robot 20 条唯一。SC-M35-11 防回归（BDD 100/100，ruff 0，pre-commit 11 hooks 绿）。TSK-033 v1.2。
+

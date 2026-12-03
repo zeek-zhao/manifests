@@ -1901,3 +1901,26 @@ def then_matrix_from_file(ctx):
     assert ctx["cm"]["matrix"] == {"group": want}, "matrix 未覆盖配置文件全部组"
     assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
         "tag 非当日 UTC: %s" % ctx["cm"]["tag"]
+
+
+@step("given", r'语义快照行 (\{.*\})')
+def given_sem_row(ctx, payload):
+    row = json.loads(payload)
+    ctx.setdefault("sem_rows", []).append(row)
+
+
+@step("when", r'以语义快照行加载组 "([^"]+)"')
+def when_load_group_from_sem_rows(ctx, group):
+    import pool_build
+    td = Path(tempfile.mkdtemp(prefix="bdd-sem-"))
+    (td / "snap.json").write_text(json.dumps(
+        {"repositories": ctx.get("sem_rows", [])}, ensure_ascii=False), encoding="utf-8")
+    pools, oversized = pool_build.load_group(str(td / "snap.json"), group, 10000)
+    ctx["lg"] = pools
+
+
+@step("then", r'池内 name 全唯一且共 (\d+) 条含 "([^"]+)" 与 "([^"]+)"')
+def then_sem_names_unique(ctx, n, a, b):
+    names = [e["name"] for e in ctx["lg"]]
+    assert len(names) == int(n) and len(names) == len(set(names)), names
+    assert a in names and b in names, names

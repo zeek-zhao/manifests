@@ -161,3 +161,10 @@
     那么 matrix 为 {"group": ["app", "network"]} 且 tag 为 "20261204"
     当 清空环境变量运行 ci_matrix plan
     那么 matrix 含仓库配置文件全部组 且 tag 为当日 UTC
+
+  @SC-M35-11
+场景: SC-M35-11 组内重名仓 name 带 owner 消歧（F-58，两仓均保留不丢）
+    假如 语义快照行 {"name": "huchunxu/ros_21_tutorials.git", "groups": ["robot"], "size": 10}
+    并且 语义快照行 {"name": "zeek-zhao/ros_21_tutorials.git", "groups": ["robot"], "size": 20}
+    当 以语义快照行加载组 "robot"
+    那么 池内 name 全唯一且共 2 条含 "huchunxu/ros_21_tutorials" 与 "zeek-zhao/ros_21_tutorials"
