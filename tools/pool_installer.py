@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""pool_installer.py — 独立交付安装器纯逻辑库（TSK-20261129-022）。
+
+bash 壳（pool-installer.sh）负责环境自检/docker 拉取解包/交互菜单；
+本模块提供可测试的纯函数：代理列表解析与 URL 改写、展示清单组装、
+勾选解析（含默认全选）、密钥提示文案。全部标准库，无网络调用。
+"""
+
+DEFAULT_MIRROR_FIRST = "ghcr.nju.edu.cn"  # 用户指定必选项（南京大学）
+
+
+def parse_mirrors(text):
+    """解析代理列表：非注释非空行 `前缀 说明` → [(prefix, desc)]，保持文件顺序。"""
+    out = []
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        parts = ln.split(None, 1)
+        out.append((parts[0], parts[1] if len(parts) > 1 else ""))
+    return out
+
+
+def rewrite_image(mirror, image_ref):
+    """docker pull 地址改写：ghcr.io/owner/name:tag → mirror/owner/name:tag。"""
+    if not mirror:
+        return image_ref
+    return image_ref.replace("ghcr.io/", mirror + "/", 1)
+
+
+def rewrite_api(mirror, api_url):
+    """ghcr API/blob 地址改写：https://ghcr.io/v2/... → https://mirror/v2/...。"""
+    if not mirror:
+        return api_url
+    return api_url.replace("https://ghcr.io", "https://" + mirror, 1)
+
+
+def build_display(pools_man):
+    """组装展示清单：[(行文本, name, encrypted)]；行=组 / 仓 / 用途。"""
+    group = pools_man.get("group", "")
+    rows = []
+    for r in pools_man.get("repos", []):
+        purpose = r.get("purpose") or "（用途未登记）"
+        rows.append(("%s / %s / %s" % (group, r["name"], purpose), r["name"], bool(r.get("encrypted"))))
+    return rows
+
+
+def parse_selection(spec, names, default_all=True):
+    """勾选解析：空串=默认全选（default_all）；否则按 1 起始序号（支持逗号/范围 a-b）。
+
+    返回 (选中名列表或 None, 错误信息)；越界/非数字/0 序号显式报错带 token，绝不静默丢弃（M33/F-52）。
+    """
+    spec = (spec or "").strip()
+    if not spec:
+        return (list(names) if default_all else []), None
+    picked = set()
+    for tok in spec.replace("，", ",").replace(" ", ",").split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if "-" in tok:
+            a, b = tok.split("-", 1)
+            if not (a.isdigit() and b.isdigit()):
+                return None, "ERR:编号「%s」非法（应为数字或范围 a-b，可选 1-%d）" % (tok, len(names))
+            a_i, b_i = int(a), int(b)
+            if a_i < 1 or b_i > len(names) or a_i > b_i:
+                return None, "ERR:编号「%s」越界（可选 1-%d）" % (tok, len(names))
+            for i in range(a_i, b_i + 1):
+                picked.add(i)
+        else:
+            if not tok.isdigit():
+                return None, "ERR:编号「%s」非数字（可选 1-%d）" % (tok, len(names))
+            i = int(tok)
+            if i == 0:
+                return None, "ERR:编号「%s」不是有效仓序号（仓序号从 1 开始，可选 1-%d）" % (tok, len(names))
+            if i > len(names):
+                return None, "ERR:编号「%s」越界（可选 1-%d）" % (tok, len(names))
+            picked.add(i)
+    return [names[i - 1] for i in sorted(picked)], None
+
+
+def key_notice(selected, encrypted_names):
+    """加密仓密钥提示文案：分发渠道=管理者备份仓库（URL 由管理者提供）。"""
+    enc = [n for n in selected if n in set(encrypted_names)]
+    if not enc:
+        return ""
+    return ("所选包含加密仓：%s\n"
+            "需要 JWE 私钥（jwe.key，PKCS8）。密钥分发渠道=管理者的备份仓库（地址由管理者提供）。\n"
+            "取得后存放 ./pool-tools/jwe.key（权限 600）。公开仓无需密钥。" % "、".join(enc))
+
+
+def parse_listing(text):
+    """解析 --list 输出（仓行='  - 仓名 / 用途 / 加密'）→ [仓名…]，保序。"""
+    out = []
+    for line in (text or "").splitlines():
+        if not line.startswith("  - "):
+            continue
+        name = line[4:].split(" / ")[0].strip()
+        if name:
+            out.append(name)
+    return out
+
+
+def group_menu(listing):
+    """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
+    if isinstance(listing, dict):
+        return ["%d) %s（%d 仓）" % (i, g, len(v)) for i, (g, v) in enumerate(listing.items(), 1)]
+    return ["1) owner（%d 仓）" % len(listing)]
+
+
+def probe_key_dir(candidates, exists_flags):
+    """按顺序返回首个存在的 key 目录；都不存在返回 None。只读引用，不复制。"""
+    for cand, ok in zip(candidates, exists_flags):
+        if ok:
+            return cand
+    return None
+
+
+def parse_group_selection(spec, groups):
+    """解析组多选（空格分隔编号）→ (选中组名列表, 错误信息)。
+
+    spec 为空 → 默认选第 1 组。任何 token 非数字或越界 → (None, 原因)。
+    """
+    tokens = (spec or "").replace("，", " ").split()
+    if not tokens:
+        if not groups:
+            return [], ""
+        return [groups[0]], ""
+    if "0" in tokens and len(tokens) > 1:
+        # M33/F-51：0=owner 模式专用（只能单独输入），复合输入显式拦截
+        return None, "0 只能单独输入（=owner 全克隆），不能与其它组编号组合"
+    picked = []
+    for tok in tokens:
+        if not tok.isdigit():
+            return None, "无效编号「%s」（请输入数字编号，空格分隔）" % tok
+        idx = int(tok)
+        if idx < 1 or idx > len(groups):
+            return None, "编号 %d 越界（可选范围 1-%d）" % (idx, len(groups))
+        name = groups[idx - 1]
+        if name not in picked:
+            picked.append(name)
+    return picked, ""

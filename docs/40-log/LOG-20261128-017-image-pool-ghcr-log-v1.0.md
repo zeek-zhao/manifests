@@ -126,3 +126,49 @@
 - A14 M19（2026-11-29）：消费文档 mirror 主线重构+全量组清单+LFS 机制层。BDD 25 场景（SC-M19-01~08 红灯驱动：kit README 生成器 render_readme（清单节/mirror 四步/落位使用 file://+repo init/FAQ）/usage-guide v1.3 删直接 clone 三段教程改镜像池指引/consume v1.6 与 kit 同源一致/组清单 15 组全量/白名单解析/对象清单/OID 对账）。实施=tools/pool_kit.py（render_readme）+tools/pool_lfs.py（parse_whitelist/objects_manifest/verify）+consumer-kit.yml README 生成改 ghcr 实时查询（tags/list→pools-manifest 统计仓数与 private 数→render_readme 注入）+config/pool-groups.txt 全量 15 组+config/pool-lfs-whitelist.txt（空模板）+DSN-029-001 状态推进（机制层落地；CLI 接线待首个白名单仓——已知实例上游 404，不在无验证条件下上线未验证代码）。教训：①fixture 外层引号被贪婪捕获致 parse 首元素带引号（strip('"')）；②feature 字面 \n 需 unicode_escape 转真换行；③runner 多 then 组合句式需逐一注册步骤。
 - A15 M21（2026-11-29）：审计整改轮（TSK-20261129-020；审计报告 H/M/L 12 项用户批准顺序开工）。BDD 27→35（features/pool_governance.feature SC-M21-01~08：版本三处一致守护（文件名/头部版本行/变更表末行，解析器容错无变更节文档）、prune 扩展 extra_stale_tags（big/kit 日期 tag keep=3，group-pool prune 步骤接线）、组清单交叉校验、CI 钉版断言、pool_scan 分层判定抽函数 split_hits（scan 行为不变）、触发面断言）。配置/数据修复：operations 升 v1.4（标题/头部/变更表三处同步+补记 v1.2/v1.3；新增「密钥备份与恢复演练」小节）；consume 删重复老变更列表段；quickstart 补标准文档头；ci.yml 钉版 pre-commit==3.7.1+openpyxl==3.1.5（paths 收窄经评估无净收益，不做）；excel-sync 加 push(paths manifests.xlsx)+schedule 每周六兜底；consumer-kit 加 workflow_run(pool 成功)（合 main 后注册生效）；group-pool schedule 注释更新（big 不随每周周期，仅 dispatch）。**H1 恢复演练 PASS**：备份副本 sha256 一致（260d5694…）→kit 提取 ctd-decoder（24.9MB）→短名还原 smoke/vue-sample 加密层「对账一致」；演练抓出并修复：①手册命令缺 --meta（载荷镜像 tag 必填）②pool_restore 短镜像名支持（_full() 归一 manifests:smoke→ghcr.io/…/manifests:smoke，消费侧体验）。教训：Gherkin 参数带引号需 strip 再断言（CI 断言串与 YAML 单引号形态差异）；JSON 夹具不能用 Python 元组字面量（true/false 小写）。
 - A16 M22（2026-11-29）：优化第二轮（TSK-20261129-021，用户授权"能做的做"）。BDD 35→40（features/pool_ops.feature SC-M22-01~05）。①A=CI 编译缓存：group-pool/consumer-kit 加 actions/cache（imgcrypt-out+containerd-bin，key=os-imgcrypt-v2.0.3）+编译步骤 cache-hit 跳过——**配套改造产物路径统一**（编译输出 /tmp/imgcrypt-out 与 /tmp/containerd-bin，daemon 直用缓存路径，ctr-enc 全引用切缓存路径；consumer-kit ctd-decoder 同理，key 独立）；②B=pool_restore 多仓并行：--repos（逗号分隔）+--jobs（默认 4，ThreadPoolExecutor，每仓独立 work），_restore_one 抽取（单仓语义不变）；真实冒烟 3 仓（2 明 1 密）3 线程全对账一致；③C=F-23 修复：pool_mirror 单仓 XML 合并（BDD 守护步骤级：merge 保留既有 project 行）；④D=消费侧巡检常态化：smoke-check.yml（schedule 每周日+dispatch；拉 kit→校验 checksums→抽验明文仓→上传报告 artifact；加密抽验仍由私钥持有方季度演练承担——私钥不进 CI，H1 约束）；⑤E=根 README 补「镜像池（ghcr 公开分发）」段（包地址/tag 体系/两手册/kit 入口）。教训三连：Gherkin 参数带引号进名字会产出 "name".git 形态（strip 于 given 步骤）；then 通用短句（含 X 且含 Y）会被既有通用步骤抢匹配——**新场景 then 措辞必须带独特前缀**；cache path 必须与编译产物/消费路径闭环（仅缓存不复用=假缓存）。
+
+### A17 M23 独立安装器（2026-11-29）
+
+- 交付：tools/pool-installer.sh（六步交互壳）+ tools/pool_installer.py（纯函数：代理解析/清单组装/勾选解析/密钥提示）+ pool_restore --list（动态列仓）+ GHCR_BASE env 通道（token realm 发现+daocloud /auth/token fallback）+ 短镜像名归一（_full）+ purpose 字段注入链（stage_build→pools-manifest→--list 展示）+ kit v2 五文件（+pool_mirror/pool-installer.sh，SC-M23-08）。
+- BDD：features/pool_installer.feature SC-M23-01~08（48 场景总量，本轮 8 新）。
+- mirror 实测定论（诚实记录）：ghcr.nju.edu.cn 不支持 owner 路径（manifests 404）；daocloud ghcr 域（ghcr.m.daocloud.io）realm 换 token 成功但回源 500（对本项目镜像不可用）；1ms token 可换但 manifest 404（不经 ghcr owner）。**API 直拉 mirror 通道=尽力而为，直连首选**；GHCR_BASE 通道保留（realm 自动发现，未来可用站点零改动接入）。docker pull 加密镜像会在 register 层失败（invalid tar header），故 installer 的镜像获取仅走 kit（无加密层），组镜像还原一律 GHCR_BASE API+ctd-decoder。
+- 缺陷：_list_manifest 定义置于 __main__ 块之后致 NameError（挪位修复）；consumer-kit paths pool_mirror 重复行（应为 pool-installer.sh，修正）。
+- 治理：GUIDE-pool-consume v1.8（4.5 章）；TSK-20261129-022 状态收口。
+
+### A17.1 M23 实测收口（2026-11-29 续）
+
+- 交互全流程终验 PASS（本地 kit 演练）：组菜单 15 组（list_groups 经 realm 通道 tags/list）→选 smoke→仓库默认全选→全组还原（2 明文对账一致+4 加密逐个跳过+「密钥来源=管理者的备份仓库」汇总提示）→落位询问；exit=0。
+- 全组还原落地：pool_restore 无 --repo/--repos=还原该组全部仓；pools-manifest 数据源恒=组镜像尾层（meta 镜像仅含解密 payload——数据源误判一次已修）；EncryptedKeyRequired 专用异常（缺 key 跳过不中断）；--meta 可选（缺省=镜像名+-meta 派生）；--list-groups（stdout 纯组名）。
+- 缺陷与教训：F-29=GROUPS 是 bash 内置特殊数组（用户组 gid），installer 变量名撞车致「可选组: 2000 998」——改名 POOL_GROUPS；F-30=_meta_entries 数据源误用 meta 镜像（恒为组镜像尾层）；F-31=process substitution 下 python BrokenPipe/输出丢失（组列表改临时文件中转）；F-32=多锚点替换仅末段写盘（D-28 教训三度复发，EncryptedKeyRequired 类定义丢失补齐）；F-33=docker pull 无前缀引用默认 docker.io（PULL_REF 显式 ghcr.io 前缀）+ --kit-ref 本地演练参数与 pull 失败回退本地镜像。
+- mirror 通道结论不变：直连首选；GHCR_BASE+realm 自动发现保留扩展位。
+
+## A19 M27 交互轮：key 目录化+组多选+installer 收口修（2026-11-29）
+
+- 用户审查交互方案后批准优化方向：**key 使用改为用户提供目录（--key-dir/POOL_KEY_DIR/~/.pool 探测序），只读引用不放置**；组选择改编号多选（空格分隔，回车=第 1 组）。TSK-20261129-026；SC-M27/M28 落盘（57 场景）。
+- 端到端冒烟五轮收敛（B10 多组 smoke 6/6+app 4/4 对账一致；C3 单组 tools 5/5+落位 MIRROR_OK+pool-manifest.xml）：
+  - F-31 heredoc+管道 stdin 冲突（SEL_JSON/PYSEL python heredoc 吃数据流）→ 两处改 `python3 -c` + argv 定式（PYTHONPATH="$TOOLS_DIR"）；
+  - F-32 命令替换孤儿闭括号（替换段未含原 `)`）→ bash -n 捕获后清两处；
+  - F-33 kit 内 ctd-decoder 无执行位（docker cp 权限漂移）→ 解包后 chmod +x 防御；
+  - **F-34 重大险情**：组装本地测试 kit 时误将 JWE 私钥文件复制为 ctd-decoder（占位符展开路径盲信）→ Exec format error 暴露→file 验证后重建 kit+旧镜像 rmi（未推送无外泄）。教训：**组装产物前必须 file 核验二进制类型**；
+  - F-35 勾选/组选择错误输入炸栈→勾选改循环重问（ValueError→提示语）；组空输入三元优先级 bug（返回 1 元组）→if/else 双 return；
+  - F-36 REPOS_ARG 残留 ERR 值（break 不清空）→全选分支显式置空；
+  - F-37 pool_mirror 短镜像名 IndexError→对齐 pool_restore._full() 短名归一；PYSEL 传 file 对象给 parse_listing→.read()；
+  - 落位命令补 --meta；小结行 $(_gok) 笔误修正。
+- 密钥位置说明（用户确认制）：生产私钥=工作区 .secrets/jwe.key（600）；消费侧 key 目录=用户任意路径，--key-dir 传入。
+
+## A20 M33→M34a：repo mirror 还原布局 + 审计整改 MS-1（2026-12-03）
+
+### A20.1 M33（TSK-20261202-031，提交 3e9b954，BDD 84→84 全绿）
+
+- 交互三修（F-51~53）：parse_selection 返回 (list, err) tuple（越界/0/非数字显式报错带 token；连带修 shell 端错误拆包）；parse_group_selection 拦截含 0 复合输入；owner 模式逐组勾选；勾选回显「已选 ✓ 生效」。
+- manifest 三问（池内 manifest 名仓候选→XML 列表→分支列表，全交互无默认）+ 还原产物改 repo mirror 布局：projects/<origin>.git（tar 裸仓本体）+ HEAD 对账（head 字段 rev-parse HEAD）+ mirror-info.txt。
+- e2e：smoke product-sample projects/zeek-zhao/product-sample.git+HEAD_OK；重跑 SKIP_RESTORE。
+
+### A20.2 M34a=MS-1（TSK-20261203-032，审计整改 P0-1/P0-3，提交链见 git log）
+
+- **P0-3 e2e-smoke.yml 重写**：镜像名 `consumer-kit:kit`→`manifests:kit`（3 处）；断言改 `projects/<origin>.git`+mirror-info.txt+pools-manifest.json；新增 mirror 复用步（--from-restore → MIRROR_OK → 单份拷贝断言 → 二次在线 --repos → SKIP_MIRROR）；KEY_VERIFY_FAIL 文案对齐。
+- **P0-1 pool_mirror.py 重写**：`--image/--meta`（在线）与 `--from-restore <DIR>`（离线复用还原产物，读 pools-manifest.json）二选一；`--repos` 逗号子集（未知名 RuntimeError「未知仓库名（可用: …）」）；`--fresh` 强制重建；在线已落位且 HEAD 一致 → SKIP_MIRROR 零下载；离线 move 语义（projects/ 移空，单份拷贝）；rows=done+reused（全 reused 不报错，failed 空行才 raise）。
+- **installer 落位透传**：`declare -A GROUP_REPOS`（每组勾选清单留档）→ 落位循环 `--repos "${GROUP_REPOS[$g]}"`（非空时）。
+- BDD：pool_mirror.feature SC-M16-06 适配 --repos；新增 SC-M34-01~05（子集落位+未知名防呆/二次复用 SKIP_MIRROR/--fresh 重建 fetch=2/离线复用零 fetch+move/缺仓 MIRROR_SKIP 不回源）→ **89/89 绿**；lint 全过；bash -n/py ast OK。
+- **F-54（新）BDD 多次运行场景 mock 泄漏**：when 步骤 finally 恢复真身导致同场景第二次运行打到真 ghcr（HTTP 403）——修法定式：given 存 `ctx["_fake_*"]`，when 步骤开头重放 fake、finally 恢复真身（防跨场景泄漏）。
+- **F-55（新）场景漏 --flat**：落位断言路径与缺省 `<root>/<组>/` 布局不一致——场景补 --flat。

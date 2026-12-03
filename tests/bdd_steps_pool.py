@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -27,6 +28,7 @@ import pool_lfs  # noqa: E402
 from pool_build import load_group, pure_name, redline_check, repo_url  # noqa: E402
 import pool_mirror  # noqa: E402
 from pool_scan import scan, split_hits as scan_mod_split_hits  # noqa: E402
+import pool_installer as installer_mod  # noqa: E402
 
 
 # ---------------------------------------------------------------- pool_build
@@ -196,6 +198,11 @@ def then_err(ctx, frag):
     assert ctx["err"] and frag in ctx["err"], ctx["err"]
 
 
+@step("then", r"抛出无异常")
+def then_no_err(ctx):
+    assert ctx["err"] is None, ctx["err"]
+
+
 @step("given", r"落位条目列表 (\[.*\]) fetch 前缀 \"([^\"]+)\"")
 def given_repos(ctx, payload, fetch):
     ctx["repos"], ctx["fetch"] = json.loads(payload), fetch
@@ -228,13 +235,85 @@ def given_bad_format(ctx):
 @step("when", r'运行落位命令 参数 "(.+)"')
 def when_run_mirror(ctx, argv_line):
     argv = argv_line.replace("{tmp}", ctx["tmp"]).split()
+    # 多次运行的场景：每次运行前重放 fake（finally 恢复真身，防跨场景泄漏）
+    if ctx.get("_fake_gpm") is not None:
+        pool_mirror._get_pools_man = ctx["_fake_gpm"]
+    if ctx.get("_fake_fetch") is not None:
+        pool_mirror.fetch_repo_tar = ctx["_fake_fetch"]
+    buf = io.StringIO()
     try:
-        pool_mirror.main(argv)
+        with contextlib.redirect_stdout(buf):
+            pool_mirror.main(argv)
         ctx["err"] = None
     except (RuntimeError, SystemExit) as e:
         ctx["err"] = str(e)
     finally:
-        pool_mirror._get_pools_man = ctx["_orig_gpm"]
+        ctx["out"] = buf.getvalue()
+        if "_orig_gpm" in ctx:
+            pool_mirror._get_pools_man = ctx["_orig_gpm"]
+        if "_orig_fetch" in ctx:
+            pool_mirror.fetch_repo_tar = ctx["_orig_fetch"]
+
+
+@step("given", r'池清单 format "([^"]+)" 含仓 (\[.*\]) 且 fetch 返回裸仓 tar')
+def given_fake_man_fetch(ctx, fmt, payload):
+    """P0-1：mock 池清单 + fetch_repo_tar（返回裸仓夹具 tar），统计 fetch 次数。"""
+    payload = payload.replace("{head}", ctx["head"])
+    repos = json.loads(payload)
+    ctx["_orig_gpm"] = pool_mirror._get_pools_man
+    ctx["_orig_fetch"] = pool_mirror.fetch_repo_tar
+    ctx["fetch_count"] = 0
+
+    def fake_gpm(image):
+        return "x/y", {"format": fmt, "group": "g1", "repos": repos}
+
+    def fake_fetch(image, meta, repo, key=None, decoder="ctd-decoder",
+                   work=None, quiet=False, out_dir=None, fresh=False):
+        ctx["fetch_count"] += 1
+        return None, None, {"name": repo, "head": ctx["head"]}, ctx["bare_tar"]
+
+    pool_mirror._get_pools_man = fake_gpm
+    pool_mirror.fetch_repo_tar = fake_fetch
+    ctx["_fake_gpm"] = fake_gpm
+    ctx["_fake_fetch"] = fake_fetch
+
+
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects (齐|缺)')
+def given_restore_dir(ctx, payload, has):
+    """P0-1：构造 --from-restore 输入（真实 bare 产物 + pools-manifest.json）。"""
+    payload = payload.replace("{head}", ctx["head"])
+    repos = json.loads(payload)
+    rd = Path(ctx["tmp"]) / "restore"
+    (rd / "projects").mkdir(parents=True, exist_ok=True)
+    for e in repos:
+        rel = e.get("origin") or (e["name"] + ".git")
+        if has == "齐":
+            bare = rd / "projects" / rel
+            subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
+                           check=True, capture_output=True)
+    man = {"format": "git-mirror", "group": "g1", "repos": repos}
+    (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
+    ctx["restore_dir"] = str(rd)
+
+
+@step("then", r"落位后 fetch 计数为 (\d+)")
+def then_fetch_count(ctx, n):
+    assert ctx.get("fetch_count", 0) == int(n), "fetch 次数 %s != %s" % (ctx.get("fetch_count", 0), n)
+
+
+@step("then", r'落位输出含 "([^"]+)"')
+def then_mirror_out(ctx, frag):
+    assert frag in ctx.get("out", ""), "输出缺 %r：%s" % (frag, ctx.get("out", "")[:400])
+
+
+@step("then", r'落位目录 "([^"]+)" 存在')
+def then_mirror_dir_exists(ctx, path):
+    assert Path(path.replace("{tmp}", ctx["tmp"])).is_dir(), path
+
+
+@step("then", r'落位目录 "([^"]+)" 不存在')
+def then_mirror_dir_absent(ctx, path):
+    assert not Path(path.replace("{tmp}", ctx["tmp"])).exists(), path
 
 
 # ---------------------------------------------------------------- pool_scan
@@ -882,3 +961,647 @@ def when_check_cache(ctx):
 @step("then", r"group-pool 含 (.+) 且 consumer-kit 含 (.+)")
 def then_cache_present(ctx, a, b):
     assert a.strip('"\'') in ctx["grouppool"] and b.strip('"\'') in ctx["kitwf"], (a, b)
+
+
+# ===== M23 独立交付安装器（SC-M23-01~08）=====
+
+@step("given", r"代理列表文件 (.+)")
+def given_mirror_file(ctx, payload):
+    d = Path(ctx.setdefault("tmpdir", tempfile.mkdtemp(prefix="bdd-m23-")))
+    f = d / "pool-mirrors.txt"
+    f.write_text(payload.strip('"').replace("\\n", "\n"), encoding="utf-8")
+    ctx["mirror_text"] = f.read_text(encoding="utf-8")
+
+
+@step("when", r"解析代理列表")
+def when_parse_mirrors(ctx):
+    ctx["mirrors"] = installer_mod.parse_mirrors(ctx["mirror_text"])
+
+
+@step("then", r"首项为 (\S+) 且共 (\d+) 项")
+def then_mirror_first(ctx, first, n):
+    first = first.strip('"')
+    assert ctx["mirrors"][0][0] == first, ctx["mirrors"]
+    assert len(ctx["mirrors"]) == int(n), ctx["mirrors"]
+
+
+@step("when", r"改写镜像地址 (\S+) 用代理 (\S+)")
+def when_rewrite_image(ctx, img, mirror):
+    ctx["rewritten"] = installer_mod.rewrite_image(mirror.strip('"\''), img)
+
+
+@step("when", r"改写 API 地址 (\S+) 用代理 (\S+)")
+def when_rewrite_api(ctx, url, mirror):
+    ctx["rewritten"] = installer_mod.rewrite_api(mirror.strip('"\''), url)
+
+
+@step("then", r"结果为 (\S+)")
+def then_result(ctx, expected):
+    assert ctx["rewritten"] == expected, ctx["rewritten"]
+
+
+@step("when", r"读取仓库默认代理列表")
+def when_default_mirrors(ctx):
+    ctx["default_mirrors"] = installer_mod.parse_mirrors(
+        (_ROOT / "config" / "pool-mirrors.txt").read_text(encoding="utf-8"))
+
+
+@step("then", r"含条目 (\S+) 且位于首位")
+def then_default_first(ctx, prefix):
+    prefix = prefix.strip('"')
+    assert ctx["default_mirrors"], "默认列表为空"
+    assert ctx["default_mirrors"][0][0] == prefix, ctx["default_mirrors"]
+
+
+@step("given", r"池清单 夹具 (.+)")
+def given_pools_man(ctx, payload):
+    ctx["pools_man"] = json.loads(payload)
+
+
+@step("when", r"组装展示清单")
+def when_build_display(ctx):
+    ctx["display"] = installer_mod.build_display(ctx["pools_man"])
+
+
+@step("then", r"输出含 (\S+ / \S+ / \S+) 且含 (\S+ / \S+ / \S+)")
+def then_display_rows(ctx, a, b):
+    a, b = a.strip('"'), b.strip('"')
+    lines = [r[0] for r in ctx["display"]]
+    assert any(a == l for l in lines), lines
+    assert any(b == l for l in lines), lines
+
+
+@step("then", r"加密仓标记为 (\[.*\])")
+def then_encrypted_list(ctx, expected):
+    enc = [r[1] for r in ctx["display"] if r[2]]
+    assert enc == json.loads(expected), enc
+
+
+@step("given", r"可选仓 (\[.*\])")
+def given_names(ctx, payload):
+    ctx["names"] = json.loads(payload)
+
+
+@step("when", r"解析勾选 (.+) 默认全选 (True|False)")
+def when_parse_selection(ctx, spec, default_all):
+    _r, _e = installer_mod.parse_selection(spec.strip('"'), ctx["names"], default_all == "True")
+    ctx["picked"] = _r
+    ctx["picked_err"] = _e
+
+
+@step("then", r"勾选结果为 (\[.*\])")
+def then_picked(ctx, expected):
+    assert ctx["picked"] == json.loads(expected), ctx["picked"]
+
+
+@step("given", r"勾选仓 (\[.*\]) 清单含加密标记 (\[.*\])")
+def given_selected_enc(ctx, sel, enc):
+    ctx["selected"] = json.loads(sel)
+    ctx["enc_names"] = json.loads(enc)
+
+
+@step("when", r"生成密钥提示")
+def when_key_notice(ctx):
+    ctx["notice"] = installer_mod.key_notice(ctx["selected"], ctx["enc_names"])
+
+
+@step("then", r"提示含 (\S+) 且含 (\S+) 且含 (\S+)")
+def then_notice(ctx, a, b, c):
+    a, b, c = (x.strip('"') for x in (a, b, c))
+    assert a in ctx["notice"] and b in ctx["notice"] and c in ctx["notice"], ctx["notice"]
+
+
+@step("given", r"组镜像尾层清单 夹具 (.+)")
+def given_tail_manifest(ctx, payload):
+    ctx["tail_man"] = json.loads(payload)
+
+
+@step("when", r"执行清单列举")
+def when_list_manifest(ctx):
+    rows = installer_mod.build_display(ctx["tail_man"])
+    ctx["list_out"] = "\n".join("组: %s" % ctx["tail_man"].get("group") for _ in [0]) + "\n" + "\n".join(r[0] for r in rows)
+
+
+@step("then", r"清单输出 含 (.+) 与 (.+) 与 (.+)")
+def then_list_out(ctx, a, b, c):
+    a, b, c = (x.strip('"') for x in (a, b, c))
+    assert a in ctx["list_out"] and b in ctx["list_out"] and c in ctx["list_out"], ctx["list_out"]
+
+
+@step("given", r"快照仓 (\S+) 用途 (.+) 条目 (.+)")
+def given_entry_purpose(ctx, name, purpose, payload):
+    ctx["entry_in"] = json.loads(payload)
+    ctx["purpose"] = purpose.strip('"')
+
+
+@step("when", r"注入用途")
+def when_inject(ctx):
+    ctx["entry_out"] = pool_build.inject_purpose(ctx["entry_in"], ctx["purpose"])
+
+
+@step("then", r"条目 purpose 为 (.+)")
+def then_purpose(ctx, expected):
+    assert ctx["entry_out"]["purpose"] == expected.strip('"'), ctx["entry_out"]
+
+
+@step("when", r"审视 kit 打包步骤")
+def when_check_kit_files(ctx):
+    ctx["kit"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"kit 清单含 (.+)")
+def then_kit_v2(ctx, blob):
+    want = [x.strip('"') for x in blob.split(" 且含 ")]
+    for w in want:
+        assert w in ctx["kit"], "kit 缺 %s" % w
+
+
+# ---------- M24 安装器交互体验 ----------
+
+@step("given", r"全量清单 夹具 (.+)")
+def step_given_listing(ctx, spec):
+    txt = spec.strip('"').replace("\\n", "\n")
+    if txt.lstrip().startswith("  - "):
+        ctx["listing"] = installer_mod.parse_listing(txt)  # 新契约：仓行列表 → owner 单行菜单
+    else:
+        d = {}
+        for ln in txt.splitlines():
+            if ":" in ln:
+                g, _, rest = ln.partition(":")
+                d[g.strip()] = rest.split()
+        ctx["listing"] = d  # 旧契约：'组: 仓1 仓2' 逐行 → 组编号菜单
+
+
+@step("when", r"生成组编号菜单")
+def step_when_group_menu(ctx):
+    ctx["menu"] = installer_mod.group_menu(ctx["listing"])
+
+
+@step("then", r"菜单行含 (.+?) 且含 (.+)")
+def step_then_menu_lines(ctx, a, b):
+    want = [x.strip('"') for x in (a, b)]
+    menu = ctx["menu"]
+    for w in want:
+        assert any(w in line for line in menu), "菜单缺 %s：\n%s" % (w, "\n".join(menu))
+
+
+@step("when", r"审视安装器脚本")
+def step_when_review_script(ctx):
+    if "script" not in ctx:
+        ctx["script"] = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"密钥提示先于组选择")
+def step_then_key_first(ctx):
+    s = ctx["script"]
+    kpos = s.find("密钥")
+    gpos = s.find("选择组")
+    assert kpos != -1 and gpos != -1 and kpos < gpos, "密钥提示(%s)未先于组选择(%s)" % (kpos, gpos)
+
+
+@step("then", r"脚本含 (.+?) 且含 (.+)")
+def step_then_script_has(ctx, a, b):
+    s = ctx["script"]
+    a, b = a.strip('"'), b.strip('"')
+    assert a in s, "脚本缺 %s" % a
+    assert b in s, "脚本缺 %s" % b
+
+
+@step("then", r"落位询问含 (.+?) 且含 (.+)")
+def step_then_mirron_ask(ctx, a, b):
+    s = ctx["script"]
+    line = [l for l in s.splitlines() if "是否" in l and "落位" in l]
+    assert line, "未找到落位询问行"
+    a, b = a.strip('"'), b.strip('"')
+    assert a in line[0] and b in line[0], "落位询问行缺 %s/%s：%s" % (a, b, line[0])
+
+@step("then", r"脚本对 JWE_KEY 全部带默认值兜底")
+def step_then_jwe_guarded(ctx):
+    s = ctx["script"]
+    assert "set -euo pipefail" in s, "脚本未启用 set -u"
+    import re as _re
+    bare = _re.findall(r"\$JWE_KEY(?![:\-}])", s)
+    assert not bare, "存在未兜底的 $JWE_KEY 引用: %s" % bare[:3]
+
+
+@step("then", r"脚本含 key 目录询问与跳过入口")
+def step_then_key_gate(ctx):
+    s = ctx["script"]
+    for want in ("key 文件完整路径", "回车=本次不还原加密仓"):
+        assert want in s, "脚本缺 key 询问要素: %s" % want
+
+
+@step("then", r"密钥未找到时给原因且转仅公开仓不中断")
+def step_then_key_retry(ctx):
+    s = ctx["script"]
+    for want in ("无效，请重新输入", "未提供密钥——本次仅可还原公开仓", "回车=本次不还原加密仓"):
+        assert want in s, "脚本缺密钥降级要素: %s" % want
+
+
+@step("then", r"密钥就绪路径兼容 jwe\.key 与 key\.txt")
+def step_then_key_ready(ctx):
+    s = ctx["script"]
+    assert "key_dir_probe" in s and "jwe.key|key.txt" in s and "[ -f \"$p\" ]" in s, "key 探测未兼容双文件名"
+
+@step("then", r"脚本含 kit_ok 清单校验且缺失自动降级强制重取")
+def step_then_kit_ok(ctx):
+    s = ctx["script"]
+    for want in ("kit_ok()", "KIT_FILES=", "自动降级为强制重取"):
+        assert want in s, "缺完整性校验要素: %s" % want
+
+
+@step("then", r"脚本含复用 checksums 校验且不通过仅警告")
+def step_then_reuse_sha(ctx):
+    s = ctx["script"]
+    assert "checksums.txt >/dev/null 2>&1" in s and "警告: 复用目录 checksums 校验未通过" in s, "缺复用校验警告"
+
+
+@step("then", r"脚本含重取失败 r/q 重试入口与密钥保留提示")
+def step_then_retry_key(ctx):
+    s = ctx["script"]
+    for want in ("重试(r) 或 退出(q)", "密钥保留", "key.txt"):
+        assert want in s, "缺重取交互要素: %s" % want
+
+@step("when", r"探测密钥目录 候选 (\[.*?\]) 状态 (\[.*?\])")
+def step_when_probe_keydir(ctx, cands, states):
+    cands = eval(cands); states = eval(states)
+    ctx["keydir"] = installer_mod.probe_key_dir(cands, states)
+
+
+@step("then", r"选中目录为\s*(\S+|\".*?\")")
+def step_then_keydir(ctx, val):
+    val = val.strip('"')
+    if val == "空":
+        val = None
+    assert ctx["keydir"] == val, "key-dir=%s 期望 %s" % (ctx["keydir"], val)
+
+
+@step("then", r"脚本含 key 目录询问且不再要求放置到工具目录")
+def step_then_keydir_ask(ctx):
+    s = ctx["script"]
+    assert "key 文件完整路径" in s, "缺 key 询问"
+    assert "放置到: ${TOOLS_DIR}/key.txt" not in s, "仍存在放置到工具目录的旧指引"
+
+
+@step("then", r"脚本不再指引把 key 放置到 TOOLS_DIR")
+def step_then_keydir_clean(ctx):
+    s = ctx["script"]
+    assert "放置 key.txt" not in s and "放置到: ${TOOLS_DIR}" not in s, "仍残留旧放置指引"
+
+
+@step("when", r"解析组选择 (.+?) 组表 (\[.*\])")
+def step_when_parse_groups(ctx, spec, table):
+    ctx["gsel"], ctx["gerr"] = installer_mod.parse_group_selection(spec.strip('"'), eval(table))
+
+
+@step("then", r"组选择结果为 (\[.*\])")
+def step_then_gsel(ctx, want):
+    assert ctx["gsel"] == eval(want), "组选择=%s 期望 %s（err=%s）" % (ctx["gsel"], want, ctx["gerr"])
+
+
+@step("then", r"组选择报错含 (.+)")
+def step_then_gerr(ctx, frag):
+    assert ctx["gsel"] is None and frag.strip('"') in (ctx["gerr"] or ""), "报错不符: %r" % ctx["gerr"]
+
+
+@step("then", r"脚本含多组模式每组默认全选与逐组小结")
+def step_then_multigroup(ctx):
+    s = ctx["script"]
+    for want in ("多组模式", "回车=全选该组", "逐组小结"):
+        assert want in s, "缺多组模式要素: %s" % want
+
+@step("given", r"已就绪组缓存文件 内容为 (.+)")
+def given_groups_cache(ctx, text=None):
+    tmp = ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m29-"))
+    names = [x for x in (text or "").split(",") if x]
+    Path(tmp, ".groups.txt").write_text("\n".join(names), encoding="utf-8")
+
+
+@step("given", r"组仓数缓存 (.+?)=(\d+)(?: 与 (.+?)=(\d+))?")
+def given_group_counts(ctx, g1=None, n1=None, g2=None, n2=None):
+    tmp = ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m29-"))
+    for g, n in ((g1, n1), (g2, n2)):
+        if g:
+            Path(tmp, ".list-%s.txt" % g).write_text(
+                "\n".join("  - r%d / desc" % i for i in range(int(n))), encoding="utf-8")
+
+
+@step("then", r"安装器含组菜单行打印（编号、组名、仓数齐备）")
+def then_group_menu_line(ctx):
+    src = ctx["script"]
+    assert re.search(r'echo "\$IDX\) \$g（', src), "组菜单行打印缺失（M27 回归）"
+
+
+@step("then", r"安装器含组菜单失败标注（0 仓或失败提示可见）")
+def then_group_menu_fail_visible(ctx):
+    src = ctx["script"]
+    assert re.search(r"清单获取失败\]", src) or "仓，清单获取失败" in src, "逐组行内失败标注缺失（全局分支不算）"
+
+
+@step("then", r"安装器含六步标题提示（仓库清单、勾选仓库、还原与落位）")
+def then_six_step_titles(ctx):
+    src = ctx["script"]
+    for kw in ("仓库清单", "勾选仓库", "还原与落位"):
+        assert kw in src, "缺提示语: %s" % kw
+
+
+@step("then", r"安装器含落位目标目录提示（mirror）")
+def then_place_hint(ctx):
+    src = ctx["script"]
+    assert "mirror" in src and "落位" in src
+
+
+@step("then", r"安装器含多组逐组小结与汇总提示（逐组小结、汇总）")
+def then_summary_hints(ctx):
+    src = ctx["script"]
+    assert "逐组小结" in src and "汇总" in src
+
+@step("then", r"安装器含多组落位循环（遍历已选组逐组落位）")
+def then_place_loop(ctx):
+    src = ctx["script"]
+    # P0-1 后：落位复用还原产物（--from-restore），按已选组逐组循环，零二次下载
+    assert any("pool_mirror" in l and "restore/$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
+    assert "--from-restore" in src, "落位未复用还原产物（仍二次下载）"
+
+
+@step("then", r"安装器含 fetch 基路径归一提示（abspath 且不含点斜杠拼接）")
+def then_fetch_abs(ctx):
+    src = ctx["script"]
+    assert "realpath" in src or "&& pwd" in src, "fetch 基路径未用绝对路径归一"
+
+
+@step("when", r"审视 pool_installer 模块源码")
+def when_view_installer_mod(ctx):
+    ctx["mod_src"] = ctx.get("script") or (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")  # 探测逻辑在 shell（[1/6] 早于 kit 解包）
+
+
+@step("then", r"密钥探测支持文件路径输入（jwe.key 或 key.txt 直接命中返回其目录）")
+def then_key_file(ctx):
+    src = ctx["mod_src"]
+    assert "[ -f \"$p\" ]" in src and "jwe.key|key.txt" in src, "密钥探测不支持文件路径"
+
+
+@step("then", r"密钥探测归一 Windows 反斜杠路径")
+def then_key_win(ctx):
+    src = ctx["mod_src"]
+    assert chr(92) + chr(92) + "//" in src or '${1//\\//}' in src, "Windows 路径归一缺失"
+
+
+@step("then", r"安装器含 WSL 挂载提示（mnt 下 repo 受限建议原生目录）与 git clone file 示例")
+def then_wsl_hint(ctx):
+    src = ctx["script"]
+    assert "/mnt" in src and "git clone file://" in src, "WSL 提示与 clone 示例缺失"
+
+@step("then", r"安装器含 owner 菜单项（我的全部仓库公开加私有）与逐组收集循环")
+def then_owner_menu(ctx):
+    s = ctx["script"]
+    assert "owner" in s and "我的全部仓库" in s, "owner 菜单项缺失"
+
+
+@step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")
+def then_owner_filter(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert "--owner" in src and "startswith" in src, "owner 过滤缺失"
+
+
+@step("then", r"构建器清单条目携带 origin 字段（owner 过滤数据链）")
+def then_build_origin(ctx):
+    src = (_ROOT / "tools" / "pool_build.py").read_text(encoding="utf-8")
+    assert '"origin": ent.get("origin"' in src, "stage_build 清单缺 origin 字段"
+
+
+@step("then", r"owner 模式按组归属分段还原（收集时记录组内仓列表）")
+def then_owner_cross_restore(ctx):
+    s = ctx["script"]
+    assert 'SELECTED=("${OWNER_GROUPS[@]}")' in s and "owner 勾选" in s, "owner 跨组还原缺失"
+    assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
+    assert "密钥校验未通过" in s and "exit 1" in s, "check-key 失败必须终止（不得跳过继续下载）"
+
+
+@step("then", r"组菜单枚举经 meta 成对校验（剔除无载荷镜像的 stray tag）")
+def then_group_pair_check(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert '"-meta") not in tagset' in src, "组枚举缺 meta 成对校验"
+
+
+@step("then", r"单仓还原对 ghcr 断连退避重试（3 次退避）")
+def then_restore_retry(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    # F-47 后：5 次指数退避（5/15/45/90/120s）+ RESTORE_RETRY 进度打印
+    assert "(5, 15, 45, 90, 120)" in src and "RESTORE_RETRY" in src, "还原重试缺失"
+
+
+@step("then", r"安装器含 mirror 更新指引（重跑安装器刷新）与回推远端指引（set-url 回 GitHub）")
+def then_mirror_guide(ctx):
+    s = ctx["script"]
+    assert "重新运行本安装器" in s and "set-url" in s, "mirror 更新/回推指引缺失"
+
+
+@step("then", r"安装器已移除密钥猜测分支（点 pool 与工具目录兼容读取）")
+def then_no_guess(ctx):
+    s = ctx["script"]
+    assert ".pool" not in s and "兼容读取" not in s, "密钥猜测分支未移除"
+
+
+@step("then", r"交互模式必问密钥完整路径（空输入重问）")
+def then_ask_key(ctx):
+    s = ctx["script"]
+    assert "完整路径" in s, "密钥完整路径询问缺失"
+
+
+@step("then", r"安装器仓选择语义为默认不选且回车全选（多组模式逐组询问不自动全选）")
+def then_repo_pick(ctx):
+    s = ctx["script"]
+    assert "每组默认全选" not in s, "多组自动全选未移除"
+    assert "回车" in s and "全选" in s, "回车全选语义缺失"
+
+
+@step("then", r"安装器组与代理与落位询问空输入均重问（无静默默认）")
+def then_no_silent_default(ctx):
+    s = ctx["script"]
+    assert "无效，重新" in s or ("[y/N]" not in s and "重新输入" in s) or "y/n，请重新" in s, "落位/选择空输入重问缺失"
+
+
+@step("then", r"非交互模式缺组或密钥参数时报错退出")
+def then_yes_requires(ctx):
+    s = ctx["script"]
+    assert "非交互模式需要" in s and "--group" in s and "--key-dir" in s, "非交互缺参校验文案缺失"
+
+
+@step("then", r"安装器在下载前校验密钥可用（试解加密层失败即退出）")
+def then_key_check(ctx):
+    s = ctx["script"]
+    assert "--check-key" in s, "下载前密钥校验缺失（安装器侧）"
+
+
+@step("then", r"还原工具支持仅校验模式（不落盘还原内容）")
+def then_check_key_mode(ctx):
+    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    assert "--check-key" in src, "仅校验模式缺失"
+    assert "KEY_VERIFY_OK" in src and "KEY_VERIFY_FAIL" in src, "试解校验输出缺失"
+@step("when", r"审视还原工具与安装器脚本")
+def when_m32_view_restore_installer(ctx):
+    pass
+
+
+@step("when", r"审视还原工具脚本")
+def when_m32_view_restore(ctx):
+    pass
+
+
+@step("when", r"审视构建与清理工具")
+def when_m32_view_build(ctx):
+    pass
+
+
+@step("when", r"审视 CI 工作流")
+def when_m32_view_ci(ctx):
+    pass
+
+
+@step("when", r"审视任务文档")
+def when_m32_view_docs(ctx):
+    pass
+
+
+# ---------- M32：优化与历史债清理（TSK-20261201-030） ----------
+
+@step("then", r"本地仓 tar 的 sha256 与池清单一致时跳过下载（SKIP_RESTORE）")
+def then_m32_incremental(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "SKIP_RESTORE" in src, "增量跳过缺失"
+    assert "--fresh" in src, "--fresh 缺失"
+
+
+@step("then", r"提供 --fresh 强制全量还原")
+def then_m32_fresh(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "--fresh" in src, "--fresh 参数缺失"
+
+
+@step("then", r"blob 下载支持 Range 续传（.part 段文件与 206 追加与 200 回退全量）")
+def then_m32_resume(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert ".part" in src and "Range" in src, "续传逻辑缺失"
+    assert "206" in src and "200" in src, "206/200 分支缺失"
+
+
+@step("then", r"历史版本清理经 GitHub packages API 枚举并删除（registry v2 405 不可删）")
+def then_m32_packages_api(ctx):
+    src = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    assert "packages/container" in src and "versions" in src, "packages API 清理缺失"
+
+
+@step("then", r"保留策略为每组按日期降序 keep=3（kit 稳定 tag 保护、不成对 stray 全删、dry-run 先行）")
+def then_m32_keep3(ctx):
+    src = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    assert "keep" in src, "keep 策略缺失"
+    assert "dry" in src.lower(), "dry-run 缺失"
+    assert "kit" in src, "kit 保护缺失"
+
+
+@step("then", r"组菜单行显示每组仓数（如 ai（8 仓））")
+def then_m32_menu_counts(ctx):
+    src = Path("tools/pool-installer.sh").read_text(encoding="utf-8")
+    # 真实菜单行：echo "$IDX) $g（${GROUP_COUNTS[$g]} 仓）"
+    assert "GROUP_COUNTS[$g]} 仓）" in src, "菜单仓数预览缺失"
+
+
+@step("then", r"owner 模式含私有仓且未注入 GH_PAT 时交互必问（read -s 屏蔽回显）")
+def then_m32_pat(ctx):
+    src = Path("tools/pool-installer.sh").read_text(encoding="utf-8")
+    assert "read -rs" in src or "read -s" in src, "PAT 屏蔽输入缺失"
+
+
+@step("then", r"存在每日 e2e 冒烟工作流（smoke 组密钥校验到还原对账全流程）")
+def then_m32_nightly(ctx):
+    p = Path(".github/workflows/e2e-smoke.yml")
+    assert p.exists(), "e2e-smoke.yml 缺失"
+    src = p.read_text(encoding="utf-8")
+    assert "schedule" in src and "smoke" in src, "schedule/smoke 缺失"
+    assert "KEY_VERIFY" in src and "对账" in src, "校验与对账缺失"
+
+
+@step("then", r"代理清单支持 POOL_PROXIES 环境变量追加")
+def then_m32_proxies(ctx):
+    src = Path("tools/pool-installer.sh").read_text(encoding="utf-8")
+    assert "POOL_PROXIES" in src, "POOL_PROXIES 缺失"
+
+
+@step("then", r"M32 文档记录历史债清理的执行范围与结果（每组保留最近 3 版）")
+def then_m32_runbook(ctx):
+    doc = Path("docs/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
+    assert "keep=3" in doc and "清理执行" in doc, "历史债记录缺失"
+
+
+# ---------- M33：交互修复与 repo mirror 对齐（TSK-20261202-031） ----------
+
+@step("then", r"勾选解析越界或 0 序号显式报错带 token（不静默丢弃）")
+def then_m33_pick_err(ctx):
+    src = Path("tools/pool_installer.py").read_text(encoding="utf-8")
+    assert "越界" in src and "ERR" in src.upper(), "勾选越界显式报错缺失"
+    assert "1 <= i <= len" not in src.split("def parse_selection")[1].split("def ")[0].replace("\n", " ⏎ ") or "raise" in src.split("def parse_selection")[1].split("def ")[0], "parse_selection 仍静默过滤越界项"
+
+
+@step("then", r"选定后回显已选清单确认生效")
+def then_m33_pick_echo(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "已选" in s and "生效" in s, "勾选回显确认缺失"
+
+
+@step("then", r"组输入含 0 且非单独 0 时拦截提示（0 只能单独输入即 owner 全克隆）")
+def then_m33_zero_guard(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "只能单独输入" in s, "0 复合输入拦截缺失"
+
+
+@step("then", r"owner 模式逐组列出仓清单供编号勾选（回车=该组全选）")
+def then_m33_owner_pick(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "回车=全选" in s, "勾选全选语义缺失"
+    assert "OWNER" in s and "逐组" in s, "owner 逐组勾选缺失"
+    assert "owner 勾选" in s, "owner 模式勾选问询缺失（仍预选全部）"
+
+
+@step("then", r"manifest 对齐采用三问列候选（仓候选含手动 URL、XML 文件列表、分支列表）")
+def then_m33_manifest_ask(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "manifest 仓候选" in s, "manifest 仓候选问缺失"
+    assert "可用 XML 清单" in s, "XML 列表问缺失"
+    assert "可用分支" in s, "分支列表问缺失"
+
+
+@step("then", r"全交互无默认（无输入重问）")
+def then_m33_no_default(ctx):
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "重问" in s or "必填" in s, "无默认重问语义缺失"
+
+
+@step("then", r"产物落盘为 manifests.git 与 projects/<path>.git（池 tar 解压 repo 布局且无平铺 legacy）")
+def then_m33_mirror_layout(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert '"projects"' in src or "'projects'" in src or "projects" in src, "projects 布局缺失"
+    assert "mirror-info.txt" in src, "mirror-info 缺失"
+    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "restore/manifests.git" in s, "manifests.git 落盘缺失（应在 installer 归位）"
+
+
+@step("then", r"mirror-info.txt 记录选定 URL 分支与 XML")
+def then_m33_mirror_info(ctx):
+    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "manifest-url" in src or "manifest_url" in src, "URL 记录缺失"
+    assert "manifest-xml" in src or "manifest_xml" in src, "XML 记录缺失"
+    assert "manifest-branch" in src or "manifest_branch" in src, "分支记录缺失"
+
+
+@step("when", r"审视构建与还原工具脚本")
+def when_m33_view_build_restore(ctx):
+    pass
+
+
+@step("then", r"构建清单 entry 记录 commit 且还原后 git rev-parse HEAD 与之对账（不一致报缺）")
+def then_m33_commit_check(ctx):
+    b = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    assert '"head"' in b, "构建 entry head（commit）缺失"
+    r = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    assert "rev-parse" in r or "rev_parse" in r, "还原 HEAD 对账缺失"

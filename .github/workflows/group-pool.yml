@@ -49,9 +49,13 @@ permissions:
   contents: read
   packages: write
 
+# 同一 tag 只允许一个 run 推送——并发 run 会交错覆盖组镜像（manifest 与 blob 不同源）
+# 导致消费端 sha256 对账失败（final11 实证：dispatch+push 双跑竞态）。
+# 注意：concurrency 键只能出现一次（重复键会被 GitHub Actions 判定 workflow 无效）——
+# key 用固定 group-pool（跨 ref 互斥），cancel-in-progress 保证重跑时取消旧 run 而非排队
 concurrency:
-  group: group-pool-${{ github.ref }}
-  cancel-in-progress: false
+  group: group-pool
+  cancel-in-progress: true
 
 jobs:
   plan:
@@ -64,6 +68,13 @@ jobs:
         uses: actions/checkout@v4
       - name: BDD 门禁（场景红则不构建，M16）
         run: python3 -m unittest tests.test_bdd_features -v
+      - name: ghcr 历史版本清理（M32 packages API：keep=3 日期 + stray 全删 + kit 保护）
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          PYTHONPATH=. python3 -c \
+            "from tools.pool_build import cleanup_history; cleanup_history(keep=3, dry_run=False)" \
+            || echo "::warning::历史版本清理失败（PAT 权限或网络），不阻塞构建"
 
       - name: 生成组矩阵与 tag
         id: split
@@ -161,6 +172,9 @@ jobs:
 
       - name: meta 镜像（payloads 分发，消费侧零 go 依赖）
         run: |
+          # F-45：genpayload go run 需要 imgcrypt module 树（go.mod + 依赖元数据）——
+          # 缓存命中会跳过「安装 imgcrypt」step 的 clone，此处必须兜底补克隆
+          [ -f /tmp/imgcrypt-src/go.mod ] || git clone --depth 1 --branch v2.0.3 https://github.com/containerd/imgcrypt.git /tmp/imgcrypt-src
           mkdir -p /tmp/imgcrypt-src/cmd/genpayload-ci
           cp tools/pool-tools/genpayload/main.go /tmp/imgcrypt-src/cmd/genpayload-ci/genpayload_ci.go
           export GENPAYLOAD_DIR=/tmp/imgcrypt-src/cmd/genpayload-ci
@@ -170,7 +184,7 @@ jobs:
       - name: 清理（D3：明文 ctx 不出构建机；构建缓存 prune）
         if: always()
         run: |
-          python3 -c "import sys; sys.path.insert(0,'tools'); from pool_build import prune_stale_tags, extra_stale_tags; prune_stale_tags('$GROUP', keep=3); import json,urllib.request; tok=urllib.request.urlopen(urllib.request.Request('https://ghcr.io/token?service=ghcr.io&scope=repository:zeek-zhao/manifests:pull')).read(); print('EXTRA_PRUNE', extra_stale_tags(json.loads(urllib.request.urlopen(urllib.request.Request('https://ghcr.io/v2/zeek-zhao/manifests/tags/list', headers={'Authorization': 'Bearer '+json.loads(tok)['token']}))).read().decode())['tags'], keep=3)"
+          python3 -c "import sys; sys.path.insert(0,'tools'); from pool_build import cleanup_after_build; cleanup_after_build('$GROUP')"
           rm -rf out/pool
           docker system prune -af >/dev/null 2>&1 || true
           docker image rm "ghcr.io/zeek-zhao/manifests:$GROUP-$TAG" >/dev/null 2>&1 || true

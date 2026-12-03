@@ -19,5 +19,60 @@
 @SC-M16-06
 场景: SC-M16-06 池格式防呆（非 git-mirror 拒绝落位）
 假如 池清单缺失 format 字段（模拟旧版 HEAD 快照）
-当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repo a --mirror-root {tmp}"
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos a --mirror-root {tmp}"
 那么 抛出且信息含 "git-mirror"
+
+@SC-M34-01
+场景: SC-M34-01 在线子集落位（--repos 过滤与未知仓名防呆）
+假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
+而且 池清单 format "git-mirror" 含仓 [{"name": "a", "head": "{head}"}, {"name": "b", "head": "{head}"}] 且 fetch 返回裸仓 tar
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos a --mirror-root {tmp}/m1 --flat"
+那么 抛出无异常
+而且 落位后 fetch 计数为 1
+而且 落位目录 "{tmp}/m1/a.git" 存在
+而且 落位目录 "{tmp}/m1/b.git" 不存在
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos zz --mirror-root {tmp}/m1 --flat"
+那么 抛出且信息含 "未知仓库名"
+
+@SC-M34-02
+场景: SC-M34-02 二次运行复用（同 HEAD 不再下载）
+假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
+而且 池清单 format "git-mirror" 含仓 [{"name": "a", "head": "{head}"}] 且 fetch 返回裸仓 tar
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos a --mirror-root {tmp}/m2 --flat"
+那么 抛出无异常
+而且 落位后 fetch 计数为 1
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos a --mirror-root {tmp}/m2 --flat"
+那么 抛出无异常
+而且 落位后 fetch 计数为 1
+而且 落位输出含 "SKIP_MIRROR"
+
+@SC-M34-03
+场景: SC-M34-03 --fresh 强制重建
+假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
+而且 池清单 format "git-mirror" 含仓 [{"name": "a", "head": "{head}"}] 且 fetch 返回裸仓 tar
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos a --mirror-root {tmp}/m3 --flat"
+那么 抛出无异常
+而且 落位后 fetch 计数为 1
+当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --repos a --mirror-root {tmp}/m3 --flat --fresh"
+那么 抛出无异常
+而且 落位后 fetch 计数为 2
+
+@SC-M34-04
+场景: SC-M34-04 离线复用还原产物（--from-restore 移动语义，零 fetch）
+假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
+而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "zeek-zhao/a.git"}] projects 齐
+当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/m4 --flat"
+那么 抛出无异常
+而且 落位后 fetch 计数为 0
+而且 落位目录 "{tmp}/m4/a.git" 存在
+而且 落位目录 "{tmp}/restore/projects/zeek-zhao/a.git" 不存在
+而且 落位输出含 "零下载"
+
+@SC-M34-05
+场景: SC-M34-05 离线复用缺仓提示（MIRROR_SKIP，不回源）
+假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
+而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "zeek-zhao/a.git"}] projects 缺
+当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/m5 --flat"
+那么 抛出且信息含 "没有仓库被落位"
+而且 落位输出含 "MIRROR_SKIP"
+而且 落位后 fetch 计数为 0

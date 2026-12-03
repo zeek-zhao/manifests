@@ -32,17 +32,21 @@ HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线�
   要取历史版本：把 <组> 换成日期 tag <组>-<YYYYMMDD>（保留策略=固定+最近 3 个日期）。
 
 四、镜像仓库落位（mirror 流程 · 推荐，得到可直接使用的裸仓）
+  # 方式 1（推荐）：复用第三步还原产物，零二次下载
+  python3 pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror --flat
+  # 方式 2：在线直落（跳过还原，从池拉取；--repos 可选子集，缺省全组）
   python3 pool_mirror.py \\
     --image ghcr.io/zeek-zhao/manifests:<组> \\
     --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \\
-    --all --key <私钥> --decoder ./ctd-decoder \\
-    --mirror-root ~/mirror [--flat]
-  预期：MIRROR_OK <仓> -> ~/mirror/<组>/<仓>.git；生成 mirror-manifest-<组>.txt
-        与 pool-manifest.xml（remote fetch 指向本地路径）。
+    [--repos 仓1,仓2] --key <私钥> --decoder ./ctd-decoder \\
+    --mirror-root ~/mirror [--flat] [--fresh]
+  预期：MIRROR_OK <仓> -> ~/mirror/<仓>.git；已落位且 HEAD 一致 → SKIP_MIRROR（不重复下载）；
+        生成 mirror-manifest.txt 与 pool-manifest.xml（remote fetch 指向本地路径）。
+        方式 1 为移动语义：还原目录 projects/ 移空，裸仓仅 mirror 目录一份。
 
 五、落位后的使用（离线消费终点）
   # 方式 A：直接使用裸仓
-  git clone file://$HOME/mirror/<组>/<仓>.git
+  git clone file://$HOME/mirror/<仓>.git
   # 方式 B：repo 多仓工作流（清单已生成在 mirror 目录）
   repo init -u file://$HOME/mirror/pool-manifest.xml -m pool-manifest.xml
   repo sync --local-only            # 全部从本地落位区取，不出网
@@ -88,5 +92,5 @@ def render_readme(groups, date_tag=""):
     lines.append("")
     lines.append("  共 %d 个组镜像（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
     lines.append("  各组内包含哪些仓库：还原或落位后见 pools-manifest.json；")
-    lines.append("  或离线查询 mirror-manifest-<组>.txt（pool_mirror 落位时生成）。")
+    lines.append("  或离线查询 mirror-manifest.txt（pool_mirror 落位时生成，--flat 布局）。")
     return HEADER.format(manifest_section="\n".join(lines))

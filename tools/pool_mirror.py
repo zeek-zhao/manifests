@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pool_mirror.py — 把池内 git-mirror tar 解压落位为本地 bare 镜像仓库，并生成 repo 可用的本地 manifest（M15）。
+"""pool_mirror.py — 池内 git-mirror tar 落位为本地 bare 仓库并生成 repo XML（M15 / P0-1）。
 
-用法（消费侧；kit 套件第 5 个文件）：
-  python3 tools/pool_mirror.py \
-    --image ghcr.io/zeek-zhao/manifests:<组> \
-    --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
-    [--repo kuaidian | --all] \
-    [--key ~/jwe.key --decoder ./pool-kit/ctd-decoder] \
-    --mirror-root ~/mirror [--flat] [--fetch-base file:///home/user/mirror] \
-    [--xml-out pool-manifest.xml]
+来源两模式（互斥，二选一）：
+  A) 在线落位：--image/--meta [--repos a,b] [--fresh] [--key ... --decoder ...]
+     逐仓先看 <mirror-root> 已落位裸仓 HEAD，与池清单一致 → SKIP_MIRROR（不再下载）；
+     不一致或 --fresh → 重新拉取原子重建。
+  B) 离线复用：--from-restore <restore_out> [--repos a,b]
+     把 pool_restore 产物 projects/<origin>.git 直接 move 进 mirror-root——
+     零二次下载、零双份拷贝（D2）；缺仓 → MIRROR_SKIP 提示，不回源。
 
-流程：复用 pool_restore 拉层（private 解密/对账）→ 校验 format=git-mirror →
-解压 tar 到 <mirror-root>/[<组>/]<仓>.git（原子落位）→ 校验 rev-parse == head →
-生成 mirror-manifest.txt 与 repo XML（fetch 指向本地路径，--fetch-base 可配置）。
+用法：
+  python3 tools/pool_mirror.py --image ghcr.io/zeek-zhao/manifests:<组> \
+    --meta ghcr.io/zeek-zhao/manifests:<组>-meta [--repos kuaidian,app] \
+    [--key ~/jwe.key --decoder ./ctd-decoder] --mirror-root ~/mirror \
+    [--flat] [--fetch-base file:///home/user/mirror] [--xml-out pool-manifest.xml] [--fresh]
+
+  python3 tools/pool_mirror.py --from-restore restore/smoke --mirror-root ~/mirror [--flat]
+
+产物：<mirror-root>/[<组>/]<仓>.git + mirror-manifest[-<组>].txt + pool-manifest.xml
+（repo init -u 该 XML 后 repo sync --local-only 即全离线；无 git 环境跳过 HEAD 校验与复用判定，按全量重建。）
 """
 
 import argparse
-import hashlib
 import json
-import os
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -29,14 +32,15 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pool_restore import fetch_repo_tar  # 下载/解密/对账唯一实现
+from pool_restore import fetch_repo_tar, _proj_rel, _git_head  # 下载/解密/对账唯一实现
 
 
 def _get_pools_man(image):
     """仅拉取尾层 pools-manifest.json（决定目标集合与格式校验）。"""
     from pool_restore import ghcr_token, http_json, http_blob
-    repo_path = image.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
-    ref = image.rsplit(":", 1)[1]
+    full = image if "://" in image or image.count("/") >= 2 else "ghcr.io/zeek-zhao/" + image
+    repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
+    ref = full.rsplit(":", 1)[1]
     tok, mode = ghcr_token(repo_path)
     print("token: %s" % mode)
     man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (repo_path, ref), tok)
@@ -74,11 +78,10 @@ def _materialize(dec_tar, dest, head):
         shutil.rmtree(tmp, ignore_errors=True)
     # rev-parse 校验（消费侧用 repo 必有 git；无 git 时跳过并提示）
     if shutil.which("git"):
-        got = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],
-                             capture_output=True, text=True)
-        if got.returncode == 0 and head and got.stdout.strip() != head:
+        got = _git_head(dest)
+        if got and head and got != head:
             raise RuntimeError("%s HEAD 校验失败 %s != %s"
-                               % (dest, got.stdout.strip()[:12], head[:12]))
+                               % (dest, got[:12], head[:12]))
     else:
         print("  （未检测到 git，跳过 HEAD 校验）")
     return dest
@@ -104,11 +107,12 @@ def _write_xml(repos, fetch_base, xml_out, group):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--image", required=True, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
-    p.add_argument("--meta", required=True, help="meta 镜像（同 tag + -meta）")
-    g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument("--repo", help="单个仓库名（纯名）")
-    g.add_argument("--all", action="store_true", help="落位该组全部仓库")
+    p.add_argument("--image", default=None,
+                   help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]；与 --from-restore 二选一）")
+    p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；在线模式必填）")
+    p.add_argument("--from-restore", default=None, metavar="DIR",
+                   help="复用 pool_restore 产物目录（含 pools-manifest.json + projects/）——离线零下载落位")
+    p.add_argument("--repos", default=None, help="子集（逗号分隔纯名；缺省=该组全部可用仓）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（还原加密层时必填）")
     p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
     p.add_argument("--mirror-root", required=True, help="本地 mirror 池根目录")
@@ -117,39 +121,102 @@ def main(argv=None):
     p.add_argument("--fetch-base", default=None,
                    help="生成 XML 的 remote fetch 前缀（缺省 file://<mirror-root 实路径>/）")
     p.add_argument("--xml-out", default=None, help="repo XML 输出路径（缺省 <root>/pool-manifest.xml）")
+    p.add_argument("--fresh", action="store_true",
+                   help="强制重建（忽略已落位裸仓的 HEAD 复用判定）")
     args = p.parse_args(argv)
+
+    if bool(args.image) == bool(args.from_restore):
+        raise SystemExit("error: --image/--meta（在线落位）与 --from-restore（离线复用还原产物）二选一")
+    if args.image and not args.meta:
+        raise SystemExit("error: 在线落位需要 --meta（同 tag + -meta）")
 
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
     xml_out = args.xml_out or str(root / "pool-manifest.xml")
     fetch_base = args.fetch_base or ("file://%s/" % root)
 
-    work = tempfile.mkdtemp(prefix="pool-mirror-work-")
-    done = []
-    try:
-        _, pools_man = _get_pools_man(args.image)
-        fmt = pools_man.get("format")
-        if fmt != "git-mirror":
-            raise RuntimeError("该 tag 的池产物格式为 %r（旧版 HEAD 快照），不支持 mirror 落位；"
-                               "请使用 format=git-mirror 的新 tag 重跑" % fmt)
+    # ---- 清单来源：在线（ghcr 尾层）或离线（还原产物目录）----
+    if args.from_restore:
+        man_file = Path(args.from_restore) / "pools-manifest.json"
+        if not man_file.is_file():
+            raise RuntimeError("还原产物目录缺 pools-manifest.json：%s（请先 pool_restore 还原）" % man_file)
+        pools_man = json.loads(man_file.read_text(encoding="utf-8"))
         group = pools_man.get("group", "pool")
-        names = [m["name"] for m in pools_man["repos"]] if args.all else [args.repo]
-        sub = root if args.flat else root / group
-        quiet = args.all  # --all 时逐仓安静（token 行只打一次）
-        for name in names:
-            try:
-                _, _, m, dec_tar = fetch_repo_tar(args.image, args.meta, name,
-                                                  key=args.key, decoder=args.decoder,
-                                                  work=work, quiet=quiet)
-            except RuntimeError as e:
-                print("MIRROR_SKIP %s：%s" % (name, str(e)[:160]))
-                continue
-            dest = _materialize(dec_tar, sub / ("%s.git" % name), m.get("head", ""))
-            done.append({"name": name, "dest": str(dest), "head": m.get("head", "")})
-            print("MIRROR_OK %s -> %s" % (name, dest))
+        source_dir = Path(args.from_restore) / "projects"
+    else:
+        _, pools_man = _get_pools_man(args.image)
+        group = pools_man.get("group", "pool")
+        source_dir = None
+    fmt = pools_man.get("format")
+    if fmt != "git-mirror":
+        raise RuntimeError("该 tag 的池产物格式为 %r（旧版 HEAD 快照），不支持 mirror 落位；"
+                           "请使用 format=git-mirror 的新 tag 重跑" % fmt)
 
-        if not done:
-            raise RuntimeError("没有仓库被落位")
+    # ---- 目标集合：--repos 子集（校验）或缺省全组 ----
+    entries = pools_man.get("repos", [])
+    by_name = {e.get("name"): e for e in entries if e.get("name")}
+    if args.repos:
+        want = [x.strip() for x in args.repos.split(",") if x.strip()]
+        unknown = [x for x in want if x not in by_name]
+        if unknown:
+            raise RuntimeError("未知仓库名 %s（可用: %s）" % (unknown, sorted(by_name)))
+    else:
+        want = sorted(by_name)
+
+    sub = root if args.flat else root / group
+    work = tempfile.mkdtemp(prefix="pool-mirror-work-")
+    done, reused, failed = [], [], []
+    try:
+        for name in want:
+            entry = by_name[name]
+            dest = sub / ("%s.git" % name)
+            head = entry.get("head", "")
+            if source_dir is not None:
+                # ---- B) 离线复用：还原产物 projects/<origin>.git → mirror-root（move，零下载）----
+                src = source_dir / _proj_rel(entry)
+                if not src.is_dir():
+                    print("MIRROR_SKIP %s：还原产物缺 %s（未还原或已移走；先 pool_restore 再落位）"
+                          % (name, _proj_rel(entry)))
+                    failed.append(name)
+                    continue
+                if head and _git_head(src) and _git_head(src) != head:
+                    print("MIRROR_SKIP %s：还原产物 HEAD 与池清单不一致（%s != %s）——请 --fresh 重新还原"
+                          % (name, (_git_head(src) or "")[:12], head[:12]))
+                    failed.append(name)
+                    continue
+                if dest.exists():
+                    if not args.fresh and head and _git_head(dest) == head:
+                        print("SKIP_MIRROR %s（mirror 已有同 HEAD 落位；还原产物保留原地）" % name)
+                        reused.append({"name": name, "head": head})
+                        continue
+                    shutil.rmtree(dest)  # 陈旧落位（HEAD 不一致）或 --fresh → 重建
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dest))
+                if head and _git_head(dest) != head:
+                    raise RuntimeError("%s HEAD 校验失败（移动后）" % dest)
+                done.append({"name": name, "dest": str(dest), "head": head})
+                print("MIRROR_OK %s -> %s（复用还原产物，零下载）" % (name, dest))
+            else:
+                # ---- A) 在线落位：已落位且 HEAD 一致 → 跳过下载 ----
+                if dest.exists() and not args.fresh and head and _git_head(dest) == head:
+                    print("SKIP_MIRROR %s（已落位且 HEAD 与池清单一致，跳过下载）" % name)
+                    reused.append({"name": name, "head": head})
+                    continue
+                try:
+                    _, _, m, dec_tar = fetch_repo_tar(args.image, args.meta, name,
+                                                      key=args.key, decoder=args.decoder,
+                                                      work=work, quiet=len(want) > 1)
+                except RuntimeError as e:
+                    print("MIRROR_SKIP %s：%s" % (name, str(e)[:160]))
+                    failed.append(name)
+                    continue
+                _materialize(dec_tar, dest, m.get("head", ""))
+                done.append({"name": name, "dest": str(dest), "head": m.get("head", "")})
+                print("MIRROR_OK %s -> %s" % (name, dest))
+
+        rows = done + [{"name": r["name"], "head": r["head"]} for r in reused]
+        if not rows:
+            raise RuntimeError("没有仓库被落位" + ("（失败/跳过：%s）" % ", ".join(failed) if failed else ""))
         mm = (root / "mirror-manifest.txt") if args.flat else (root / ("mirror-manifest-%s.txt" % group))
         with open(mm, "w", encoding="utf-8") as fh:
             for r in done:
@@ -157,7 +224,8 @@ def main(argv=None):
         fb = fetch_base if args.flat else             ((fetch_base if fetch_base.endswith("/") else fetch_base + "/") + group + "/")
         xml_rows = [{"name": r["name"] + ".git", "path_name": r["name"] + ".git", "head": r["head"]} for r in done]
         _write_xml(xml_rows, fb, xml_out, group)
-        print("mirror-manifest -> %s（%d 仓）" % (mm, len(done)))
+        print("mirror-manifest -> %s（落位 %d，复用跳过 %d，失败跳过 %d）"
+              % (mm, len(done), len(reused), len(failed)))
         print("repo XML -> %s（remote fetch=%s；repo init -u 该文件后 repo sync --local-only 即从本地拉取）"
               % (xml_out, fb))
     finally:
