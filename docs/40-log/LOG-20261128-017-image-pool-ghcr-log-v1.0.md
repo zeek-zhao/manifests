@@ -191,3 +191,10 @@
 - **P1-6**：default.xml 从 include 索引改**全量平铺按 path 去重**（132 project、重复 0、--excel --check OK；重名仓 obsidian.git 因 path 不同不冲突）；locked.xml=pool_manifest.build_locked_xml（revision=构建期 40 位 SHA，无 head 仓跳过计注释）——build stage_build 写 ctx/locked.xml+Dockerfile COPY 尾层；restore fetch_repo_tar 解尾层时幂等落 <out>/locked.xml。**F-56 教训：catalogs/*.json 唯一文件被 SNAPSHOT_NAME 排除，无 --excel 时 plan 为空——必须 --excel 生成**（事故：空 plan 曾覆盖 default.xml，已用 --excel 重生成修复）。
 - **P1-7**：pool_build.stage_lfs 白名单驱动 LFS 对象镜像（fetch --all→objects_manifest→<image>-lfs FROM scratch；空白名单 LFS_SKIP）；restore main 尾部 OID 对账接线（白名单登记组才执行，缺失即 FAIL）；pool_lfs.verify 调用方打通。全链路实测待首个白名单登记仓（已知上游 autoware2020-course LFS 404 不可登记）。
 - quickstart 断链防呆（bazelbuild/examples.git 等引用缺失→WARN 跳过不炸全量生成）。
+
+### A20.6 M34d：F-57 与收口（2026-12-03 续）
+
+- F-57=group-pool@be1d026 failure：pool_build.py:392 `_ghcr_token` NameError（P1-1 删私有实现漏 import；BDD 全 mock 未覆盖 stage 真实路径）。修复=顶部 import pool_config.GHCR_BASE+pool_restore.ghcr_token/http_json 别名；SC-M35-09（导入 pool_build+共享符号 hasattr 断言）防回归；98 场景。
+- k2=consumer-kit 打包清单缺四共享模块（kit 内 pool_restore.py:35 顶层 from pool_config import、pool_mirror.py:35-37 from pool_manifest/pool_registry）——kit 内 ImportError 必现。修复四处清单；kit 镜像重建绿。
+- 教训 F-58：**跨分支 merge 前必须 git fetch**（push 不更新本地 remote-tracking ref，stale ref 导致 "Already up to date" 假象）。
+- 终验：group-pool@70aa4f3（ghcr）与 @932c66f（main）15 组全量重建 success；CI 双分支绿；合流链 5e70e3c→70aa4f3→932c66f。

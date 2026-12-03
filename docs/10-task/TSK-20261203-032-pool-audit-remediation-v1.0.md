@@ -103,7 +103,17 @@
 |---|---|---|
 | v1.0 | 2026-12-03 | 首版：审计整改全量任务排期（含合流提前的顺序偏差说明） |
 | v1.1 | 2026-12-03 | MS-1 执行记录：P0-3 e2e-smoke.yml 重写、P0-1 pool_mirror 子集/复用/fresh/离线复用、installer 落位透传 GROUP_REPOS、BDD 89/89 绿、教训 F-54 mock 重放 |
+| v1.2 | 2026-12-03 | MS-2 合流记录：origin/main→ghcr 零冲突 7fef821、ghcr→main 956c001、refactor/image-pool 删除、main group-pool 15 组重建绿 |
+| v1.3 | 2026-12-03 | MS-3/MS-4 执行记录：P0-2 共享渲染层 pool_manifest、P1-1~3（ghcr 统一/pool_config/pool_registry 校验）、P1-4/6/7（GHCR_BASE 通道/default.xml 平铺+locked.xml/LFS 白名单接线）、BDD 97 场景、F-56 无 --excel 空计划覆盖 |
+| v1.4 | 2026-12-03 | MS-6 收口：F-57 pool_build 漏 import（SC-M35-09 防回归，98 场景）、k2 consumer-kit 打包清单补四模块、合流链 70aa4f3→932c66f、main group-pool 15 组重建绿 |
 | v1.2 | 2026-12-03 | MS-2 执行记录：origin/main→ghcr 合并 7fef821（零冲突）回归绿；ghcr→main 合并 956c001；删远端 refactor/image-pool；main group-pool 池重建 success |
 | v1.3 | 2026-12-03 | MS-3/MS-4 执行记录：P0-2 共享渲染层 pool_manifest（提交 cefc623）；P1-1~3 ghcr 访问统一/pool_config/pool_registry schema 校验（80be4b8）；P1-4/6/7 GHCR_BASE 通道/default.xml 平铺+locked.xml/LFS 白名单驱动接线（94283e6）；BDD 97/97 绿；P2 剩余项列入 MS-5 待续 |
 
 | v1.2 | 2026-12-03 | MS-2 执行记录：main→ghcr 零冲突合并 7fef821；用户确认后 ghcr→main 合并 956c001 + 删 origin/refactor/image-pool；main CI 门禁绿 |
+
+## §MS-6 收口记录（v1.4）
+
+- **k1 消除**：main fetch 后无新提交，origin/main→ghcr 零冲突合入（83db643）→ ghcr→main 956c001→be1d026→5cdb16a→932c66f 全链身份合规合并提交；refactor/image-pool 已删。
+- **k2 修复**：consumer-kit.yml 打包清单补 pool_manifest/pool_registry/pool_config/pool_lfs 四模块（paths/cp/sha256sum/COPY 四处），consumer-kit 双绿。
+- **F-57**（group-pool@be1d026 failure 揭示）：P1-1 删 pool_build 私有 ghcr_token/fetch_json 时 stage_meta 漏 import（NameError: _ghcr_token）——修复+SC-M35-09 模块属性断言防回归；group-pool@70aa4f3（ghcr）与 @932c66f（main）15 组重建双绿验证。
+- **验收清单逐项**：BDD 98/98；CI 双分支绿；consumer-kit 绿（kit 含共享层）；group-pool main 15 组绿（default.xml 平铺 132 project 重复 0、--excel --check OK、locked.xml 随尾层、GHCR_BASE 通道 mirror、validate 校验接入）；P2 顺带完成 quickstart 断链防呆+pool_lfs 调用方接线；P2 其余 6 项（pre-commit 扩展/线程池/并行原子化/hooks.xml/consumer-kit 运行断言/异常规范）待续批次。
