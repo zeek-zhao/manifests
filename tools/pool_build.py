@@ -33,6 +33,9 @@ import base64
 import urllib.request
 from pathlib import Path
 
+from pool_config import GHCR_BASE
+from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
+
 
 def sh(cmd, env=None, cwd=None, capture=False):
     """执行命令；命令参数列表形式，token 只经 env 传递不进 argv 日志。"""
