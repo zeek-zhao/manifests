@@ -178,3 +178,16 @@
 - 前半：origin/main → image-pool-ghcr 合并 7fef821（**双方变更文件交集为空，零冲突**；main 侧自 fa5d9bd 仅动 Excel/normalize/CI 门禁类文件）；BDD 89/89 回归绿；CI success @ 7fef821。
 - 后半（用户确认「现在合并」+「删除旧分支」）：image-pool-ghcr → main 合并提交 956c001（--no-ff，身份合规 zeek.zhao，BDD 89/89 绿）推 main；远端 refactor/image-pool 分支已删除。
 - main CI 门禁 success @ 956c001；group-pool（池重建）/consumer-kit（kit 重建）链路按排期后台执行，结果见下轮记录。
+
+### A20.4 MS-3 审计整改（TSK-20261203-032，提交 cefc623→80be4b8，2026-12-03）
+
+- **P0-2 共享渲染层**：新建 tools/pool_manifest.py（render_project/render_manifest 单源，D3）；generate_manifests.py 改薄包装（渲染与历史逐字节一致，自检 True）；pool_build 回填 sem_path/branch/groups/linkfiles + build_pools_manifest 纯函数；pool_mirror XML 语义 path+linkfiles BAT 离线保留+reused 入清单。BDD SC-M35-01~04 → 93/93。
+- **P1-1~3**：pool_build 私有 ghcr_token/fetch_json 删除改用 pool_restore 共享（**签名差异：restore 版返回 (token, source) 元组，消费点 [0]**）；tools/pool_config.py 集中配置（GHCR_BASE/TIMEOUT_*/KEEP_VERSIONS=3）；tools/pool_registry.py validate_pools_manifest（顶层键/每仓 name+path 非空/head 40hex/重名），接入 build 产出前+mirror 读入后（**validate 置于 format 防呆之后**——残缺清单专测 format 时 schema 不抢报）。
+- 教训：BDD mock 清单须随 schema 同步补字段（image/path），否则连锁红灯。
+
+### A20.5 MS-4 审计整改（提交 94283e6，BDD 97/97，2026-12-03）
+
+- **P1-4**：pool_mirror._get_pools_man 硬编码 ghcr.io 清零（短名前缀与 manifest/blob URL 全走 GHCR_BASE）。
+- **P1-6**：default.xml 从 include 索引改**全量平铺按 path 去重**（132 project、重复 0、--excel --check OK；重名仓 obsidian.git 因 path 不同不冲突）；locked.xml=pool_manifest.build_locked_xml（revision=构建期 40 位 SHA，无 head 仓跳过计注释）——build stage_build 写 ctx/locked.xml+Dockerfile COPY 尾层；restore fetch_repo_tar 解尾层时幂等落 <out>/locked.xml。**F-56 教训：catalogs/*.json 唯一文件被 SNAPSHOT_NAME 排除，无 --excel 时 plan 为空——必须 --excel 生成**（事故：空 plan 曾覆盖 default.xml，已用 --excel 重生成修复）。
+- **P1-7**：pool_build.stage_lfs 白名单驱动 LFS 对象镜像（fetch --all→objects_manifest→<image>-lfs FROM scratch；空白名单 LFS_SKIP）；restore main 尾部 OID 对账接线（白名单登记组才执行，缺失即 FAIL）；pool_lfs.verify 调用方打通。全链路实测待首个白名单登记仓（已知上游 autoware2020-course LFS 404 不可登记）。
+- quickstart 断链防呆（bazelbuild/examples.git 等引用缺失→WARN 跳过不炸全量生成）。
