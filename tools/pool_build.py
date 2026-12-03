@@ -124,7 +124,8 @@ def load_group(snapshot_path, group, big_mb):
         else:
             pools.append(item)
     # F-58：组内 pure_name 重名时带 owner 消歧（不同 owner 同名仓均入池；
-    # 否则池内 tar 同名静默覆盖、pools-manifest 主键冲突）
+    # 否则池内 tar 同名静默覆盖、pools-manifest 主键冲突）。
+    # 分隔符用 __ 而非 /：全链假设 name 无斜杠（tar 路径/Dockerfile COPY 直拼）。
     _dup = {}
     for it in pools:
         _dup[it["name"]] = _dup.get(it["name"], 0) + 1
@@ -134,7 +135,7 @@ def load_group(snapshot_path, group, big_mb):
             if _o.endswith(".git"):
                 _o = _o[:-4]
             if _o:
-                it["name"] = _o
+                it["name"] = _o.replace("/", "__")
     return pools, oversized
 
 

@@ -214,3 +214,8 @@
 ### A20.9 F-58：校验激活暴露同名仓与消歧修复（2026-12-03 深夜）
 - group-pool@ca09f88 pool(robot) 失败：pools-manifest 校验 repos[18] 重名 ros_21_tutorials。MS-3 激活的死代码校验暴露 Excel 数据冲突（huchunxu/zeek-zhao 两个同名仓均入 robot 组；历史构建同名 tar 静默覆盖丢仓）。
 - 修复：pool_build.load_group 组内重名检测→重名条目 name=origin 去 .git 消歧（两仓保留，非重名不变）；robot 20 条唯一。SC-M35-11 防回归（BDD 100/100，ruff 0，pre-commit 11 hooks 绿）。TSK-033 v1.2。
+
+### A20.10 F-58 二轮：消歧分隔符 __（2026-12-03）
+- 首版消歧 name 含斜杠 → stage_fetch open pools/robot/huchunxu/ros_21_tutorials.tar.tmp 父目录缺失失败（group-pool@a387ed5）。
+- 修复：消歧名分隔符改 __（huchunxu__ros_21_tutorials）；robot 20 条全唯一且无斜杠；SC-M35-11 断言同步；BDD 100/100、ruff 0、pre-commit 11 hooks 绿。TSK-033 v1.3。
+

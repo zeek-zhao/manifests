@@ -167,4 +167,4 @@
     假如 语义快照行 {"name": "huchunxu/ros_21_tutorials.git", "groups": ["robot"], "size": 10}
     并且 语义快照行 {"name": "zeek-zhao/ros_21_tutorials.git", "groups": ["robot"], "size": 20}
     当 以语义快照行加载组 "robot"
-    那么 池内 name 全唯一且共 2 条含 "huchunxu/ros_21_tutorials" 与 "zeek-zhao/ros_21_tutorials"
+    那么 池内 name 全唯一且共 2 条含 "huchunxu__ros_21_tutorials" 与 "zeek-zhao__ros_21_tutorials"

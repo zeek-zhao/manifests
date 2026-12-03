@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | TSK-20261203-033 |
-| 版本 | v1.2 |
+| 版本 | v1.3 |
 | 日期 | 2026-12-03 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -103,6 +103,7 @@
 - 根因：MS-3 修复的 build_pools_manifest 死代码校验（return 后不可达→man 赋值激活）真正生效，暴露 Excel robot 组收录两个不同 owner 同名仓（huchunxu/ros_21_tutorials.git + zeek-zhao/ros_21_tutorials.git）；pure_name 相同 → 池内 tar 同名静默覆盖（历史构建一直缺一仓数据）+ pools-manifest 主键冲突。
 - 修复：load_group 组内重名检测，重名条目 name 带 owner 消歧（origin 去 .git），两仓均保留；非重名条目不变（向后兼容）。robot 组 20 条 name 全唯一（本地实测）。
 - 防回归：SC-M35-11（BDD 100/100）；教训：激活死代码即暴露历史数据缺陷，校验生效是正确行为。
+- 二轮修正（v1.3）：消歧首版 name 含斜杠（huchunxu/ros_21_tutorials）→ stage_fetch tar 路径 open 失败（父目录不存在，group-pool@a387ed5 pool(robot) 失败）。改安全分隔符 __（huchunxu__ros_21_tutorials），保持全链「name 无斜杠」假设（tar 路径/Dockerfile COPY 直拼）；origin 字段保持真实值不受影响。
 - 变更记录补一行：v1.2 | 2026-12-03 | F-58 同名仓消歧修复+SC-M35-11。
 
 ### 结论
@@ -113,5 +114,6 @@
 | 版本 | 日期 | 变更 |
 | v1.1 | 2026-12-03 | 执行记录：MS-1~4 全部完成（快照校验/ruff 清理含 3 处 F821 真 bug/钩子与 CI 接线）；状态→已完成 |
 | v1.2 | 2026-12-03 | F-58 同名仓消歧修复（load_group 重名检测带 owner）+SC-M35-11，BDD 100/100 |
+| v1.3 | 2026-12-03 | 消歧分隔符改 __（斜杠致 tar 路径失败），robot 实测 20 条唯一无斜杠 |
 |---|---|---|
 | v1.0 | 2026-12-03 | 首版：报告对照裁剪（7 项已被 TSK-032 覆盖）+ 10 项整改排期 |
