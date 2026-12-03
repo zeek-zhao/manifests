@@ -83,16 +83,8 @@ jobs:
           TAG_IN: ${{ inputs.tag }}
         run: |
           # 组清单唯一出处：dispatch inputs > config/pool-groups.txt（push 触发无 inputs）
-          if [ -n "$GROUPS" ]; then
-            GROUPS="$GROUPS"
-          else
-            GROUPS="$(cat config/pool-groups.txt 2>/dev/null || echo app)"
-          fi
-          TAG="${TAG_IN:-$(date -u +%Y%m%d)}"
-          {
-            echo "matrix={\"group\":$(printf '%s' "$GROUPS" | python3 -c 'import json,sys; print(json.dumps([g.strip() for line in sys.stdin.read().splitlines() for g in line.split("#",1)[0].strip().split(",") if g.strip()]))')}"
-            echo "tag=$TAG"
-          } >> "$GITHUB_OUTPUT"
+          # P2-7：原内联 python 下沉为 tools/ci_matrix.py
+          python3 tools/ci_matrix.py plan >> "$GITHUB_OUTPUT"
 
   pool:
     needs: plan

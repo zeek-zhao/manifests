@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/_remotes.xml" />
-    <include name="manifests/_hooks.xml" />
+    <include name="manifests/_base.xml" />
 
     <project path="project/manifests" remote="github_https" groups="github,linux,visibility-public" name="zeek-zhao/manifests.git" dest-branch="main" revision="refs/heads/main" />
     <project path="project/nas-server" remote="github_https" groups="github,linux,visibility-private" name="zeek-zhao/nas-server.git" dest-branch="main" revision="refs/heads/main" />

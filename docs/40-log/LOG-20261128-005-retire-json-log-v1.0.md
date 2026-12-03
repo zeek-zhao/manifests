@@ -13,7 +13,7 @@
 2. `.pre-commit-config.yaml`：删除钩子 `generate-manifests-check`（JSON 模式，含 files 过滤行）；`check json` / `pretty format json` 通用钩子保留，现服务于 `manifests-excel-snapshot.json` 格式守护。
 3. `.github/workflows/ci.yml`：删除「Generate manifests check」（JSON 模式）步骤；excel 校验由 pre-commit `generate-manifests-excel-check` 覆盖。
 4. `README.md`：L14 数据源描述改为「manifests.xlsx 单一事实来源 + manifests-excel-snapshot.json 机器可读快照」；删除过渡钩子说明行。
-5. 按用户决策保留：`catalogs/manifests-excel-snapshot.json`（PR 审阅视图）、`generate_manifests.py` JSON 加载代码路径（未来导入工具）、`docs/implementation.md` L90 历史验收记载。
+5. 按用户决策保留：`catalogs/manifests-excel-snapshot.json`（PR 审阅视图）、`generate_manifests.py` JSON 加载代码路径（未来导入工具）、implementation 历史文档 L90 验收记载（文件已随扁平结构退役清理）。
 
 ## 2. 验收记录
 

@@ -474,7 +474,8 @@ def when_check_workflows(ctx):
 
 @step("then", r"group-pool 使用 date -u \+%Y%m%d 生成 tag")
 def then_gp_date(ctx):
-    assert "date -u +%Y%m%d" in _M17["wf"]["gp"]
+    # P2-7 后 tag 生成下沉 tools/ci_matrix.py（当日 UTC 逻辑在脚本内，SC-M35-10 已测）
+    assert "tools/ci_matrix.py plan" in _M17["wf"]["gp"], "group-pool 未调用 ci_matrix（P2-7 下沉后断言）"
 
 
 @step("then", r"group-pool 不再使用 run 号默认 tag")
@@ -1845,3 +1846,55 @@ def when_import_pool_build(ctx):
 def then_shared_syms(ctx, names):
     for n in names.split():
         assert hasattr(ctx["pb"], n), "pool_build 缺共享符号 %s（F-57 类漏 import）" % n
+
+
+# ---- SC-M35-10：ci_matrix（P2-7 下沉） ----
+@step("when", r'以环境变量 GROUPS="([^"]*)" TAG_IN="([^"]*)" 运行 ci_matrix plan')
+def when_ci_matrix_env(ctx, groups, tag):
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ)
+    env["GROUPS"], env["TAG_IN"] = groups, tag
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "tools/ci_matrix.py", "plan"],
+                       cwd=root, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
+    out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
+    import json as _json
+    ctx["cm"] = {"matrix": _json.loads(out["matrix"]), "tag": out["tag"]}
+
+
+@step("when", r'清空环境变量运行 ci_matrix plan')
+def when_ci_matrix_clean(ctx):
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if k not in ("GROUPS", "TAG_IN")}
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "tools/ci_matrix.py", "plan"],
+                       cwd=root, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
+    out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
+    import json as _json
+    ctx["cm"] = {"matrix": _json.loads(out["matrix"]), "tag": out["tag"]}
+
+
+@step("then", r'matrix 为 (\{.*\}) 且 tag 为 "([^"]*)"')
+def then_matrix_exact(ctx, matrix_json, tag):
+    import json as _json
+    assert ctx["cm"]["matrix"] == _json.loads(matrix_json), "matrix 不符: %s" % ctx["cm"]["matrix"]
+    assert ctx["cm"]["tag"] == tag, "tag 不符: %s" % ctx["cm"]["tag"]
+
+
+@step("then", r'matrix 含仓库配置文件全部组 且 tag 为当日 UTC')
+def then_matrix_from_file(ctx):
+    import datetime
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "config", "pool-groups.txt"), encoding="utf-8").read()
+    want = [g.strip() for line in text.splitlines()
+            for g in line.split("#", 1)[0].strip().split(",") if g.strip()]
+    assert ctx["cm"]["matrix"] == {"group": want}, "matrix 未覆盖配置文件全部组"
+    assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
+        "tag 非当日 UTC: %s" % ctx["cm"]["tag"]

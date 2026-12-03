@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/_remotes.xml" />
-    <include name="manifests/_hooks.xml" />
+    <include name="manifests/_base.xml" />
 
     <project path="blog/ai-obsidian" remote="github_https" groups="blog,github,visibility-private" name="zeek-zhao/ai-obsidian.git" dest-branch="main" revision="refs/heads/main" />
     <project path="blog/hexo-engine" remote="github_https" groups="blog,github,visibility-public" name="zeek-zhao/hexo-engine.git" dest-branch="main" revision="refs/heads/main" />

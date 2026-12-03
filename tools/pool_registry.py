@@ -6,6 +6,10 @@ validate_pools_manifest(man, require_sem=False) -> list[str] 错误列表（空=
 """
 import re
 
+class PoolError(RuntimeError):
+    """pool 工具族领域异常基类（P2-8 统一领域异常；消息=用户可读文案）。"""
+
+
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _REQUIRED_TOP = ("group", "image", "format", "repos")
 _ENTRY_REQUIRED = ("name", "path")

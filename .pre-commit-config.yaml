@@ -18,7 +18,7 @@ repos:
         entry: python3 tools/generate_manifests.py --excel --check
         language: system
         pass_filenames: false
-        files: '^catalogs/manifests\.xlsx$'
+        files: '^(catalogs/manifests\.xlsx|manifests/.*\.xml)$'  # P2-2：XML 改动触发一致性校验
     -   id: validate-manifests-xlsx
         name: validate manifests.xlsx
         entry: python3 tools/validate_manifests_xlsx.py

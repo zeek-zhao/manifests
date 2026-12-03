@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/_remotes.xml" />
-    <include name="manifests/_hooks.xml" />
+    <include name="manifests/_base.xml" />
 
     <project path="vue/vue-big-screen-plugin" remote="gitee_https" groups="vue,gitee,visibility-public" name="MTrun/vue-big-screen-plugin.git" dest-branch="master" revision="refs/heads/master" />
     <project path="vue/vxe-table" remote="github_https" groups="vue,github,visibility-public" name="x-extends/vxe-table.git" dest-branch="main" revision="refs/heads/main" />

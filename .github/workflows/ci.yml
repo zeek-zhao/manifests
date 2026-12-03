@@ -21,3 +21,5 @@ jobs:
 
       - name: Pre-commit (all files)
         run: pre-commit run --all-files
+      - name: md 内链校验（P2-1）
+        run: python3 tools/check_md_links.py

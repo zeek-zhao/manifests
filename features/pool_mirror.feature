@@ -152,3 +152,10 @@
 场景: SC-M35-09 stage 函数共享符号自洽（F-57 防回归）
     当 导入 pool_build 全模块
     那么 共享符号 _ghcr_token _http_json GHCR_BASE 均为模块属性
+
+  @SC-M35-10
+场景: SC-M35-10 CI 矩阵脚本解析（P2-7 下沉）
+    当 以环境变量 GROUPS="app, network" TAG_IN="20261204" 运行 ci_matrix plan
+    那么 matrix 为 {"group": ["app", "network"]} 且 tag 为 "20261204"
+    当 清空环境变量运行 ci_matrix plan
+    那么 matrix 含仓库配置文件全部组 且 tag 为当日 UTC

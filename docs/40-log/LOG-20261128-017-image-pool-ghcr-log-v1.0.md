@@ -198,3 +198,9 @@
 - k2=consumer-kit 打包清单缺四共享模块（kit 内 pool_restore.py:35 顶层 from pool_config import、pool_mirror.py:35-37 from pool_manifest/pool_registry）——kit 内 ImportError 必现。修复四处清单；kit 镜像重建绿。
 - 教训 F-58：**跨分支 merge 前必须 git fetch**（push 不更新本地 remote-tracking ref，stale ref 导致 "Already up to date" 假象）。
 - 终验：group-pool@70aa4f3（ghcr）与 @932c66f（main）15 组全量重建 success；CI 双分支绿；合流链 5e70e3c→70aa4f3→932c66f。
+
+### A20.7 MS-5 P2 全批次（2026-12-03 续）
+
+- P2-1 断链 0：14 处修复（历史文档引用改文字/真名；README 两处版本号更新）；tools/check_md_links.py 校验器（URL 排除、mdlinks:ignore 行级豁免）接入 ci.yml。
+- P2-2 pre-commit generate-manifests-excel-check 扩 manifests/*.xml；P2-3 核实 pools-manifest.json 双单点写已满足；P2-4 pool_mirror --jobs 线程池（_place_one+ThreadPoolExecutor.map）；P2-5 _hooks.xml→_base.xml 全链改名+产物重生成；P2-6 consumer-kit 重复行删除（linkfile 判非悬空保留）；P2-7 H1 归档 tools/legacy/、H2 legacy JSON 分支退役、矩阵内联 python 下沉 tools/ci_matrix.py（SC-M35-10 新增、SC-M17 断言适配）；P2-8 PoolError 基类+关键 raise 收敛。
+- 验证：BDD 99/99、pre-commit 8/8、lint_feature 全 OK。

@@ -33,6 +33,8 @@ import base64
 import urllib.request
 from pathlib import Path
 
+from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
+
 from pool_config import GHCR_BASE
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
@@ -294,7 +296,7 @@ def stage_lfs(args, entries, image):
         repo = w["path"].rsplit("/", 1)[-1].replace(".git", "")
         ent = by_repo.get(repo)
         if ent is None:
-            raise RuntimeError("LFS 白名单仓 %s 不在本组池清单中" % w["path"])
+            raise _PoolError("LFS 白名单仓 %s 不在本组池清单中" % w["path"])
         bare = Path(ent.get("_bare") or ctx / repo / ".git")  # _bare 由 fetch 阶段可选记录
         if not bare.exists():
             raise RuntimeError("LFS 白名单仓 %s 的 bare 目录不存在：%s" % (repo, bare))

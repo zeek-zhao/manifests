@@ -28,7 +28,6 @@ on:
       - "tools/pool_config.py"
       - "tools/pool_lfs.py"
       - "tools/pool_installer.py"
-      - "tools/pool_installer.py"
       - "tools/pool-installer.sh"
       - "tools/pool_kit.py"
 

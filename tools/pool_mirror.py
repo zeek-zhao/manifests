@@ -35,6 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
+from pool_registry import PoolError  # P2-8 领域异常基类
+
+
+class PoolError_(PoolError):
+    """占位：本模块 PoolError 即 registry 基类（下方 def 删除用）。"""
 from pool_config import GHCR_BASE  # 下载/解密/对账唯一实现
 
 
@@ -136,7 +141,9 @@ def main(argv=None):
                    help="生成 XML 的 remote fetch 前缀（缺省 file://<mirror-root 实路径>/）")
     p.add_argument("--xml-out", default=None, help="repo XML 输出路径（缺省 <root>/pool-manifest.xml）")
     p.add_argument("--fresh", action="store_true",
-                   help="强制重建（忽略已落位裸仓的 HEAD 复用判定）")
+                   help="强制重建（忽略已落位复用判断）")
+    p.add_argument("--jobs", type=int, default=4,
+                   help="并行落位线程数（P2-4 对齐 restore 并行度；默认 4）")
     args = p.parse_args(argv)
 
     if bool(args.image) == bool(args.from_restore):
@@ -153,7 +160,7 @@ def main(argv=None):
     if args.from_restore:
         man_file = Path(args.from_restore) / "pools-manifest.json"
         if not man_file.is_file():
-            raise RuntimeError("还原产物目录缺 pools-manifest.json：%s（请先 pool_restore 还原）" % man_file)
+            raise PoolError("还原产物目录缺 pools-manifest.json：%s（请先 pool_restore 还原）" % man_file)
         pools_man = json.loads(man_file.read_text(encoding="utf-8"))
         group = pools_man.get("group", "pool")
         source_dir = Path(args.from_restore) / "projects"
@@ -167,7 +174,7 @@ def main(argv=None):
                            "请使用 format=git-mirror 的新 tag 重跑" % fmt)
     _errs = validate_pools_manifest(pools_man)
     if _errs:
-        raise RuntimeError("pools-manifest 校验失败：%s" % "; ".join(_errs))
+        raise PoolError("pools-manifest 校验失败：%s" % "; ".join(_errs))
 
     # ---- 目标集合：--repos 子集（校验）或缺省全组 ----
     entries = pools_man.get("repos", [])
@@ -176,64 +183,78 @@ def main(argv=None):
         want = [x.strip() for x in args.repos.split(",") if x.strip()]
         unknown = [x for x in want if x not in by_name]
         if unknown:
-            raise RuntimeError("未知仓库名 %s（可用: %s）" % (unknown, sorted(by_name)))
+            raise PoolError("未知仓库名 %s（可用: %s）" % (unknown, sorted(by_name)))
     else:
         want = sorted(by_name)
 
     sub = root if args.flat else root / group
     work = tempfile.mkdtemp(prefix="pool-mirror-work-")
     done, reused, failed = [], [], []
+
+    def _place_one(name, entry):
+        """P2-4：单仓落位（各仓写各自 dest，共享结构只读；返回 (kind, row, note)。）
+
+        kind: done / reused / failed；note=单行日志（主线程汇总打印，避免并行交错）。
+        HEAD 校验失败等致命错误直接 raise（future.result() 在主线程冒泡）。
+        """
+        dest = sub / ("%s.git" % name)
+        head = entry.get("head", "")
+        if source_dir is not None:
+            # ---- B) 离线复用：还原产物 projects/<origin>.git → mirror-root（move，零下载）----
+            src = source_dir / _proj_rel(entry)
+            if not src.is_dir():
+                return "failed", None, ("MIRROR_SKIP %s：还原产物缺 %s（未还原或已移走；先 pool_restore 再落位）"
+                                        % (name, _proj_rel(entry)))
+            gh = _git_head(src)
+            if head and gh and gh != head:
+                return "failed", None, ("MIRROR_SKIP %s：还原产物 HEAD 与池清单不一致（%s != %s）——请 --fresh 重新还原"
+                                        % (name, (gh or "")[:12], head[:12]))
+            if dest.exists():
+                if not args.fresh and head and _git_head(dest) == head:
+                    return "reused", {"name": name, "head": head, "entry": entry}, (
+                        "SKIP_MIRROR %s（mirror 已有同 HEAD 落位；还原产物保留原地）" % name)
+                shutil.rmtree(dest)  # 陈旧落位（HEAD 不一致）或 --fresh → 重建
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
+            if head and _git_head(dest) != head:
+                raise RuntimeError("%s HEAD 校验失败（移动后）" % dest)
+            return "done", {"name": name, "dest": str(dest), "head": head, "entry": entry}, (
+                "MIRROR_OK %s -> %s（复用还原产物，零下载）" % (name, dest))
+        # ---- A) 在线落位：已落位且 HEAD 一致 → 跳过下载 ----
+        if dest.exists() and not args.fresh and head and _git_head(dest) == head:
+            return "reused", {"name": name, "head": head, "entry": entry}, (
+                "SKIP_MIRROR %s（已落位且 HEAD 与池清单一致，跳过下载）" % name)
+        try:
+            _, _, m, dec_tar = fetch_repo_tar(args.image, args.meta, name,
+                                              key=args.key, decoder=args.decoder,
+                                              work=work, quiet=True)
+        except RuntimeError as e:
+            return "failed", None, "MIRROR_SKIP %s：%s" % (name, str(e)[:160])
+        _materialize(dec_tar, dest, m.get("head", ""))
+        return "done", {"name": name, "dest": str(dest), "head": m.get("head", ""), "entry": entry}, (
+            "MIRROR_OK %s -> %s" % (name, dest))
+
     try:
-        for name in want:
-            entry = by_name[name]
-            dest = sub / ("%s.git" % name)
-            head = entry.get("head", "")
-            if source_dir is not None:
-                # ---- B) 离线复用：还原产物 projects/<origin>.git → mirror-root（move，零下载）----
-                src = source_dir / _proj_rel(entry)
-                if not src.is_dir():
-                    print("MIRROR_SKIP %s：还原产物缺 %s（未还原或已移走；先 pool_restore 再落位）"
-                          % (name, _proj_rel(entry)))
-                    failed.append(name)
-                    continue
-                if head and _git_head(src) and _git_head(src) != head:
-                    print("MIRROR_SKIP %s：还原产物 HEAD 与池清单不一致（%s != %s）——请 --fresh 重新还原"
-                          % (name, (_git_head(src) or "")[:12], head[:12]))
-                    failed.append(name)
-                    continue
-                if dest.exists():
-                    if not args.fresh and head and _git_head(dest) == head:
-                        print("SKIP_MIRROR %s（mirror 已有同 HEAD 落位；还原产物保留原地）" % name)
-                        reused.append({"name": name, "head": head, "entry": entry})
-                        continue
-                    shutil.rmtree(dest)  # 陈旧落位（HEAD 不一致）或 --fresh → 重建
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(src), str(dest))
-                if head and _git_head(dest) != head:
-                    raise RuntimeError("%s HEAD 校验失败（移动后）" % dest)
-                done.append({"name": name, "dest": str(dest), "head": head, "entry": entry})
-                print("MIRROR_OK %s -> %s（复用还原产物，零下载）" % (name, dest))
-            else:
-                # ---- A) 在线落位：已落位且 HEAD 一致 → 跳过下载 ----
-                if dest.exists() and not args.fresh and head and _git_head(dest) == head:
-                    print("SKIP_MIRROR %s（已落位且 HEAD 与池清单一致，跳过下载）" % name)
-                    reused.append({"name": name, "head": head, "entry": entry})
-                    continue
-                try:
-                    _, _, m, dec_tar = fetch_repo_tar(args.image, args.meta, name,
-                                                      key=args.key, decoder=args.decoder,
-                                                      work=work, quiet=len(want) > 1)
-                except RuntimeError as e:
-                    print("MIRROR_SKIP %s：%s" % (name, str(e)[:160]))
-                    failed.append(name)
-                    continue
-                _materialize(dec_tar, dest, m.get("head", ""))
-                done.append({"name": name, "dest": str(dest), "head": m.get("head", ""), "entry": entry})
-                print("MIRROR_OK %s -> %s" % (name, dest))
+        jobs = max(1, int(getattr(args, "jobs", 4) or 1))
+        # P2-4：mirror 落位复用线程池（对齐 restore 并行度）；结果主线程归并，消除集合竞态
+        if jobs == 1 or len(want) == 1:
+            results = [_place_one(n, by_name[n]) for n in want]
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=jobs) as _ex:
+                results = list(_ex.map(lambda n: _place_one(n, by_name[n]), want))
+        for _kind, _row, _note in results:
+            print(_note, flush=True)
+            if _kind == "done":
+                done.append(_row)
+            elif _kind == "reused":
+                reused.append(_row)
+        failed = [n for n in want
+                  if n not in {r["name"] for r in done} | {r["name"] for r in reused}]
 
         rows = done + [{"name": r["name"], "head": r["head"]} for r in reused]
         if not rows:
-            raise RuntimeError("没有仓库被落位" + ("（失败/跳过：%s）" % ", ".join(failed) if failed else ""))
+            raise PoolError("没有仓库被落位" + ("（失败/跳过：%s）" % ", ".join(failed) if failed else ""))
         mm = (root / "mirror-manifest.txt") if args.flat else (root / ("mirror-manifest-%s.txt" % group))
         with open(mm, "w", encoding="utf-8") as fh:
             for r in done + reused:
