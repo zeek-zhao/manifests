@@ -114,3 +114,13 @@
     并且 pool-manifest.xml 含 path="a"
     并且 pool-manifest.xml 不含 "dest-branch"
     并且 pool-manifest.xml 含 groups="g-old"
+
+
+  @SC-M35-05
+场景: SC-M35-05 清单 schema 校验拒绝（P1-3）
+    假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m35"
+    而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "zzz", "path": "pools/g/a.tar"}, {"name": "a", "head": "{head}", "path": "pools/g/a2.tar"}] projects 齐 无语义字段 组 "g-old"
+    当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm5 --flat"
+    那么 抛出且信息含 "pools-manifest 校验失败"
+    并且 抛出且信息含 "40 位十六进制"
+    并且 抛出且信息含 "重名"

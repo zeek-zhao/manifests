@@ -1,0 +1,43 @@
+"""pool_registry.py — 池清单 schema 校验（审计整改 P1-3）
+
+validate_pools_manifest(man, require_sem=False) -> list[str] 错误列表（空=通过）。
+消费方（build 产出前、mirror --from-restore 读入后）调用；有错即 raise，防
+半截清单静默流入下游（F-41 教训：字段缺失曾致 owner 过滤 0 命中）。
+"""
+import re
+
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+_REQUIRED_TOP = ("group", "image", "format", "repos")
+_ENTRY_REQUIRED = ("name", "path")
+
+
+def validate_pools_manifest(man, require_sem=False):
+    """返回错误列表；require_sem=True 时额外要求语义字段（sem_path/branch）。"""
+    errs = []
+    if not isinstance(man, dict):
+        return ["清单不是对象（dict）"]
+    for k in _REQUIRED_TOP:
+        if k not in man:
+            errs.append("缺少顶层键 %s" % k)
+    repos = man.get("repos")
+    if not isinstance(repos, list) or not repos:
+        errs.append("repos 必须为非空数组")
+        return errs
+    seen = set()
+    for i, r in enumerate(repos):
+        if not isinstance(r, dict):
+            errs.append("repos[%d] 不是对象" % i)
+            continue
+        for k in _ENTRY_REQUIRED:
+            if not r.get(k):
+                errs.append("repos[%d].%s 缺失或为空" % (i, k))
+        name = r.get("name") or ""
+        if name in seen:
+            errs.append("repos[%d] 重名: %s" % (i, name))
+        seen.add(name)
+        head = r.get("head")
+        if head and not _HEX40.match(str(head)):
+            errs.append("repos[%d].head 非 40 位十六进制: %r" % (i, head))
+        if require_sem and not r.get("sem_path"):
+            errs.append("repos[%d].sem_path 缺失（要求语义字段）" % i)
+    return errs

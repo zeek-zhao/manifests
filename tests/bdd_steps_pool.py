@@ -265,7 +265,8 @@ def given_fake_man_fetch(ctx, fmt, payload):
     ctx["fetch_count"] = 0
 
     def fake_gpm(image):
-        return "x/y", {"format": fmt, "group": "g1", "repos": repos}
+        return "x/y", {"format": fmt, "group": "g1", "image": "ghcr.io/x/y:1", "repos": [
+            dict(r, path=r.get("path") or "pools/g1/%s.tar" % r["name"]) for r in repos]}
 
     def fake_fetch(image, meta, repo, key=None, decoder="ctd-decoder",
                    work=None, quiet=False, out_dir=None, fresh=False):
@@ -289,9 +290,11 @@ def given_restore_dir(ctx, payload, has):
         rel = e.get("origin") or (e["name"] + ".git")
         if has == "齐":
             bare = rd / "projects" / rel
-            subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
-                           check=True, capture_output=True)
-    man = {"format": "git-mirror", "group": "g1", "repos": repos}
+            if not bare.exists():
+                subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
+                               check=True, capture_output=True)
+    man = {"format": "git-mirror", "group": "g1", "image": "ghcr.io/x/g1:1", "repos": [
+        dict(e, path=e.get("path") or "pools/g1/%s.tar" % e["name"]) for e in repos]}
     (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
     ctx["restore_dir"] = str(rd)
 
@@ -1705,9 +1708,11 @@ def _restore_dir_with(ctx, repos, group):
     for e in repos:
         rel = e.get("origin") or (e["name"] + ".git")
         bare = rd / "projects" / rel
-        subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
-                       check=True, capture_output=True)
-    man = {"format": "git-mirror", "group": group, "repos": repos}
+        if not bare.exists():
+            subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
+                           check=True, capture_output=True)
+    man = {"format": "git-mirror", "group": group, "image": "ghcr.io/x/g:%s" % group, "repos": [
+        dict(e, path=e.get("path") or "pools/%s/%s.tar" % (group, e["name"])) for e in repos]}
     (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
 
 

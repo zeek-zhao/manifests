@@ -33,7 +33,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_manifest import render_manifest
-from pool_restore import fetch_repo_tar, _proj_rel, _git_head  # 下载/解密/对账唯一实现
+from pool_restore import fetch_repo_tar, _proj_rel, _git_head
+from pool_registry import validate_pools_manifest  # 下载/解密/对账唯一实现
 
 
 def _get_pools_man(image):
@@ -162,6 +163,9 @@ def main(argv=None):
     if fmt != "git-mirror":
         raise RuntimeError("该 tag 的池产物格式为 %r（旧版 HEAD 快照），不支持 mirror 落位；"
                            "请使用 format=git-mirror 的新 tag 重跑" % fmt)
+    _errs = validate_pools_manifest(pools_man)
+    if _errs:
+        raise RuntimeError("pools-manifest 校验失败：%s" % "; ".join(_errs))
 
     # ---- 目标集合：--repos 子集（校验）或缺省全组 ----
     entries = pools_man.get("repos", [])

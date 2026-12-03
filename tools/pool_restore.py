@@ -32,7 +32,7 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 
-GHCR_BASE = os.environ.get("GHCR_BASE", "https://ghcr.io")  # M23：installer 经 env 注入 mirror 前缀
+from pool_config import GHCR_BASE, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC
 
 # F-48：urlopen timeout 只管连接建立，body 读取可无限挂死（openharmony 大 blob 实证 20min 零进度）——
 # 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
@@ -48,14 +48,14 @@ def http_json(url, token=None, accept=(
     if token:
         req.add_header("Authorization", "Bearer %s" % token)
     req.add_header("Accept", accept)
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp:
         return json.load(resp)
 
 
 def _registry_token(token_url):
     """标准 registry token 交换：401 时按 WWW-Authenticate realm 重试（M23 mirror 通道）。"""
     try:
-        with urllib.request.urlopen(token_url, timeout=30) as resp:
+        with urllib.request.urlopen(token_url, timeout=TIMEOUT_TOKEN) as resp:
             data = json.load(resp)
             return data.get("token") or data.get("access_token", ""), "anonymous"
     except urllib.error.HTTPError as e:
@@ -72,7 +72,7 @@ def _registry_token(token_url):
             fallbacks.append(GHCR_BASE + "/auth/token" + ("?" + query if query else ""))
         for fallback_url in fallbacks:
             try:
-                with urllib.request.urlopen(fallback_url, timeout=30) as resp:
+                with urllib.request.urlopen(fallback_url, timeout=TIMEOUT_TOKEN) as resp:
                     data = json.load(resp)
                     return data.get("token") or data.get("access_token", ""), "mirror"
             except urllib.error.HTTPError:
@@ -107,7 +107,7 @@ def http_blob(url, token, dest, resume=True):
         offset = part.stat().st_size
         headers["Range"] = "bytes=%d-" % offset
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=600) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
         if offset and resp.status == 206:
             mode = "ab"  # 续传：从 part 末尾追加
         else:
@@ -456,7 +456,7 @@ def _meta_entries(image, meta_image, token):
         man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]), token, accept=accept)
     tail = man["layers"][-1]
     req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), headers={"Authorization": "Bearer %s" % token})
-    with _urlopen(req, timeout=300) as resp:
+    with _urlopen(req, timeout=TIMEOUT_SYNC) as resp:
         raw = resp.read()
     data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
     with _tarfile.open(fileobj=_io.BytesIO(data)) as tf:

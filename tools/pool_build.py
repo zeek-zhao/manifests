@@ -232,6 +232,10 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
             for i, ent in enumerate(entries)
         ],
     }
+    errs = validate_pools_manifest(man)
+    if errs:
+        raise RuntimeError("pools-manifest 校验失败：%s" % "; ".join(errs))
+    return man
 
 
 def stage_build(args, entries, image):
@@ -321,24 +325,6 @@ def stage_push(args, image, stable=None):
     print("PUSH_OK %s" % image)
 
 
-def ghcr_token(image_repo):
-    tok = gh_pat()
-    req = urllib.request.Request(
-        "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull"
-        % image_repo,
-        headers={"Authorization": "Basic %s" % __import__("base64").b64encode(
-            ("zeek-zhao:%s" % tok).encode()).decode()})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.load(resp)["token"]
-
-
-def fetch_json(url, token=None, accept="application/vnd.oci.image.manifest.v1+json"):
-    req = urllib.request.Request(url)
-    if token:
-        req.add_header("Authorization", "Bearer %s" % token)
-    req.add_header("Accept", accept)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.load(resp)
 
 
 def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
@@ -348,8 +334,8 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
     image_repo = image.rsplit(":", 1)[0].replace("https://", "")
     name_only = image_repo.split("/", 1)[1]
     ref = image.rsplit(":", 1)[1]
-    tok = ghcr_token(name_only)
-    man = fetch_json("https://ghcr.io/v2/%s/manifests/%s" % (name_only, ref), tok)
+    tok = _ghcr_token(name_only)[0]  # restore 版返回 (token, source)
+    man = _http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (name_only, ref), tok)
     ctx = Path(args.ctx) / args.group
     payloads = ctx / "payloads"
     payloads.mkdir(exist_ok=True)
