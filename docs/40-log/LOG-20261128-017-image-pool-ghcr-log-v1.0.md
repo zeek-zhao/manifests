@@ -214,4 +214,3 @@
 ### A20.9 F-58：校验激活暴露同名仓与消歧修复（2026-12-03 深夜）
 - group-pool@ca09f88 pool(robot) 失败：pools-manifest 校验 repos[18] 重名 ros_21_tutorials。MS-3 激活的死代码校验暴露 Excel 数据冲突（huchunxu/zeek-zhao 两个同名仓均入 robot 组；历史构建同名 tar 静默覆盖丢仓）。
 - 修复：pool_build.load_group 组内重名检测→重名条目 name=origin 去 .git 消歧（两仓保留，非重名不变）；robot 20 条唯一。SC-M35-11 防回归（BDD 100/100，ruff 0，pre-commit 11 hooks 绿）。TSK-033 v1.2。
-
