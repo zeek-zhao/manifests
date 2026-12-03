@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head  # 下载/解密/对账唯一实现
 
 
@@ -87,22 +88,32 @@ def _materialize(dec_tar, dest, head):
     return dest
 
 
-def _write_xml(repos, fetch_base, xml_out, group):
-    """生成 repo 可用的本地 manifest XML；fetch 指向本地路径（--fetch-base 配置项）。"""
+def _write_xml(rows, fetch_base, xml_out, group):
+    """生成 repo 可用的本地 manifest XML；fetch 指向本地路径（--fetch-base 配置项）。
+
+    审计 P0-2：渲染走共享层 pool_manifest（与构建侧单一实现）；
+    path=语义检出路径（池清单 sem_path，旧池回退纯名）；name=<纯名>.git
+    须与本地 .git 目录名一致（file:// 引用键）；linkfiles 离线完整保留。
+    """
     fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
-    lines = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        "<!-- 由 pool_mirror.py 自动生成（%s；来源组：%s）；fetch 指向本地 mirror 路径 -->"
-        % (datetime.now().strftime("%Y-%m-%d %H:%M"), group),
-        '<manifest>',
-        '  <remote name="pool" fetch="%s"/>' % fetch,
-        '  <default sync-j="4"/>',
-    ]
-    for r in repos:
-        lines.append('  <project name="%s" path="%s" revision="%s" remote="pool"/>'
-                     % (r["name"], r["path_name"], r["head"] or "HEAD"))
-    lines.append("</manifest>")
-    Path(xml_out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    projects = []
+    for r in rows:
+        ent = r.get("entry") or {}
+        projects.append({
+            "name": r["name"] + ".git",
+            "path": ent.get("sem_path") or r["name"],
+            "remote": "pool",
+            "groups": ent.get("groups") or [group],
+            "dest_branch": ent.get("branch") or None,
+            "revision": r.get("head") or "HEAD",
+            "linkfiles": ent.get("linkfiles") or [],
+        })
+    comments = ["<!-- 由 pool_mirror.py 自动生成（%s；来源组：%s）；fetch 指向本地 mirror 路径 -->"
+                % (datetime.now().strftime("%Y-%m-%d %H:%M"), group)]
+    prelude = ['    <remote name="pool" fetch="%s"/>' % fetch, '    <default sync-j="4"/>']
+    Path(xml_out).write_text(
+        render_manifest(projects, prelude_lines=prelude, comments=comments),
+        encoding="utf-8")
 
 
 def main(argv=None):
@@ -187,20 +198,20 @@ def main(argv=None):
                 if dest.exists():
                     if not args.fresh and head and _git_head(dest) == head:
                         print("SKIP_MIRROR %s（mirror 已有同 HEAD 落位；还原产物保留原地）" % name)
-                        reused.append({"name": name, "head": head})
+                        reused.append({"name": name, "head": head, "entry": entry})
                         continue
                     shutil.rmtree(dest)  # 陈旧落位（HEAD 不一致）或 --fresh → 重建
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), str(dest))
                 if head and _git_head(dest) != head:
                     raise RuntimeError("%s HEAD 校验失败（移动后）" % dest)
-                done.append({"name": name, "dest": str(dest), "head": head})
+                done.append({"name": name, "dest": str(dest), "head": head, "entry": entry})
                 print("MIRROR_OK %s -> %s（复用还原产物，零下载）" % (name, dest))
             else:
                 # ---- A) 在线落位：已落位且 HEAD 一致 → 跳过下载 ----
                 if dest.exists() and not args.fresh and head and _git_head(dest) == head:
                     print("SKIP_MIRROR %s（已落位且 HEAD 与池清单一致，跳过下载）" % name)
-                    reused.append({"name": name, "head": head})
+                    reused.append({"name": name, "head": head, "entry": entry})
                     continue
                 try:
                     _, _, m, dec_tar = fetch_repo_tar(args.image, args.meta, name,
@@ -211,7 +222,7 @@ def main(argv=None):
                     failed.append(name)
                     continue
                 _materialize(dec_tar, dest, m.get("head", ""))
-                done.append({"name": name, "dest": str(dest), "head": m.get("head", "")})
+                done.append({"name": name, "dest": str(dest), "head": m.get("head", ""), "entry": entry})
                 print("MIRROR_OK %s -> %s" % (name, dest))
 
         rows = done + [{"name": r["name"], "head": r["head"]} for r in reused]
@@ -219,11 +230,11 @@ def main(argv=None):
             raise RuntimeError("没有仓库被落位" + ("（失败/跳过：%s）" % ", ".join(failed) if failed else ""))
         mm = (root / "mirror-manifest.txt") if args.flat else (root / ("mirror-manifest-%s.txt" % group))
         with open(mm, "w", encoding="utf-8") as fh:
-            for r in done:
-                fh.write("%s\t%s\t%s\n" % (r["name"], r["dest"], r["head"] or "-"))
+            for r in done + reused:
+                dest_r = r.get("dest") or str(sub / (r["name"] + ".git"))
+                fh.write("%s\t%s\t%s\n" % (r["name"], dest_r, r["head"] or "-"))
         fb = fetch_base if args.flat else             ((fetch_base if fetch_base.endswith("/") else fetch_base + "/") + group + "/")
-        xml_rows = [{"name": r["name"] + ".git", "path_name": r["name"] + ".git", "head": r["head"]} for r in done]
-        _write_xml(xml_rows, fb, xml_out, group)
+        _write_xml(done + reused, fb, xml_out, group)
         print("mirror-manifest -> %s（落位 %d，复用跳过 %d，失败跳过 %d）"
               % (mm, len(done), len(reused), len(failed)))
         print("repo XML -> %s（remote fetch=%s；repo init -u 该文件后 repo sync --local-only 即从本地拉取）"

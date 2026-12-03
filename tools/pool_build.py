@@ -112,6 +112,11 @@ def load_group(snapshot_path, group, big_mb):
             "encrypted": str(r.get("仓库属性", "")).strip() == "private",
             "size_mb": size,
             "purpose": str(r.get("purpose") or "").strip(),  # M23：用途随 manifest 分发
+            # 审计 P0-2：语义检出路径/分支/组/linkfiles 随池分发（还原侧 XML 与主仓语义一致）
+            "path": str(r.get("path") or "").strip(),
+            "branch": str(r.get("branch") or "").strip(),
+            "groups": list(r.get("groups") or []),
+            "linkfiles": list(r.get("linkfiles") or []),
         }
         if size > big_mb:
             item["reason"] = "超大仓独立镜像按需拉取（D3 决策）"
@@ -197,36 +202,48 @@ def stage_fetch(args, entries):
 
 # ---------------------------------------------------------------- build
 
-def stage_build(args, entries, image):
-    ctx = Path(args.ctx) / args.group
-    tars = ctx / "pools" / args.group
-    for ent in entries:
-        if "sha256" not in ent:
-            raise RuntimeError("%s 尚未 fetch（缺 sha256）" % ent["name"])
-    manifest = {
-        "group": args.group,
+def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
+    """构造组池 pools-manifest.json（纯函数，供 stage_build 与 BDD 共用）。"""
+    return {
+        "group": group,
         "image": image,
         "format": "git-mirror",
-        "jwe_recipient": str(Path(args.jwe_pub).resolve()),
+        "jwe_recipient": str(jwe_recipient),
         "lfs_policy": "LFS 指针随池分发，大文件内容不含（与普通 clone 语义一致；GIT_LFS_SKIP_SMUDGE=1）",
-        "skipped": json.loads((ctx / "skipped.json").read_text(encoding="utf-8"))
-        if (ctx / "skipped.json").exists() else [],
+        "skipped": skipped,
         "repos": [
             {
                 "name": ent["name"],
                 "head": ent.get("head", ""),
                 "layer_index": i,
-                "path": "pools/%s/%s.tar" % (args.group, ent["name"]),
+                "path": "pools/%s/%s.tar" % (group, ent["name"]),
                 "encrypted": ent["encrypted"],
                 "sha256": ent["sha256"],
                 # M23/SC-M23-07：用途说明随池分发（数据源=Excel snapshot purpose 列，供 installer 展示）
                 "purpose": ent.get("purpose", ""),
                 # M31-01：origin 随池分发（owner 过滤数据源；格式 owner/repo.git）
                 "origin": ent.get("origin", ""),
+                # 审计 P0-2：语义检出路径/分支/组/linkfiles 随池分发
+                "sem_path": ent.get("path", ""),
+                "branch": ent.get("branch", ""),
+                "groups": ent.get("groups", []),
+                "linkfiles": ent.get("linkfiles", []),
             }
             for i, ent in enumerate(entries)
         ],
     }
+
+
+def stage_build(args, entries, image):
+    ctx = Path(args.ctx) / args.group
+    tars = ctx / "pools" / args.group
+    for ent in entries:
+        if "sha256" not in ent:
+            raise RuntimeError("%s 尚未 fetch（缺 sha256）" % ent["name"])
+    skipped = json.loads((ctx / "skipped.json").read_text(encoding="utf-8")) \
+        if (ctx / "skipped.json").exists() else []
+    manifest = build_pools_manifest(args.group, image, entries, skipped,
+                                    Path(args.jwe_pub).resolve())
     (ctx / "pools-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = ["FROM scratch"]

@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -18,6 +19,11 @@ DEFAULT_XLSX = CATALOGS_DIR / "manifests.xlsx"
 DEFAULT_SNAPSHOT = CATALOGS_DIR / "manifests-excel-snapshot.json"
 SNAPSHOT_NAME = DEFAULT_SNAPSHOT.name
 DEFAULT_PROTOCOL = "https"
+
+# 审计 P0-2/D3：project 渲染下沉共享层 pool_manifest.py（构建/还原两侧单一实现）
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pool_manifest import render_manifest as _shared_render_manifest  # noqa: E402
+from pool_manifest import render_project  # noqa: E402,F401  (re-export 供既有调用方)
 INCLUDE_HEADERS = ["manifests/_remotes.xml", "manifests/_hooks.xml"]
 QUICKSTART_EXAMPLES = {
     "manifests/examples/quickstart-https.xml": {
@@ -281,36 +287,9 @@ def find_repository(config: Dict, repo_name: str) -> Dict:
     raise KeyError(repo_name)
 
 
-def render_project(project: Dict) -> List[str]:
-    lines = [
-        "    <project "
-        f'path="{project["path"]}" '
-        f'remote="{project["remote"]}" '
-        f'groups="{",".join(project["groups"])}" '
-        f'name="{project["name"]}" '
-        f'dest-branch="{project["dest_branch"]}" '
-        f'revision="{project["revision"]}"'
-        + (" >" if project["linkfiles"] else " />")
-    ]
-    for linkfile in project["linkfiles"]:
-        lines.append(
-            f'        <linkfile src="{linkfile["src"]}" dest="{linkfile["dest"]}" />'
-        )
-    if project["linkfiles"]:
-        lines.append("    </project>")
-    return lines
-
-
 def render_xml_manifest(projects: List[Dict]) -> str:
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']
-    for include_name in INCLUDE_HEADERS:
-        lines.append(f'    <include name="{include_name}" />')
-    if projects:
-        lines.append("")
-    for project in projects:
-        lines.extend(render_project(project))
-    lines.append("</manifest>")
-    return "\n".join(lines) + "\n"
+    """清单头 + projects（渲染实现在共享层 pool_manifest.render_project）。"""
+    return _shared_render_manifest(projects, headers=INCLUDE_HEADERS)
 
 
 def render_index_manifest(include_paths: Iterable[str]) -> str:
