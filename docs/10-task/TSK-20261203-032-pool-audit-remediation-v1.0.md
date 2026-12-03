@@ -103,3 +103,7 @@
 |---|---|---|
 | v1.0 | 2026-12-03 | 首版：审计整改全量任务排期（含合流提前的顺序偏差说明） |
 | v1.1 | 2026-12-03 | MS-1 执行记录：P0-3 e2e-smoke.yml 重写、P0-1 pool_mirror 子集/复用/fresh/离线复用、installer 落位透传 GROUP_REPOS、BDD 89/89 绿、教训 F-54 mock 重放 |
+| v1.2 | 2026-12-03 | MS-2 执行记录：origin/main→ghcr 合并 7fef821（零冲突）回归绿；ghcr→main 合并 956c001；删远端 refactor/image-pool；main group-pool 池重建 success |
+| v1.3 | 2026-12-03 | MS-3/MS-4 执行记录：P0-2 共享渲染层 pool_manifest（提交 cefc623）；P1-1~3 ghcr 访问统一/pool_config/pool_registry schema 校验（80be4b8）；P1-4/6/7 GHCR_BASE 通道/default.xml 平铺+locked.xml/LFS 白名单驱动接线（94283e6）；BDD 97/97 绿；P2 剩余项列入 MS-5 待续 |
+
+| v1.2 | 2026-12-03 | MS-2 执行记录：main→ghcr 零冲突合并 7fef821；用户确认后 ghcr→main 合并 956c001 + 删 origin/refactor/image-pool；main CI 门禁绿 |

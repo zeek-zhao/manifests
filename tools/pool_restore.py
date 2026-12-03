@@ -32,7 +32,7 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 
-GHCR_BASE = os.environ.get("GHCR_BASE", "https://ghcr.io")  # M23：installer 经 env 注入 mirror 前缀
+from pool_config import GHCR_BASE, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC
 
 # F-48：urlopen timeout 只管连接建立，body 读取可无限挂死（openharmony 大 blob 实证 20min 零进度）——
 # 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
@@ -48,14 +48,14 @@ def http_json(url, token=None, accept=(
     if token:
         req.add_header("Authorization", "Bearer %s" % token)
     req.add_header("Accept", accept)
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp:
         return json.load(resp)
 
 
 def _registry_token(token_url):
     """标准 registry token 交换：401 时按 WWW-Authenticate realm 重试（M23 mirror 通道）。"""
     try:
-        with urllib.request.urlopen(token_url, timeout=30) as resp:
+        with urllib.request.urlopen(token_url, timeout=TIMEOUT_TOKEN) as resp:
             data = json.load(resp)
             return data.get("token") or data.get("access_token", ""), "anonymous"
     except urllib.error.HTTPError as e:
@@ -72,7 +72,7 @@ def _registry_token(token_url):
             fallbacks.append(GHCR_BASE + "/auth/token" + ("?" + query if query else ""))
         for fallback_url in fallbacks:
             try:
-                with urllib.request.urlopen(fallback_url, timeout=30) as resp:
+                with urllib.request.urlopen(fallback_url, timeout=TIMEOUT_TOKEN) as resp:
                     data = json.load(resp)
                     return data.get("token") or data.get("access_token", ""), "mirror"
             except urllib.error.HTTPError:
@@ -107,7 +107,7 @@ def http_blob(url, token, dest, resume=True):
         offset = part.stat().st_size
         headers["Range"] = "bytes=%d-" % offset
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=600) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
         if offset and resp.status == 206:
             mode = "ab"  # 续传：从 part 末尾追加
         else:
@@ -204,6 +204,13 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
         with tarfile.open(tail_blob) as tf:
             member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
             pools_man = json.load(tf.extractfile(member))
+            # 审计 P1-6：尾层 locked.xml（发版锁定清单）顺手落盘（每仓幂等写同一文件）
+            if out_dir:
+                lk = [m for m in tf.getmembers() if m.name.endswith("locked.xml")]
+                if lk:
+                    out_dir = Path(out_dir)
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    (out_dir / "locked.xml").write_bytes(tf.extractfile(lk[0]).read())
 
         entry = next((m for m in pools_man["repos"] if m.get("name") == repo), None)
         if entry is None:
@@ -423,6 +430,26 @@ def _restore_one(args, repo):
                 fh.write("manifest-xml: %s\n" % (getattr(args, "manifest_xml", "") or "（未指定）"))
                 fh.write("manifest-branch: %s\n" % (getattr(args, "manifest_branch", "") or "（未指定）"))
             fh.write("%s -> projects/%s HEAD=%s\n" % (repo, rel, (got or "none")[:12]))
+    # 审计 P1-7：还原后 LFS OID 对账（白名单驱动；空白名单跳过）
+    _wl_file = Path(__file__).resolve().parent.parent / "config" / "pool-lfs-whitelist.txt"
+    if _wl_file.exists() and args.out:
+        import pool_lfs
+        _wl = pool_lfs.parse_whitelist(_wl_file.read_text(encoding="utf-8"))
+        if any(w["group"] == _group_name(args) for w in _wl):
+            _projects = Path(args.out) / "projects"
+            _local = {}
+            for _pd in _projects.glob("*.git/lfs/objects"):
+                for _f in _pd.rglob("*"):
+                    if _f.is_file() and _f.name and all(c in "0123456789abcdef" for c in _f.name.lower()) and len(_f.name) == 64:
+                        import hashlib
+                        _h = hashlib.sha256(_f.read_bytes()).hexdigest()
+                        _local[str(_f)] = _h
+            _rep = pool_lfs.verify(json.loads((Path(args.out) / "lfs-manifest.json").read_text(encoding="utf-8"))
+                                   if (Path(args.out) / "lfs-manifest.json").exists() else [], _local)
+            if not _rep["ok"]:
+                raise RuntimeError("LFS OID 对账失败：缺失 %s 不符 %s" % (_rep["missing"], _rep["mismatch"]))
+            print("LFS_VERIFY_OK（%d 对象）" % _rep["total"])
+
     # pools-manifest.json 随还原落盘，便于二次对账与追溯
     man_out = Path(args.out) / "pools-manifest.json"
     man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -456,7 +483,7 @@ def _meta_entries(image, meta_image, token):
         man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]), token, accept=accept)
     tail = man["layers"][-1]
     req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), headers={"Authorization": "Bearer %s" % token})
-    with _urlopen(req, timeout=300) as resp:
+    with _urlopen(req, timeout=TIMEOUT_SYNC) as resp:
         raw = resp.read()
     data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
     with _tarfile.open(fileobj=_io.BytesIO(data)) as tf:

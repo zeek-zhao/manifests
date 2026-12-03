@@ -6,6 +6,7 @@
 import argparse
 import contextlib
 import io
+import importlib
 import json
 import re
 import subprocess
@@ -265,7 +266,8 @@ def given_fake_man_fetch(ctx, fmt, payload):
     ctx["fetch_count"] = 0
 
     def fake_gpm(image):
-        return "x/y", {"format": fmt, "group": "g1", "repos": repos}
+        return "x/y", {"format": fmt, "group": "g1", "image": "ghcr.io/x/y:1", "repos": [
+            dict(r, path=r.get("path") or "pools/g1/%s.tar" % r["name"]) for r in repos]}
 
     def fake_fetch(image, meta, repo, key=None, decoder="ctd-decoder",
                    work=None, quiet=False, out_dir=None, fresh=False):
@@ -289,9 +291,11 @@ def given_restore_dir(ctx, payload, has):
         rel = e.get("origin") or (e["name"] + ".git")
         if has == "齐":
             bare = rd / "projects" / rel
-            subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
-                           check=True, capture_output=True)
-    man = {"format": "git-mirror", "group": "g1", "repos": repos}
+            if not bare.exists():
+                subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
+                               check=True, capture_output=True)
+    man = {"format": "git-mirror", "group": "g1", "image": "ghcr.io/x/g1:1", "repos": [
+        dict(e, path=e.get("path") or "pools/g1/%s.tar" % e["name"]) for e in repos]}
     (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
     ctx["restore_dir"] = str(rd)
 
@@ -1605,3 +1609,227 @@ def then_m33_commit_check(ctx):
     assert '"head"' in b, "构建 entry head（commit）缺失"
     r = Path("tools/pool_restore.py").read_text(encoding="utf-8")
     assert "rev-parse" in r or "rev_parse" in r, "还原 HEAD 对账缺失"
+
+
+# ---------------- M35：审计 P0-2/D3 共享渲染层 + 语义 path + linkfiles ----------------
+
+@step("given", r"共享渲染模块 pool_manifest\.py 存在")
+def given_pm_module(ctx):
+    import pool_manifest
+    ctx["pm"] = pool_manifest
+    import importlib
+    ctx["pm"] = importlib.import_module("pool_manifest")
+
+
+@step("given", r'构建脚本 generate_manifests\.py 引用 pool_manifest')
+def given_gm_ref(ctx):
+    src = (_TOOLS / "generate_manifests.py").read_text(encoding="utf-8")
+    assert "from pool_manifest import" in src, "generate_manifests 未引用共享渲染层"
+    import importlib
+    ctx["gm"] = importlib.import_module("generate_manifests")
+
+
+@step("given", r'落位脚本 pool_mirror\.py 引用 pool_manifest')
+def given_mir_ref(ctx):
+    src = (_TOOLS / "pool_mirror.py").read_text(encoding="utf-8")
+    assert "from pool_manifest import" in src, "pool_mirror 未引用共享渲染层"
+
+
+@step("when", r"以契约字典渲染同一 project")
+def when_render_same_project(ctx):
+    prj = {
+        "name": "zeek-zhao/docker-sample.git",
+        "path": "sample/docker-sample",
+        "remote": "github_https",
+        "groups": ["smoke"],
+        "dest_branch": "main",
+        "revision": "refs/heads/main",
+        "linkfiles": [{"src": ".", "dest": "sample/cpp-sample/docker"}],
+    }
+    ctx["render_gm"] = ctx["gm"].render_project(prj)
+    ctx["render_pm"] = ctx["pm"].render_project(prj)
+
+
+@step("then", r"两侧 render 输出一致")
+def then_render_equal(ctx):
+    assert ctx["render_gm"] == ctx["render_pm"], "构建/还原两侧渲染不一致"
+
+
+@step("given", r'构建快照含语义字段仓 "([^"]+)"')
+def given_snap_semantic(ctx, repo_name):
+    ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m35-"))
+    snap = {"repositories": [{
+        "name": repo_name, "path": "sample/docker-sample", "branch": "main",
+        "groups": ["smoke"], "仓库属性": "public", "仓库大小(MB)": 1.0,
+        "purpose": "BAT 验证仓",
+        "linkfiles": [{"src": ".", "dest": "sample/cpp-sample/docker"},
+                      {"src": ".", "dest": "sample/python-sample/docker"},
+                      {"src": ".", "dest": "sample/java-sample/docker"},
+                      {"src": ".", "dest": "sample/go-sample/docker"}],
+    }]}
+    (Path(ctx["tmp"]) / "snap.json").write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
+
+
+@step("when", r'调用 load_group 选组 "([^"]+)"')
+def when_load_group(ctx, group):
+    import pool_build
+    pools, oversized = pool_build.load_group(str(Path(ctx["tmp"]) / "snap.json"), group, 10000)
+    assert not oversized
+    ctx["lg"] = pools
+
+
+@step("then", r'条目携带 path "([^"]+)" branch "([^"]+)" 组 "([^"]+)" linkfiles (\d+) 条')
+def then_entry_semantic(ctx, path, branch, group, n):
+    e = ctx["lg"][0]
+    assert e["path"] == path and e["branch"] == branch and group in e["groups"]
+    assert len(e["linkfiles"]) == int(n), e["linkfiles"]
+
+
+@step("when", r"调用 build_pools_manifest")
+def when_build_manifest(ctx):
+    import pool_build
+    e = dict(ctx["lg"][0])
+    e["sha256"] = "x" * 8
+    ctx["pm_manifest"] = pool_build.build_pools_manifest(
+        "smoke", "ghcr.io/x/y:1", [e], [], "/tmp/jwe.pub")
+
+
+@step("then", r'清单 repos\[0\] 携带 sem_path "([^"]+)" branch "([^"]+)" 组 "([^"]+)" linkfiles (\d+) 条')
+def then_manifest_semantic(ctx, sem_path, branch, group, n):
+    r0 = ctx["pm_manifest"]["repos"][0]
+    assert r0["sem_path"] == sem_path and r0["branch"] == branch and group in r0["groups"]
+    assert len(r0["linkfiles"]) == int(n)
+
+
+def _restore_dir_with(ctx, repos, group):
+    rd = Path(ctx["tmp"]) / "restore"
+    if rd.exists():
+        shutil.rmtree(rd)
+    (rd / "projects").mkdir(parents=True, exist_ok=True)
+    for e in repos:
+        rel = e.get("origin") or (e["name"] + ".git")
+        bare = rd / "projects" / rel
+        if not bare.exists():
+            subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
+                           check=True, capture_output=True)
+    man = {"format": "git-mirror", "group": group, "image": "ghcr.io/x/g:%s" % group, "repos": [
+        dict(e, path=e.get("path") or "pools/%s/%s.tar" % (group, e["name"])) for e in repos]}
+    (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
+
+
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects 齐 语义字段')
+def given_restore_semantic(ctx, payload):
+    repos = json.loads(payload.replace("{head}", ctx["head"]))
+    _restore_dir_with(ctx, repos, "smoke")
+
+
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects 齐 无语义字段 组 "([^"]+)"')
+def given_restore_legacy(ctx, payload, group):
+    repos = json.loads(payload.replace("{head}", ctx["head"]))
+    _restore_dir_with(ctx, repos, group)
+
+
+def _latest_pool_manifest_xml(ctx):
+    import glob
+    cands = sorted(glob.glob(str(Path(ctx["tmp"]) / "*" / "pool-manifest.xml")), key=lambda p: Path(p).stat().st_mtime)
+    assert cands, "pool-manifest.xml 未生成"
+    return cands[-1]
+
+
+@step("then", r'pool-manifest\.xml 含 path="([^"]+)"')
+def then_xml_sem_path(ctx, path):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert 'path="%s"' % path in xml, xml
+
+
+@step("then", r'pool-manifest\.xml 含 linkfile (\d+) 条')
+def then_xml_linkfiles(ctx, n):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert xml.count("<linkfile ") == int(n), xml
+
+
+@step("then", r'pool-manifest\.xml 含 dest-branch="([^"]+)"')
+def then_xml_dest_branch(ctx, val):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert 'dest-branch="%s"' % val in xml, xml
+
+
+@step("then", r'pool-manifest\.xml 含 revision="([^"]*)"')
+def then_xml_revision(ctx, val):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert 'revision="%s"' % val.replace("{head}", ctx["head"]) in xml, xml
+
+
+@step("then", r'pool-manifest\.xml 不含 "([^"]+)"')
+def then_xml_not_contains(ctx, needle):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert needle not in xml, xml
+
+
+@step("then", r'pool-manifest\.xml 含 groups="([^"]+)"')
+def then_xml_groups(ctx, val):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert 'groups="%s"' % val in xml, xml
+
+
+# ---------- M34c：locked.xml / default.xml 平铺（审计 P1-6） ----------
+
+@step("given", r'池清单含仓 (\[.*\])')
+def given_pool_man_repos(ctx, payload):
+    ctx["pm_repos"] = json.loads(payload.replace("{head}", ctx["head"]))
+
+
+@step("when", r'生成 locked\.xml')
+def when_build_locked(ctx):
+    _pm = ctx.get("pm") or importlib.import_module("pool_manifest")
+    ctx["locked"] = _pm.build_locked_xml(
+        {"image": "ghcr.io/x/g:1", "group": "g1", "repos": ctx["pm_repos"]})
+
+
+@step("then", r"locked\.xml 含 '(.+)'")
+def then_locked_contains(ctx, frag):
+    assert frag.replace("{head}", ctx["head"]) in ctx["locked"], ctx["locked"][:400]
+
+
+@step("then", r"locked\.xml 不含 '(.+)'")
+def then_locked_not_contains(ctx, frag):
+    assert frag not in ctx["locked"], ctx["locked"][:400]
+
+
+@step("given", r'默认清单渲染器已加载')
+def given_gm_loaded(ctx):
+    ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m35-"))
+
+
+@step("then", r'default\.xml 按输入项目列表平铺且 path 唯一')
+def then_default_flat(ctx):
+    import collections as _c
+    import xml.etree.ElementTree as _ET
+    root = _ET.parse(Path(__file__).resolve().parent.parent / "manifests/default.xml").getroot()
+    paths = [p_.get("path") for p_ in root.findall("project")]
+    dup = [p_ for p_, k in _c.Counter(paths).items() if k > 1]
+    assert len(paths) > 100 and not dup, (len(paths), dup[:3])
+
+
+@step("given", r'LFS 白名单文本 "(.+)"')
+def given_lfs_wl(ctx, text):
+    import pool_lfs
+    ctx["wl"] = pool_lfs.parse_whitelist(text.replace("|", "\n"))
+
+
+@step("then", r'白名单解析为 (\d+) 条 登记 组 "([^"]+)"')
+def then_lfs_wl(ctx, n, group):
+    assert len(ctx["wl"]) == int(n) and ctx["wl"][0]["group"] == group, ctx["wl"]
+
+
+@step("when", r'LFS 对账 已还原映射 "(\{.*\})"')
+def when_lfs_verify(ctx, mapping):
+    import pool_lfs
+    ctx["lfs_rep"] = pool_lfs.verify([{"oid": "a" * 64, "size": 1, "path": "x.bin"}],
+                                     json.loads(mapping))
+
+
+@step("then", r'LFS 对账结果 ok 为假 且 缺失 (\d+)')
+def then_lfs_rep(ctx, n):
+    assert ctx["lfs_rep"]["ok"] is False and ctx["lfs_rep"]["missing"] == ["x.bin"]
+    assert int(n) == 0
