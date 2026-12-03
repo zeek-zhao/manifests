@@ -155,3 +155,20 @@
   - F-37 pool_mirror 短镜像名 IndexError→对齐 pool_restore._full() 短名归一；PYSEL 传 file 对象给 parse_listing→.read()；
   - 落位命令补 --meta；小结行 $(_gok) 笔误修正。
 - 密钥位置说明（用户确认制）：生产私钥=工作区 .secrets/jwe.key（600）；消费侧 key 目录=用户任意路径，--key-dir 传入。
+
+## A20 M33→M34a：repo mirror 还原布局 + 审计整改 MS-1（2026-12-03）
+
+### A20.1 M33（TSK-20261202-031，提交 3e9b954，BDD 84→84 全绿）
+
+- 交互三修（F-51~53）：parse_selection 返回 (list, err) tuple（越界/0/非数字显式报错带 token；连带修 shell 端错误拆包）；parse_group_selection 拦截含 0 复合输入；owner 模式逐组勾选；勾选回显「已选 ✓ 生效」。
+- manifest 三问（池内 manifest 名仓候选→XML 列表→分支列表，全交互无默认）+ 还原产物改 repo mirror 布局：projects/<origin>.git（tar 裸仓本体）+ HEAD 对账（head 字段 rev-parse HEAD）+ mirror-info.txt。
+- e2e：smoke product-sample projects/zeek-zhao/product-sample.git+HEAD_OK；重跑 SKIP_RESTORE。
+
+### A20.2 M34a=MS-1（TSK-20261203-032，审计整改 P0-1/P0-3，提交链见 git log）
+
+- **P0-3 e2e-smoke.yml 重写**：镜像名 `consumer-kit:kit`→`manifests:kit`（3 处）；断言改 `projects/<origin>.git`+mirror-info.txt+pools-manifest.json；新增 mirror 复用步（--from-restore → MIRROR_OK → 单份拷贝断言 → 二次在线 --repos → SKIP_MIRROR）；KEY_VERIFY_FAIL 文案对齐。
+- **P0-1 pool_mirror.py 重写**：`--image/--meta`（在线）与 `--from-restore <DIR>`（离线复用还原产物，读 pools-manifest.json）二选一；`--repos` 逗号子集（未知名 RuntimeError「未知仓库名（可用: …）」）；`--fresh` 强制重建；在线已落位且 HEAD 一致 → SKIP_MIRROR 零下载；离线 move 语义（projects/ 移空，单份拷贝）；rows=done+reused（全 reused 不报错，failed 空行才 raise）。
+- **installer 落位透传**：`declare -A GROUP_REPOS`（每组勾选清单留档）→ 落位循环 `--repos "${GROUP_REPOS[$g]}"`（非空时）。
+- BDD：pool_mirror.feature SC-M16-06 适配 --repos；新增 SC-M34-01~05（子集落位+未知名防呆/二次复用 SKIP_MIRROR/--fresh 重建 fetch=2/离线复用零 fetch+move/缺仓 MIRROR_SKIP 不回源）→ **89/89 绿**；lint 全过；bash -n/py ast OK。
+- **F-54（新）BDD 多次运行场景 mock 泄漏**：when 步骤 finally 恢复真身导致同场景第二次运行打到真 ghcr（HTTP 403）——修法定式：given 存 `ctx["_fake_*"]`，when 步骤开头重放 fake、finally 恢复真身（防跨场景泄漏）。
+- **F-55（新）场景漏 --flat**：落位断言路径与缺省 `<root>/<组>/` 布局不一致——场景补 --flat。

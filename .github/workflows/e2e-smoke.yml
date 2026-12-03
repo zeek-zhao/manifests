@@ -1,5 +1,5 @@
-# e2e-smoke.yml — M32 nightly 端到端冒烟（TSK-20261201-030 SC-M32-06）
-# 目的：每天拉最新 kit，跑 smoke 组「工具链完整性 → 还原对账 → 增量更新 → 密钥校验」全流程，防 kit 回归。
+# e2e-smoke.yml — M32 nightly 端到端冒烟（TSK-20261201-030 SC-M32-06；P0-3 断言对齐 M33 布局与 P0-1 mirror 复用）
+# 目的：每天拉最新 kit，跑 smoke 组「工具链完整性 → 还原对账 → 增量更新 → mirror 复用落位 → 密钥校验」全流程，防 kit 回归。
 # H1 审计约束（同 smoke-check.yml）：JWE 私钥不进 CI——密钥校验只验证失败路径文案；
 # 加密还原抽验由持有私钥方本地季度演练承担。
 name: e2e-smoke
@@ -22,24 +22,40 @@ jobs:
 
       - name: 取最新稳定 kit 并校验完整性
         run: |
-          docker pull ghcr.io/zeek-zhao/consumer-kit:kit
-          docker create --name kitch ghcr.io/zeek-zhao/consumer-kit:kit true
+          docker pull ghcr.io/zeek-zhao/manifests:kit
+          docker create --name kitch ghcr.io/zeek-zhao/manifests:kit true
           docker cp kitch:/kit /tmp/kit && docker rm kitch
           (cd /tmp/kit && sha256sum -c checksums.txt)
 
-      - name: 还原明文仓 + 对账断言
+      - name: 还原明文仓 + 对账断言（M33 布局 projects/<origin>.git）
         run: |
           python3 /tmp/kit/pool_restore.py --image manifests:smoke \
             --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill
-          test -f /tmp/drill/pools/smoke/product-sample.tar
-          sha256sum /tmp/drill/pools/smoke/product-sample.tar
+          test -d /tmp/drill/projects/zeek-zhao/product-sample.git
+          test -f /tmp/drill/projects/zeek-zhao/product-sample.git/HEAD
+          test -f /tmp/drill/mirror-info.txt
           test -f /tmp/drill/pools-manifest.json
+          git -C /tmp/drill/projects/zeek-zhao/product-sample.git log --oneline -1
 
-      - name: 增量更新验证（M32：二次还原应 SKIP_RESTORE）
+      - name: 增量更新验证（二次还原应 SKIP_RESTORE）
         run: |
           python3 /tmp/kit/pool_restore.py --image manifests:smoke \
             --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill | tee /tmp/skip.log
           grep -q "SKIP_RESTORE" /tmp/skip.log || { echo "增量更新未生效"; exit 1; }
+
+      - name: mirror 落位复用（P0-1：--from-restore 零二次下载，单份拷贝）
+        run: |
+          python3 /tmp/kit/pool_mirror.py --from-restore /tmp/drill \
+            --mirror-root /tmp/mirror --flat | tee /tmp/mirror.log
+          grep -q "MIRROR_OK product-sample" /tmp/mirror.log || { echo "落位未复用还原产物"; cat /tmp/mirror.log; exit 1; }
+          test -d /tmp/mirror/product-sample.git
+          test -f /tmp/mirror/pool-manifest.xml
+          grep -q 'name="product-sample.git"' /tmp/mirror/pool-manifest.xml
+          test ! -e /tmp/drill/projects/zeek-zhao/product-sample.git || { echo "双份拷贝未消除"; exit 1; }
+          # 二次运行应 SKIP_MIRROR（同 HEAD 复用；还原产物保留原地提示）
+          python3 /tmp/kit/pool_mirror.py --image manifests:smoke --meta manifests:smoke-meta \
+            --repos product-sample --mirror-root /tmp/mirror --flat | tee /tmp/mirror2.log
+          grep -q "SKIP_MIRROR" /tmp/mirror2.log || { echo "在线复用未生效"; cat /tmp/mirror2.log; exit 1; }
 
       - name: 密钥校验失败路径验证（无私钥环境应给出 KEY_VERIFY_FAIL）
         run: |
@@ -50,5 +66,7 @@ jobs:
       - name: 巡检报告
         if: always()
         run: |
-          echo "== e2e-smoke 汇总 =="; echo "对账: $(sha256sum /tmp/drill/pools/smoke/product-sample.tar 2>/dev/null || echo N/A)"
-          echo "增量: $(grep -c SKIP_RESTORE /tmp/skip.log 2>/dev/null || echo 0) 次命中"
+          echo "== e2e-smoke 汇总 =="
+          echo "还原: $(test -d /tmp/drill/projects/zeek-zhao/product-sample.git && echo OK || echo '（已移入 mirror）')"
+          echo "落位: $(test -d /tmp/mirror/product-sample.git && echo OK || echo N/A)"
+          echo "增量: $(grep -c SKIP_RESTORE /tmp/skip.log 2>/dev/null || echo 0) 次命中；复用: $(grep -c SKIP_MIRROR /tmp/mirror2.log 2>/dev/null || echo 0) 次命中"

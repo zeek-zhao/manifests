@@ -142,6 +142,7 @@ if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
 fi
 [ "$LIST_ONLY" = 1 ] && { echo "--list-only: 结束"; exit 0; }
 declare -A GROUP_COUNTS=()
+declare -A GROUP_REPOS=()
 IDX=0
 for g in "${POOL_GROUPS[@]}"; do
   IDX=$((IDX+1))
@@ -268,6 +269,7 @@ except ValueError:
       [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG（✓ 生效）" && break
     done
   fi
+  GROUP_REPOS[$GROUP]="$REPOS_ARG"   # 每组勾选清单留档（落位透传用）
 
 # ===== M33：manifest 三问（列候选选编号，全交互无默认；F-53 还原产物与 manifest 对齐）=====
 MANIFEST_URL=""; MANIFEST_XML=""; MANIFEST_BRANCH=""
@@ -374,13 +376,16 @@ fi
 if [ "${yn:-n}" = y ]; then
   MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"
   for g in "${SELECTED[@]}"; do
-    echo "-- 落位 $g 组 --"
-    python3 "$TOOLS_DIR/pool_mirror.py" --image "manifests:$g" --meta "manifests:$g-meta" --mirror-root "$MIRROR_ROOT_ABS" --all --flat --fetch-base "file://$MIRROR_ROOT_ABS/"
+    echo "-- 落位 $g 组（复用还原产物，零二次下载）--"
+    _mr=()
+    [ -n "${GROUP_REPOS[$g]:-}" ] && _mr=(--repos "${GROUP_REPOS[$g]}")
+    python3 "$TOOLS_DIR/pool_mirror.py" --from-restore "$TOOLS_DIR/restore/$g" --mirror-root "$MIRROR_ROOT_ABS" --flat --fetch-base "file://$MIRROR_ROOT_ABS/" "${_mr[@]}"
     echo "落位完成[$g]: $MIRROR_ROOT_ABS/（清单 mirror-manifest.txt / pool-manifest.xml）"
   done
   echo "提示: repo 工具在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录（如 ~/）中使用 file:// manifest；单仓可直接："
   echo "  git clone file://$MIRROR_ROOT_ABS/<仓>.git"
+  echo "落位为移动语义：还原目录 projects/ 已移空，裸仓仅保留 $MIRROR_ROOT_ABS 一份（单份拷贝）"
   echo "mirror 更新: 重新运行本安装器即可（拉取新日期 tag 后原子覆盖 $MIRROR_ROOT_ABS）"
   echo "本地仓回推远端: cd <仓> && git remote set-url origin https://github.com/zeek-zhao/<仓>.git（凭据按 GitHub 惯例）后 git push"
 fi
-if [ "${yn:-n}" = y ]; then echo "完成。还原产物: $TOOLS_DIR/restore/<组>/；落位清单: $MIRROR_ROOT_ABS/mirror-manifest.txt"; else echo "完成。还原产物: $TOOLS_DIR/restore/<组>/（未落位，可重跑选 y）"; fi
+if [ "${yn:-n}" = y ]; then echo "完成。落位产物: $MIRROR_ROOT_ABS/（清单 mirror-manifest.txt）；还原清单: $TOOLS_DIR/restore/<组>/pools-manifest.json"; else echo "完成。还原产物: $TOOLS_DIR/restore/<组>/（未落位，可重跑选 y）"; fi

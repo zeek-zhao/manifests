@@ -198,6 +198,11 @@ def then_err(ctx, frag):
     assert ctx["err"] and frag in ctx["err"], ctx["err"]
 
 
+@step("then", r"抛出无异常")
+def then_no_err(ctx):
+    assert ctx["err"] is None, ctx["err"]
+
+
 @step("given", r"落位条目列表 (\[.*\]) fetch 前缀 \"([^\"]+)\"")
 def given_repos(ctx, payload, fetch):
     ctx["repos"], ctx["fetch"] = json.loads(payload), fetch
@@ -230,13 +235,85 @@ def given_bad_format(ctx):
 @step("when", r'运行落位命令 参数 "(.+)"')
 def when_run_mirror(ctx, argv_line):
     argv = argv_line.replace("{tmp}", ctx["tmp"]).split()
+    # 多次运行的场景：每次运行前重放 fake（finally 恢复真身，防跨场景泄漏）
+    if ctx.get("_fake_gpm") is not None:
+        pool_mirror._get_pools_man = ctx["_fake_gpm"]
+    if ctx.get("_fake_fetch") is not None:
+        pool_mirror.fetch_repo_tar = ctx["_fake_fetch"]
+    buf = io.StringIO()
     try:
-        pool_mirror.main(argv)
+        with contextlib.redirect_stdout(buf):
+            pool_mirror.main(argv)
         ctx["err"] = None
     except (RuntimeError, SystemExit) as e:
         ctx["err"] = str(e)
     finally:
-        pool_mirror._get_pools_man = ctx["_orig_gpm"]
+        ctx["out"] = buf.getvalue()
+        if "_orig_gpm" in ctx:
+            pool_mirror._get_pools_man = ctx["_orig_gpm"]
+        if "_orig_fetch" in ctx:
+            pool_mirror.fetch_repo_tar = ctx["_orig_fetch"]
+
+
+@step("given", r'池清单 format "([^"]+)" 含仓 (\[.*\]) 且 fetch 返回裸仓 tar')
+def given_fake_man_fetch(ctx, fmt, payload):
+    """P0-1：mock 池清单 + fetch_repo_tar（返回裸仓夹具 tar），统计 fetch 次数。"""
+    payload = payload.replace("{head}", ctx["head"])
+    repos = json.loads(payload)
+    ctx["_orig_gpm"] = pool_mirror._get_pools_man
+    ctx["_orig_fetch"] = pool_mirror.fetch_repo_tar
+    ctx["fetch_count"] = 0
+
+    def fake_gpm(image):
+        return "x/y", {"format": fmt, "group": "g1", "repos": repos}
+
+    def fake_fetch(image, meta, repo, key=None, decoder="ctd-decoder",
+                   work=None, quiet=False, out_dir=None, fresh=False):
+        ctx["fetch_count"] += 1
+        return None, None, {"name": repo, "head": ctx["head"]}, ctx["bare_tar"]
+
+    pool_mirror._get_pools_man = fake_gpm
+    pool_mirror.fetch_repo_tar = fake_fetch
+    ctx["_fake_gpm"] = fake_gpm
+    ctx["_fake_fetch"] = fake_fetch
+
+
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects (齐|缺)')
+def given_restore_dir(ctx, payload, has):
+    """P0-1：构造 --from-restore 输入（真实 bare 产物 + pools-manifest.json）。"""
+    payload = payload.replace("{head}", ctx["head"])
+    repos = json.loads(payload)
+    rd = Path(ctx["tmp"]) / "restore"
+    (rd / "projects").mkdir(parents=True, exist_ok=True)
+    for e in repos:
+        rel = e.get("origin") or (e["name"] + ".git")
+        if has == "齐":
+            bare = rd / "projects" / rel
+            subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
+                           check=True, capture_output=True)
+    man = {"format": "git-mirror", "group": "g1", "repos": repos}
+    (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
+    ctx["restore_dir"] = str(rd)
+
+
+@step("then", r"落位后 fetch 计数为 (\d+)")
+def then_fetch_count(ctx, n):
+    assert ctx.get("fetch_count", 0) == int(n), "fetch 次数 %s != %s" % (ctx.get("fetch_count", 0), n)
+
+
+@step("then", r'落位输出含 "([^"]+)"')
+def then_mirror_out(ctx, frag):
+    assert frag in ctx.get("out", ""), "输出缺 %r：%s" % (frag, ctx.get("out", "")[:400])
+
+
+@step("then", r'落位目录 "([^"]+)" 存在')
+def then_mirror_dir_exists(ctx, path):
+    assert Path(path.replace("{tmp}", ctx["tmp"])).is_dir(), path
+
+
+@step("then", r'落位目录 "([^"]+)" 不存在')
+def then_mirror_dir_absent(ctx, path):
+    assert not Path(path.replace("{tmp}", ctx["tmp"])).exists(), path
 
 
 # ---------------------------------------------------------------- pool_scan
@@ -1242,8 +1319,9 @@ def then_summary_hints(ctx):
 @step("then", r"安装器含多组落位循环（遍历已选组逐组落位）")
 def then_place_loop(ctx):
     src = ctx["script"]
-    assert any("pool_mirror" in l and "manifests:$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
-    assert any("pool_mirror" in l and "manifests:$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
+    # P0-1 后：落位复用还原产物（--from-restore），按已选组逐组循环，零二次下载
+    assert any("pool_mirror" in l and "restore/$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
+    assert "--from-restore" in src, "落位未复用还原产物（仍二次下载）"
 
 
 @step("then", r"安装器含 fetch 基路径归一提示（abspath 且不含点斜杠拼接）")
