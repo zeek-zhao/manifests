@@ -218,4 +218,3 @@
 ### A20.10 F-58 二轮：消歧分隔符 __（2026-12-03）
 - 首版消歧 name 含斜杠 → stage_fetch open pools/robot/huchunxu/ros_21_tutorials.tar.tmp 父目录缺失失败（group-pool@a387ed5）。
 - 修复：消歧名分隔符改 __（huchunxu__ros_21_tutorials）；robot 20 条全唯一且无斜杠；SC-M35-11 断言同步；BDD 100/100、ruff 0、pre-commit 11 hooks 绿。TSK-033 v1.3。
-
