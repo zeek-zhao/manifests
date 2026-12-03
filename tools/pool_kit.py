@@ -7,7 +7,6 @@
 保证 kit 内说明与 ghcr 实际产物一致。
 """
 from pathlib import Path
-import json
 
 HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线）
 ======================================================

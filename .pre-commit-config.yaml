@@ -31,3 +31,15 @@ repos:
         language: system
         pass_filenames: false
         files: '^(catalogs/manifests\.xlsx|docs/catalog\.md)$'
+    -   id: snapshot-sync-check
+        name: snapshot vs xlsx sync check
+        entry: python3 tools/check_snapshot_sync.py
+        language: system
+        pass_filenames: false
+        files: '^(catalogs/manifests\.xlsx|catalogs/manifests-excel-snapshot\.json)$'  # TSK-033 P1-1：漂移即拦截
+    -   id: ruff-check
+        name: ruff (F/E4 pyflakes subset)
+        entry: ruff check --select F,E4 --no-cache
+        language: system
+        pass_filenames: true
+        types: [python]

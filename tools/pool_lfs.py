@@ -6,7 +6,6 @@
 对象清单：git lfs ls-files --format 输出 → [{oid,size,path}]（OID 即 sha256）
 对账：还原后按 OID（sha256）逐对象核对，缺失即 FAIL（不悄悄通过）。
 """
-import json
 import re
 
 

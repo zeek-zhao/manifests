@@ -9,6 +9,7 @@ import io
 import importlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -83,7 +84,7 @@ def given_snap_pub(ctx, name, group, size):
 
 
 @step("when", r'以大小上限 ([\d.]+) 加载组 "([^"]+)"')
-def when_load_group(ctx, big_mb, group):
+def when_load_group_by_size(ctx, big_mb, group):
     tmp = Path(tempfile.mkdtemp(prefix="bdd-snap-"))
     repos = [{"name": r["name"], "groups": r["groups"], "platform": "github",
               "仓库大小(MB)": r["size"], "仓库属性": "private" if r["priv"] else "public"}
@@ -453,8 +454,6 @@ def then_second_push(ctx, stable):
 @step("when", r"检查池构建参数缺省")
 def when_check_defaults(ctx):
     import pool_build as pb
-    import argparse
-    src = Path(pb.__file__).read_text(encoding="utf-8")
     _M17["default_tag"] = pb.DEFAULT_TAG if hasattr(pb, "DEFAULT_TAG") else None
 
 
@@ -621,7 +620,7 @@ def given_restored(ctx, payload):
     _M19["restored"] = json.loads(payload)
 
 @step("when", r"执行 LFS 对账 校验")
-def when_lfs_verify(ctx):
+def when_lfs_verify_restored(ctx):
     import sys as _sys
     _sys.path.insert(0, str(_HERE.parent / "tools"))
     import pool_lfs as pl
@@ -1761,6 +1760,12 @@ def then_xml_revision(ctx, val):
     assert 'revision="%s"' % val.replace("{head}", ctx["head"]) in xml, xml
 
 
+@step("then", r'pool-manifest\.xml 含 name="([^"]*)"')
+def then_xml_name(ctx, val):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert 'name="%s"' % val in xml, xml
+
+
 @step("then", r'pool-manifest\.xml 不含 "([^"]+)"')
 def then_xml_not_contains(ctx, needle):
     xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
@@ -1814,7 +1819,6 @@ def then_default_flat(ctx):
 
 @step("given", r'LFS 白名单文本 "(.+)"')
 def given_lfs_wl(ctx, text):
-    import pool_lfs
     ctx["wl"] = pool_lfs.parse_whitelist(text.replace("|", "\n"))
 
 
@@ -1825,7 +1829,6 @@ def then_lfs_wl(ctx, n, group):
 
 @step("when", r'LFS 对账 已还原映射 "(\{.*\})"')
 def when_lfs_verify(ctx, mapping):
-    import pool_lfs
     ctx["lfs_rep"] = pool_lfs.verify([{"oid": "a" * 64, "size": 1, "path": "x.bin"}],
                                      json.loads(mapping))
 

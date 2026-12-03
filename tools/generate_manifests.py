@@ -514,7 +514,7 @@ def main() -> int:
             print("必须使用 --excel 模式（legacy JSON 目录分支已退役）")
             return 2
         plan = build_render_plan(merged)
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, KeyError, OSError) as exc:  # P2-7：KeyError/OSError 收口，不抛 traceback
         print(exc)
         return 1
     if args.check:

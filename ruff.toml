@@ -1,0 +1,11 @@
+# ruff 配置（TSK-033 MS-3）：pyflakes 子集 + import 顺序检查；版本钉 0.6.3（pre-commit 与 ci.yml 同版）
+line-length = 120
+target-version = "py310"
+
+[lint]
+select = ["F", "E4"]
+
+[lint.per-file-ignores]
+# tests/tools/tests：sys.path 注入后的模块导入属惯例位置
+"tests/*" = ["E402"]
+"tools/tests/*" = ["E402"]

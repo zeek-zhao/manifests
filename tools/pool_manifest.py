@@ -16,7 +16,7 @@ project dict 契约（两侧一致）：
     linkfiles   [{"src": ..., "dest": ...}]（离线完整保留）
 """
 
-from typing import Iterable, List, Optional
+from typing import Iterable, List
 
 XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>'
 

@@ -36,10 +36,6 @@ from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
 from pool_registry import PoolError  # P2-8 领域异常基类
-
-
-class PoolError_(PoolError):
-    """占位：本模块 PoolError 即 registry 基类（下方 def 删除用）。"""
 from pool_config import GHCR_BASE  # 下载/解密/对账唯一实现
 
 
@@ -107,13 +103,16 @@ def _write_xml(rows, fetch_base, xml_out, group):
     projects = []
     for r in rows:
         ent = r.get("entry") or {}
+        _br = ent.get("branch")
+        _rel = ent.get("origin") or (r["name"] + ".git")  # name=URL 相对路径，与落位目录 _proj_rel 一致
         projects.append({
-            "name": r["name"] + ".git",
+            "name": _rel,
             "path": ent.get("sem_path") or r["name"],
             "remote": "pool",
             "groups": ent.get("groups") or [group],
-            "dest_branch": ent.get("branch") or None,
-            "revision": r.get("head") or "HEAD",
+            "dest_branch": _br or None,
+            # P1-2 尾巴：revision 与线上一致用 refs/heads/<branch>；缺 branch 回退 HEAD SHA（对账另入 mirror-info.txt）
+            "revision": ("refs/heads/%s" % _br) if _br else (r.get("head") or "HEAD"),
             "linkfiles": ent.get("linkfiles") or [],
         })
     comments = ["<!-- 由 pool_mirror.py 自动生成（%s；来源组：%s）；fetch 指向本地 mirror 路径 -->"
@@ -178,7 +177,18 @@ def main(argv=None):
 
     # ---- 目标集合：--repos 子集（校验）或缺省全组 ----
     entries = pools_man.get("repos", [])
-    by_name = {e.get("name"): e for e in entries if e.get("name")}
+    by_name = {}
+    for e in entries:
+        n = e.get("name")
+        if not n:
+            continue
+        if n in by_name:
+            # P2-5：同仓名多行（多检出目录/双分支行）统一「首行+警告」口径（对齐 restore _match_entry）
+            print("WARN 仓 %s 在清单中命中多行；mirror 取首行（%s@%s）"
+                  % (n, by_name[n].get("sem_path") or by_name[n].get("path") or "?",
+                     by_name[n].get("branch") or "?"), file=sys.stderr)
+            continue
+        by_name[n] = e
     if args.repos:
         want = [x.strip() for x in args.repos.split(",") if x.strip()]
         unknown = [x for x in want if x not in by_name]
@@ -197,7 +207,7 @@ def main(argv=None):
         kind: done / reused / failed；note=单行日志（主线程汇总打印，避免并行交错）。
         HEAD 校验失败等致命错误直接 raise（future.result() 在主线程冒泡）。
         """
-        dest = sub / ("%s.git" % name)
+        dest = sub / _proj_rel(entry)  # P1-2 尾巴：A/B 统一 origin 口径（与 restore projects/<origin>.git 一致）
         head = entry.get("head", "")
         if source_dir is not None:
             # ---- B) 离线复用：还原产物 projects/<origin>.git → mirror-root（move，零下载）----

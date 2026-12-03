@@ -31,8 +31,10 @@ jobs:
             --repo vue-sample --key /tmp/kit-read-key --decoder ./ctd-decoder --out /tmp/drill || true
           # 加密层需私钥：runner 侧无私钥（私钥不进 CI，审计 H1 单点约束），
           # 加密抽验由持有私钥方本地季度演练承担；此处验证明文路径 + 工具链完整性。
-          test -f /tmp/drill/pools/smoke/product-sample.tar
-          sha256sum /tmp/drill/pools/smoke/product-sample.tar
+          # M33 布局：还原产物为 bare 仓目录 projects/<origin>.git（非平铺 .tar）
+          test -d /tmp/drill/projects/zeek-zhao/product-sample.git
+          test -f /tmp/drill/projects/zeek-zhao/product-sample.git/HEAD
+          git -C /tmp/drill/projects/zeek-zhao/product-sample.git log --oneline -1
       - name: 上传巡检报告
         if: always()
         uses: actions/upload-artifact@v4

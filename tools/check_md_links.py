@@ -4,7 +4,6 @@
 退出码：0=全部可达；1=存在断链（打印 `<md>:<行> -> <路径>`）。
 """
 import re
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

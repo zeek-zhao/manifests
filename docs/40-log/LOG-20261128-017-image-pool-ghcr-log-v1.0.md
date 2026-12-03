@@ -204,3 +204,9 @@
 - P2-1 断链 0：14 处修复（历史文档引用改文字/真名；README 两处版本号更新）；tools/check_md_links.py 校验器（URL 排除、mdlinks:ignore 行级豁免）接入 ci.yml。
 - P2-2 pre-commit generate-manifests-excel-check 扩 manifests/*.xml；P2-3 核实 pools-manifest.json 双单点写已满足；P2-4 pool_mirror --jobs 线程池（_place_one+ThreadPoolExecutor.map）；P2-5 _hooks.xml→_base.xml 全链改名+产物重生成；P2-6 consumer-kit 重复行删除（linkfile 判非悬空保留）；P2-7 H1 归档 tools/legacy/、H2 legacy JSON 分支退役、矩阵内联 python 下沉 tools/ci_matrix.py（SC-M35-10 新增、SC-M17 断言适配）；P2-8 PoolError 基类+关键 raise 收敛。
 - 验证：BDD 99/99、pre-commit 8/8、lint_feature 全 OK。
+
+### A20.8 M38：报告核对与 MS-1~4 执行（2026-12-03 晚）
+- 逐项核对《执行验证与续作报告》（基线 3e9b954）：12 项中 9 项已有实现，P1-2 存在口径尾巴、P1-6/P2-1/P2-2 未落地、P2-3 已满足（主线程单写点）。
+- MS-1：pool_mirror A/B 落位与 XML 口径统一（origin/refs/heads）；MS-2：check_snapshot_sync.py（132 条一致）；MS-3：ruff.toml + ruff --fix 11 处 + 手工 10 处——**修复既有 F821 真 bug 3 处**（pool_build build_pools_manifest return-后死代码激活校验、pool_restore _group_name 未定义改白名单非空判断、bdd_steps shutil）；F811 撞名步骤改名 2 处；MS-4：pre-commit 增 snapshot-sync-check/ruff-check 双钩子（11 hooks 全 Passed），ci.yml 安装行补 ruff==0.6.3。
+- 验证：ruff 0 处、BDD 99/99、lint_feature OK、bash -n OK、pre-commit 全绿。
+- 记录人：AI Agent (zeek.zhao)；任务书 TSK-20261203-033。

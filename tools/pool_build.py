@@ -34,6 +34,7 @@ import urllib.request
 from pathlib import Path
 
 from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
+from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
 
 from pool_config import GHCR_BASE
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
@@ -87,12 +88,6 @@ def repo_url(entry):
         raw += ".git"
     return "https://%s/%s" % (host, raw), raw
 
-
-def pure_name(entry):
-    """tar/层内文件用的纯仓库名（无 owner、无 .git）。"""
-    raw = str(entry.get("name") or "")
-    pure = raw.rsplit("/", 1)[-1]
-    return pure[:-4] if pure.endswith(".git") else pure
 
 
 def load_group(snapshot_path, group, big_mb):
@@ -209,7 +204,7 @@ def stage_fetch(args, entries):
 
 def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
     """构造组池 pools-manifest.json（纯函数，供 stage_build 与 BDD 共用）。"""
-    return {
+    man = {
         "group": group,
         "image": image,
         "format": "git-mirror",
@@ -245,7 +240,6 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
 
 def stage_build(args, entries, image):
     ctx = Path(args.ctx) / args.group
-    tars = ctx / "pools" / args.group
     for ent in entries:
         if "sha256" not in ent:
             raise RuntimeError("%s 尚未 fetch（缺 sha256）" % ent["name"])

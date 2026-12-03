@@ -6,6 +6,13 @@ validate_pools_manifest(man, require_sem=False) -> list[str] 错误列表（空=
 """
 import re
 
+
+def pure_name(entry):
+    """tar/层内文件用的纯仓库名（无 owner、无 .git）。P2-6：命名口径单一事实源。"""
+    raw = str(entry.get("name") or "")
+    pure = raw.rsplit("/", 1)[-1]
+    return pure[:-4] if pure.endswith(".git") else pure
+
 class PoolError(RuntimeError):
     """pool 工具族领域异常基类（P2-8 统一领域异常；消息=用户可读文案）。"""
 

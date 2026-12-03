@@ -7,7 +7,7 @@
 | 编制 | AI Agent (zeek.zhao) |
 | 状态 | 生效中 |
 | 适用仓库 | zeek-zhao/manifests（OWNER=zeek-zhao） |
-| 当前分支 | main（基线；任务分支从 main 拉出） |
+| 当前分支 | main（合流基线；活跃开发分支 image-pool-ghcr，合流方向 ghcr→main） |
 
 ## 1. 工作流（强制）
 
@@ -29,7 +29,7 @@
   - 提 Issue 时必须标注所属分支；
   - 仅在当前分支上工作，不得跨分支操作；
   - 允许基于当前分支创建加后缀的变体分支（如 `feat/catalog-add-15-repos-xxx`）。
-- 当前基线分支：`main`（历史分支 feat/catalog-add-15-repos 已合并删除）。
+- 当前基线分支：`main`（合流方向 image-pool-ghcr→main；历史分支 feat/catalog-add-15-repos、refactor/image-pool 均已合并删除）。
 
 ## 4. 凭证与安全（强制）
 
