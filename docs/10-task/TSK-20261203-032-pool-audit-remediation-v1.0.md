@@ -106,14 +106,25 @@
 | v1.2 | 2026-12-03 | MS-2 合流记录：origin/main→ghcr 零冲突 7fef821、ghcr→main 956c001、refactor/image-pool 删除、main group-pool 15 组重建绿 |
 | v1.3 | 2026-12-03 | MS-3/MS-4 执行记录：P0-2 共享渲染层 pool_manifest、P1-1~3（ghcr 统一/pool_config/pool_registry 校验）、P1-4/6/7（GHCR_BASE 通道/default.xml 平铺+locked.xml/LFS 白名单接线）、BDD 97 场景、F-56 无 --excel 空计划覆盖 |
 | v1.4 | 2026-12-03 | MS-6 收口：F-57 pool_build 漏 import（SC-M35-09 防回归，98 场景）、k2 consumer-kit 打包清单补四模块、合流链 70aa4f3→932c66f、main group-pool 15 组重建绿 |
-| v1.2 | 2026-12-03 | MS-2 执行记录：origin/main→ghcr 合并 7fef821（零冲突）回归绿；ghcr→main 合并 956c001；删远端 refactor/image-pool；main group-pool 池重建 success |
-| v1.3 | 2026-12-03 | MS-3/MS-4 执行记录：P0-2 共享渲染层 pool_manifest（提交 cefc623）；P1-1~3 ghcr 访问统一/pool_config/pool_registry schema 校验（80be4b8）；P1-4/6/7 GHCR_BASE 通道/default.xml 平铺+locked.xml/LFS 白名单驱动接线（94283e6）；BDD 97/97 绿；P2 剩余项列入 MS-5 待续 |
-
-| v1.2 | 2026-12-03 | MS-2 执行记录：main→ghcr 零冲突合并 7fef821；用户确认后 ghcr→main 合并 956c001 + 删 origin/refactor/image-pool；main CI 门禁绿 |
-
+| v1.5 | 2026-12-03 | MS-5 补充：P2 全批次落地（P2-1 断链 0+校验器入 CI、P2-2 pre-commit 扩 manifests、P2-3 核实已满足、P2-4 mirror --jobs 线程池、P2-5 _base.xml 改名、P2-6 kit 重复行清理、P2-7 死代码退役+ci_matrix 下沉、P2-8 PoolError 领域异常）、BDD 99/99、pre-commit 8/8 |
 ## §MS-6 收口记录（v1.4）
 
 - **k1 消除**：main fetch 后无新提交，origin/main→ghcr 零冲突合入（83db643）→ ghcr→main 956c001→be1d026→5cdb16a→932c66f 全链身份合规合并提交；refactor/image-pool 已删。
 - **k2 修复**：consumer-kit.yml 打包清单补 pool_manifest/pool_registry/pool_config/pool_lfs 四模块（paths/cp/sha256sum/COPY 四处），consumer-kit 双绿。
 - **F-57**（group-pool@be1d026 failure 揭示）：P1-1 删 pool_build 私有 ghcr_token/fetch_json 时 stage_meta 漏 import（NameError: _ghcr_token）——修复+SC-M35-09 模块属性断言防回归；group-pool@70aa4f3（ghcr）与 @932c66f（main）15 组重建双绿验证。
 - **验收清单逐项**：BDD 98/98；CI 双分支绿；consumer-kit 绿（kit 含共享层）；group-pool main 15 组绿（default.xml 平铺 132 project 重复 0、--excel --check OK、locked.xml 随尾层、GHCR_BASE 通道 mirror、validate 校验接入）；P2 顺带完成 quickstart 断链防呆+pool_lfs 调用方接线；P2 其余 6 项（pre-commit 扩展/线程池/并行原子化/hooks.xml/consumer-kit 运行断言/异常规范）待续批次。
+
+## §MS-5 补充执行记录（v1.5，P2 全批次）
+
+| 项 | 落地 | 说明 |
+|---|---|---|
+| P2-1 | 断链修复+校验器入 CI | 14 处断链修复（README 指南 v1.0→v1.3、pool-consume v1.7→v1.8、TSK-005/LOG-002/LOG-005/DSN-001 历史路径改文字或真名、REF-003→20-design 真名、PLN-005→40-log 真名、TSK-008→v1.3）；新建 tools/check_md_links.py（URL 内路径段排除、`<!-- mdlinks:ignore` 行级豁免——历史 commit message 不改写）；ci.yml 增「md 内链校验」步 |
+| P2-2 | pre-commit 扩 manifests | generate-manifests-excel-check files 扩 `^(catalogs/manifests\.xlsx\|manifests/.*\.xml)$` |
+| P2-3 | 核实已满足 | pools-manifest.json 写点=pool_build 主线程单点+restore main 尾部单点，无并发写风险；文档标注 |
+| P2-4 | mirror 落位线程池 | pool_mirror 增 `--jobs`（默认 4），落位提为 _place_one 经 ThreadPoolExecutor.map 并发，主线程归并 done/reused/failed 与日志 |
+| P2-5 | _hooks.xml→_base.xml | generate_manifests 头文件/计划键/include 行、docs 三处引用、git mv；--excel 重新生成产物验证 |
+| P2-6 | kit 清单清理 | consumer-kit.yml 完全重复行删除；docker-sample linkfile 判定非悬空（dest 为布局路径），与审计理解分歧保留原设计 |
+| P2-7 | 死代码退役+CI 脚本下沉 | H1 tools/split_legacy_catalog.py→tools/legacy/；H2 generate_manifests legacy JSON 分支退役（无 --excel 报错退出）；group-pool 矩阵内联 python 下沉 tools/ci_matrix.py（新场景 SC-M35-10；SC-M17 断言适配） |
+| P2-8 | 领域异常 | pool_registry.PoolError 基类；pool_mirror/pool_build 关键 raise 收敛（消息不变，BDD 不破）；裸 except 全仓核实 0 个 |
+
+验证：BDD 99/99、pre-commit 8/8、lint_feature 全 feature OK。

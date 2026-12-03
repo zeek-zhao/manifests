@@ -80,7 +80,7 @@
 
 ## Excel 化改造（2026-11-28，TSK-20261128-004）
 
-依据 `docs/DSN-20261128-001-excel-manifest-design.md`（v0.5 定稿）完成：
+依据 `docs/20-design/DSN-20261128-001-excel-manifest-design-v1.4.md`（v0.5 定稿）完成：
 
 - `generate_manifests.py`：新增 `--excel` 数据源（读 `catalogs/manifests.xlsx`）、`--xlsx` 覆盖路径、`--export-json` 快照导出、Excel 规则校验（name/path/platform/protocol/slug 冲突等）、remotes 代理规则（`use_proxy_https`）、quickstart 改由 config 表驱动。
 - `validate_manifests_xlsx.py`（新增）：结构校验 / 规范化（冻结首行、列宽、下拉）/ 快照导出。

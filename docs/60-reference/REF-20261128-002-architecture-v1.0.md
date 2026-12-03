@@ -55,7 +55,7 @@ manifests/
 │   ├── design.md
 │   └── implementation.md
 ├── manifests/
-│   ├── _hooks.xml
+│   ├── _base.xml
 │   ├── _remotes.xml
 │   ├── default.xml
 │   └── generated/

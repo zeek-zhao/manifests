@@ -23,7 +23,7 @@ DSN D5 过渡决策保留的 6 个 `catalogs/*.json` 在 Excel 单一事实来�
 - 不删除 `catalogs/manifests-excel-snapshot.json`（用户决策：保留，作为 PR 审阅用的机器可读视图，excel-sync 继续维护）。
 - 不删除 `generate_manifests.py` 的 JSON 加载代码路径（用户决策：保留，留作未来 JSON 批量导入工具）。
 - 不改动 `tools/sync_self_repos.py`、`tools/validate_manifests_xlsx.py`、`tools/catalog_to_markdown.py`。
-- `docs/implementation.md` 中 TSK-004 验收记录属历史记载，不改写。
+- TSK-004 验收记录属历史记载，不改写（原 implementation 历史文档已随扁平结构退役清理）。
 
 ## 4. 验收标准
 

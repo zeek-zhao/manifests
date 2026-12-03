@@ -15,7 +15,7 @@
 - `manifests/examples/quickstart-https.xml`
 - `manifests/examples/quickstart-zeek-zhao.xml`
 
-这两份文件都只包含一个 `<project>`，并且仍然复用统一的 `manifests/_remotes.xml` 和 `manifests/_hooks.xml`。
+这两份文件都只包含一个 `<project>`，并且仍然复用统一的 `manifests/_remotes.xml` 和 `manifests/_base.xml`。
 
 ## 示例一：公共仓库 HTTPS 拉取
 

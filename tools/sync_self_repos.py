@@ -21,7 +21,6 @@ are never overwritten. Requires GH_TOKEN or GITHUB_TOKEN.
 import argparse
 import json
 import os
-import sys
 import urllib.request
 from pathlib import Path
 

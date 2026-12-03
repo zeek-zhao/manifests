@@ -13,7 +13,7 @@ repo sync -j30
 
 全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。
 
-- 消费入口：`docs/00-guide/GUIDE-20261128-017-pool-consume-v1.7.md`（离线消费/还原/落位全流程）
+- 消费入口：`docs/00-guide/GUIDE-20261128-017-pool-consume-v1.8.md`（离线消费/还原/落位全流程）
 - 一键套件：`docker pull ghcr.io/zeek-zhao/manifests:kit`（含 pool_restore/pool_mirror/ctd-decoder，解包即用）
 - 生产运维：`docs/00-guide/GUIDE-20261129-001-image-pool-operations-v1.4.md`（密钥全生命周期/触发/巡检）
 
@@ -24,7 +24,7 @@ repo sync -j30
 - `manifests/generated/`：按维度拆分的清单
 - `manifests/examples/`：面向 `repo init` 的最小示例清单
 - `tools/`：生成、校验、Excel 数据源与自有仓库同步脚本
-- `docs/`：按 ISO 文档规范分类（`00-guide` 使用说明 / `10-task` 任务书 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`，详见 [使用说明](docs/00-guide/GUIDE-20261128-001-manifest-usage-guide-v1.0.md)
+- `docs/`：按 ISO 文档规范分类（`00-guide` 使用说明 / `10-task` 任务书 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`，详见 [使用说明](docs/00-guide/GUIDE-20261128-001-manifest-usage-guide-v1.3.md)
 
 ## 生成与校验
 
@@ -223,7 +223,7 @@ python3 tools/generate_manifests.py --check
 
 ## 参考文档
 
-- [使用说明（清单结构/字段含义/同步流程/统计表）](docs/00-guide/GUIDE-20261128-001-manifest-usage-guide-v1.0.md)
+- [使用说明（清单结构/字段含义/同步流程/统计表）](docs/00-guide/GUIDE-20261128-001-manifest-usage-guide-v1.3.md)
 - [快速上手](docs/00-guide/GUIDE-20261128-002-quickstart-v1.0.md)
 - [Repo 清单关键字参考](docs/60-reference/REF-20261128-004-manifest-keywords-v1.0.md)
 - [架构与设计](docs/60-reference/REF-20261128-002-architecture-v1.0.md)

@@ -33,6 +33,9 @@ import base64
 import urllib.request
 from pathlib import Path
 
+from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
+from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
+
 from pool_config import GHCR_BASE
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
@@ -86,12 +89,6 @@ def repo_url(entry):
     return "https://%s/%s" % (host, raw), raw
 
 
-def pure_name(entry):
-    """tar/层内文件用的纯仓库名（无 owner、无 .git）。"""
-    raw = str(entry.get("name") or "")
-    pure = raw.rsplit("/", 1)[-1]
-    return pure[:-4] if pure.endswith(".git") else pure
-
 
 def load_group(snapshot_path, group, big_mb):
     """读快照取组内条目；返回 (池内条目, 超大条目)。encrypted = 仓库属性==private。"""
@@ -126,6 +123,19 @@ def load_group(snapshot_path, group, big_mb):
             oversized.append(item)
         else:
             pools.append(item)
+    # F-58：组内 pure_name 重名时带 owner 消歧（不同 owner 同名仓均入池；
+    # 否则池内 tar 同名静默覆盖、pools-manifest 主键冲突）。
+    # 分隔符用 __ 而非 /：全链假设 name 无斜杠（tar 路径/Dockerfile COPY 直拼）。
+    _dup = {}
+    for it in pools:
+        _dup[it["name"]] = _dup.get(it["name"], 0) + 1
+    for it in pools:
+        if _dup.get(it["name"], 0) > 1:
+            _o = (it.get("origin") or "").strip()
+            if _o.endswith(".git"):
+                _o = _o[:-4]
+            if _o:
+                it["name"] = _o.replace("/", "__")
     return pools, oversized
 
 
@@ -207,7 +217,7 @@ def stage_fetch(args, entries):
 
 def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
     """构造组池 pools-manifest.json（纯函数，供 stage_build 与 BDD 共用）。"""
-    return {
+    man = {
         "group": group,
         "image": image,
         "format": "git-mirror",
@@ -243,7 +253,6 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
 
 def stage_build(args, entries, image):
     ctx = Path(args.ctx) / args.group
-    tars = ctx / "pools" / args.group
     for ent in entries:
         if "sha256" not in ent:
             raise RuntimeError("%s 尚未 fetch（缺 sha256）" % ent["name"])
@@ -294,7 +303,7 @@ def stage_lfs(args, entries, image):
         repo = w["path"].rsplit("/", 1)[-1].replace(".git", "")
         ent = by_repo.get(repo)
         if ent is None:
-            raise RuntimeError("LFS 白名单仓 %s 不在本组池清单中" % w["path"])
+            raise _PoolError("LFS 白名单仓 %s 不在本组池清单中" % w["path"])
         bare = Path(ent.get("_bare") or ctx / repo / ".git")  # _bare 由 fetch 阶段可选记录
         if not bare.exists():
             raise RuntimeError("LFS 白名单仓 %s 的 bare 目录不存在：%s" % (repo, bare))

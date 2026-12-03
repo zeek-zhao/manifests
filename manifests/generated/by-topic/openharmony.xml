@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/_remotes.xml" />
-    <include name="manifests/_hooks.xml" />
+    <include name="manifests/_base.xml" />
 
     <project path="openharmony/kernel_liteos_a_note" remote="github_https" groups="openharmony,github,visibility-public" name="kuangyufei/kernel_liteos_a_note.git" dest-branch="master" revision="refs/heads/master" />
     <project path="openharmony/openharmony-oer" remote="gitee_https" groups="openharmony,gitee,visibility-public" name="openatom-university/openharmony-oer.git" dest-branch="master" revision="refs/heads/master" />

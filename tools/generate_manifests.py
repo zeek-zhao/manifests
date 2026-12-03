@@ -24,7 +24,7 @@ DEFAULT_PROTOCOL = "https"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_manifest import render_manifest as _shared_render_manifest  # noqa: E402
 from pool_manifest import render_project  # noqa: E402,F401  (re-export 供既有调用方)
-INCLUDE_HEADERS = ["manifests/_remotes.xml", "manifests/_hooks.xml"]
+INCLUDE_HEADERS = ["manifests/_remotes.xml", "manifests/_base.xml"]  # P2-5：_hooks 名实不符改 _base
 QUICKSTART_EXAMPLES = {
     "manifests/examples/quickstart-https.xml": {
         "repo_name": "bazelbuild/examples.git",
@@ -383,7 +383,7 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
             by_owner[owner].append(project)
 
     plan["manifests/_remotes.xml"] = render_remotes(config)
-    plan["manifests/_hooks.xml"] = render_hooks()
+    plan["manifests/_base.xml"] = render_hooks()
 
     include_index: List[str] = []
     for platform, projects in sorted(by_platform.items()):
@@ -429,15 +429,6 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         _flat.append(project)
     plan["manifests/default.xml"] = render_xml_manifest(_flat)
     return plan
-
-
-def load_catalogs(catalogs_dir: Path) -> List[Dict]:
-    catalogs = []
-    for catalog_file in sorted(catalogs_dir.glob("*.json")):
-        if catalog_file.name == SNAPSHOT_NAME:
-            continue
-        catalogs.append(json.loads(catalog_file.read_text(encoding="utf-8")))
-    return catalogs
 
 
 SNAPSHOT_REPO_ORDER = [
@@ -491,7 +482,7 @@ def check_plan(root: Path, plan: Dict[str, str]) -> Tuple[bool, List[str]]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Generate repo manifests from the Excel workbook (DSN D1/D2) or legacy JSON catalogs."
+        description="Generate repo manifests from the Excel workbook (DSN D1/D2)."
     )
     parser.add_argument("--catalogs-dir", type=Path, default=CATALOGS_DIR)
     parser.add_argument("--output", type=Path, default=PROJECT_ROOT)
@@ -519,12 +510,11 @@ def main() -> int:
             if args.export_json:
                 export_snapshot(merged, Path(args.export_json))
         else:
-            if args.export_json:
-                print("--export-json requires --excel")
-                return 2
-            merged = merge_catalogs(load_catalogs(args.catalogs_dir))
+            # P2-7/H2：legacy JSON 目录分支已退役（TSK-005），只保留 Excel 模式
+            print("必须使用 --excel 模式（legacy JSON 目录分支已退役）")
+            return 2
         plan = build_render_plan(merged)
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, KeyError, OSError) as exc:  # P2-7：KeyError/OSError 收口，不抛 traceback
         print(exc)
         return 1
     if args.check:

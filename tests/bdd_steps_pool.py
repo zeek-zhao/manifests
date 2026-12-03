@@ -9,6 +9,7 @@ import io
 import importlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -83,7 +84,7 @@ def given_snap_pub(ctx, name, group, size):
 
 
 @step("when", r'以大小上限 ([\d.]+) 加载组 "([^"]+)"')
-def when_load_group(ctx, big_mb, group):
+def when_load_group_by_size(ctx, big_mb, group):
     tmp = Path(tempfile.mkdtemp(prefix="bdd-snap-"))
     repos = [{"name": r["name"], "groups": r["groups"], "platform": "github",
               "仓库大小(MB)": r["size"], "仓库属性": "private" if r["priv"] else "public"}
@@ -453,8 +454,6 @@ def then_second_push(ctx, stable):
 @step("when", r"检查池构建参数缺省")
 def when_check_defaults(ctx):
     import pool_build as pb
-    import argparse
-    src = Path(pb.__file__).read_text(encoding="utf-8")
     _M17["default_tag"] = pb.DEFAULT_TAG if hasattr(pb, "DEFAULT_TAG") else None
 
 
@@ -474,7 +473,8 @@ def when_check_workflows(ctx):
 
 @step("then", r"group-pool 使用 date -u \+%Y%m%d 生成 tag")
 def then_gp_date(ctx):
-    assert "date -u +%Y%m%d" in _M17["wf"]["gp"]
+    # P2-7 后 tag 生成下沉 tools/ci_matrix.py（当日 UTC 逻辑在脚本内，SC-M35-10 已测）
+    assert "tools/ci_matrix.py plan" in _M17["wf"]["gp"], "group-pool 未调用 ci_matrix（P2-7 下沉后断言）"
 
 
 @step("then", r"group-pool 不再使用 run 号默认 tag")
@@ -620,7 +620,7 @@ def given_restored(ctx, payload):
     _M19["restored"] = json.loads(payload)
 
 @step("when", r"执行 LFS 对账 校验")
-def when_lfs_verify(ctx):
+def when_lfs_verify_restored(ctx):
     import sys as _sys
     _sys.path.insert(0, str(_HERE.parent / "tools"))
     import pool_lfs as pl
@@ -1760,6 +1760,12 @@ def then_xml_revision(ctx, val):
     assert 'revision="%s"' % val.replace("{head}", ctx["head"]) in xml, xml
 
 
+@step("then", r'pool-manifest\.xml 含 name="([^"]*)"')
+def then_xml_name(ctx, val):
+    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
+    assert 'name="%s"' % val in xml, xml
+
+
 @step("then", r'pool-manifest\.xml 不含 "([^"]+)"')
 def then_xml_not_contains(ctx, needle):
     xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
@@ -1813,7 +1819,6 @@ def then_default_flat(ctx):
 
 @step("given", r'LFS 白名单文本 "(.+)"')
 def given_lfs_wl(ctx, text):
-    import pool_lfs
     ctx["wl"] = pool_lfs.parse_whitelist(text.replace("|", "\n"))
 
 
@@ -1824,7 +1829,6 @@ def then_lfs_wl(ctx, n, group):
 
 @step("when", r'LFS 对账 已还原映射 "(\{.*\})"')
 def when_lfs_verify(ctx, mapping):
-    import pool_lfs
     ctx["lfs_rep"] = pool_lfs.verify([{"oid": "a" * 64, "size": 1, "path": "x.bin"}],
                                      json.loads(mapping))
 
@@ -1845,3 +1849,78 @@ def when_import_pool_build(ctx):
 def then_shared_syms(ctx, names):
     for n in names.split():
         assert hasattr(ctx["pb"], n), "pool_build 缺共享符号 %s（F-57 类漏 import）" % n
+
+
+# ---- SC-M35-10：ci_matrix（P2-7 下沉） ----
+@step("when", r'以环境变量 GROUPS="([^"]*)" TAG_IN="([^"]*)" 运行 ci_matrix plan')
+def when_ci_matrix_env(ctx, groups, tag):
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ)
+    env["GROUPS"], env["TAG_IN"] = groups, tag
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "tools/ci_matrix.py", "plan"],
+                       cwd=root, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
+    out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
+    import json as _json
+    ctx["cm"] = {"matrix": _json.loads(out["matrix"]), "tag": out["tag"]}
+
+
+@step("when", r'清空环境变量运行 ci_matrix plan')
+def when_ci_matrix_clean(ctx):
+    import os
+    import subprocess
+    import sys
+    env = {k: v for k, v in os.environ.items() if k not in ("GROUPS", "TAG_IN")}
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "tools/ci_matrix.py", "plan"],
+                       cwd=root, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
+    out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
+    import json as _json
+    ctx["cm"] = {"matrix": _json.loads(out["matrix"]), "tag": out["tag"]}
+
+
+@step("then", r'matrix 为 (\{.*\}) 且 tag 为 "([^"]*)"')
+def then_matrix_exact(ctx, matrix_json, tag):
+    import json as _json
+    assert ctx["cm"]["matrix"] == _json.loads(matrix_json), "matrix 不符: %s" % ctx["cm"]["matrix"]
+    assert ctx["cm"]["tag"] == tag, "tag 不符: %s" % ctx["cm"]["tag"]
+
+
+@step("then", r'matrix 含仓库配置文件全部组 且 tag 为当日 UTC')
+def then_matrix_from_file(ctx):
+    import datetime
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "config", "pool-groups.txt"), encoding="utf-8").read()
+    want = [g.strip() for line in text.splitlines()
+            for g in line.split("#", 1)[0].strip().split(",") if g.strip()]
+    assert ctx["cm"]["matrix"] == {"group": want}, "matrix 未覆盖配置文件全部组"
+    assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
+        "tag 非当日 UTC: %s" % ctx["cm"]["tag"]
+
+
+@step("given", r'语义快照行 (\{.*\})')
+def given_sem_row(ctx, payload):
+    row = json.loads(payload)
+    ctx.setdefault("sem_rows", []).append(row)
+
+
+@step("when", r'以语义快照行加载组 "([^"]+)"')
+def when_load_group_from_sem_rows(ctx, group):
+    import pool_build
+    td = Path(tempfile.mkdtemp(prefix="bdd-sem-"))
+    (td / "snap.json").write_text(json.dumps(
+        {"repositories": ctx.get("sem_rows", [])}, ensure_ascii=False), encoding="utf-8")
+    pools, oversized = pool_build.load_group(str(td / "snap.json"), group, 10000)
+    ctx["lg"] = pools
+
+
+@step("then", r'池内 name 全唯一且共 (\d+) 条含 "([^"]+)" 与 "([^"]+)"')
+def then_sem_names_unique(ctx, n, a, b):
+    names = [e["name"] for e in ctx["lg"]]
+    assert len(names) == int(n) and len(names) == len(set(names)), names
+    assert a in names and b in names, names

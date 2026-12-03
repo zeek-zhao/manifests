@@ -20,7 +20,6 @@ import hashlib
 import json
 import re
 import os
-import hashlib
 import shutil
 import socket
 import subprocess
@@ -158,6 +157,27 @@ def _proj_rel(entry):
     return (entry.get("name") or "repo") + ".git"
 
 
+def _match_entry(pools_man, repo, path=None):
+    """P2-5：清单内仓条目匹配（(name, path) 双键口径）。
+
+    path 给定 → (name, sem_path) 精确匹配；省略 → name 单键。
+    name 命中多行（同仓名多检出目录/双分支行，如 obsidian@main 与 obsidian@markdown）
+    时提示并取首行——restore/mirror/scan 三处口径统一为「首行+警告」。
+    """
+    hits = [m for m in pools_man["repos"] if m.get("name") == repo]
+    if path is not None:
+        hits = [m for m in hits if (m.get("sem_path") or m.get("path")) == path]
+    if not hits:
+        return None
+    if len(hits) > 1:
+        print("WARN 仓 %s 在清单中命中 %d 行（%s）；已取首行（如需指定另一检出目录请反馈池维护者）"
+              % (repo, len(hits),
+                 ", ".join("%s@%s" % ((m.get("sem_path") or m.get("path") or "?"),
+                                      m.get("branch") or "?") for m in hits)),
+              file=sys.stderr)
+    return hits[0]
+
+
 def _git_head(proj_dir):
     """读本地 bare 仓 HEAD commit；失败返回 None。"""
     try:
@@ -212,7 +232,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
                     out_dir.mkdir(parents=True, exist_ok=True)
                     (out_dir / "locked.xml").write_bytes(tf.extractfile(lk[0]).read())
 
-        entry = next((m for m in pools_man["repos"] if m.get("name") == repo), None)
+        entry = _match_entry(pools_man, repo)
         if entry is None:
             raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
                                % (repo, [m.get("name") for m in pools_man["repos"]]))
@@ -435,7 +455,7 @@ def _restore_one(args, repo):
     if _wl_file.exists() and args.out:
         import pool_lfs
         _wl = pool_lfs.parse_whitelist(_wl_file.read_text(encoding="utf-8"))
-        if any(w["group"] == _group_name(args) for w in _wl):
+        if _wl:  # 白名单声明存在 LFS 组即对账（还原产物跨组扁平 projects/，不按组过滤）
             _projects = Path(args.out) / "projects"
             _local = {}
             for _pd in _projects.glob("*.git/lfs/objects"):
@@ -532,7 +552,8 @@ def _list_manifest(image, owner=None):
             GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]),
             headers={"Authorization": "Bearer " + tok, "Accept": accept})).read())
     layer = man["layers"][-1]
-    import tempfile as _tf, tarfile as _tarf
+    import tempfile as _tf
+    import tarfile as _tarf
     with _tf.TemporaryDirectory(prefix="pool-list-") as td:
         blob = _rq.urlopen(_rq.Request(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
                                        headers={"Authorization": "Bearer " + tok})).read()

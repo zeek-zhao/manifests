@@ -64,7 +64,7 @@
 当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/m4 --flat"
 那么 抛出无异常
 而且 落位后 fetch 计数为 0
-而且 落位目录 "{tmp}/m4/a.git" 存在
+而且 落位目录 "{tmp}/m4/zeek-zhao/a.git" 存在
 而且 落位目录 "{tmp}/restore/projects/zeek-zhao/a.git" 不存在
 而且 落位输出含 "零下载"
 
@@ -100,10 +100,12 @@
     而且 还原产物目录 pools-manifest 含仓 [{"name": "docker-sample", "head": "{head}", "origin": "zeek-zhao/docker-sample.git", "sem_path": "sample/docker-sample", "branch": "main", "groups": ["smoke"], "linkfiles": [{"src": ".", "dest": "sample/cpp-sample/docker"}, {"src": ".", "dest": "sample/python-sample/docker"}, {"src": ".", "dest": "sample/java-sample/docker"}, {"src": ".", "dest": "sample/go-sample/docker"}]}] projects 齐 语义字段
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm3 --flat --fetch-base file://{tmp}/mm3/"
     那么 落位输出含 "MIRROR_OK"
+    并且 落位目录 "{tmp}/mm3/zeek-zhao/docker-sample.git" 存在
     并且 pool-manifest.xml 含 path="sample/docker-sample"
+    并且 pool-manifest.xml 含 name="zeek-zhao/docker-sample.git"
     并且 pool-manifest.xml 含 linkfile 4 条
     并且 pool-manifest.xml 含 dest-branch="main"
-    并且 pool-manifest.xml 含 revision="{head}"
+    并且 pool-manifest.xml 含 revision="refs/heads/main"
 
   @SC-M35-04
 场景: SC-M35-04 旧池无语义字段回退纯名兼容
@@ -152,3 +154,17 @@
 场景: SC-M35-09 stage 函数共享符号自洽（F-57 防回归）
     当 导入 pool_build 全模块
     那么 共享符号 _ghcr_token _http_json GHCR_BASE 均为模块属性
+
+  @SC-M35-10
+场景: SC-M35-10 CI 矩阵脚本解析（P2-7 下沉）
+    当 以环境变量 GROUPS="app, network" TAG_IN="20261204" 运行 ci_matrix plan
+    那么 matrix 为 {"group": ["app", "network"]} 且 tag 为 "20261204"
+    当 清空环境变量运行 ci_matrix plan
+    那么 matrix 含仓库配置文件全部组 且 tag 为当日 UTC
+
+  @SC-M35-11
+场景: SC-M35-11 组内重名仓 name 带 owner 消歧（F-58，两仓均保留不丢）
+    假如 语义快照行 {"name": "huchunxu/ros_21_tutorials.git", "groups": ["robot"], "size": 10}
+    并且 语义快照行 {"name": "zeek-zhao/ros_21_tutorials.git", "groups": ["robot"], "size": 20}
+    当 以语义快照行加载组 "robot"
+    那么 池内 name 全唯一且共 2 条含 "huchunxu__ros_21_tutorials" 与 "zeek-zhao__ros_21_tutorials"

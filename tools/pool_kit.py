@@ -7,7 +7,6 @@
 保证 kit 内说明与 ghcr 实际产物一致。
 """
 from pathlib import Path
-import json
 
 HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线）
 ======================================================
@@ -64,7 +63,7 @@ Q2  --repo 报"位于加密层，还原需 --key"？
 A2  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
     --key <私钥> --decoder ./ctd-decoder 再执行。
 
-完整文档：manifests 仓库 docs/00-guide/GUIDE-20261128-017-pool-consume-v1.6.md
+完整文档：manifests 仓库 docs/00-guide/GUIDE-20261128-017-pool-consume-v1.8.md
 """
 
 

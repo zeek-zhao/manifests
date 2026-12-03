@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/_remotes.xml" />
-    <include name="manifests/_hooks.xml" />
+    <include name="manifests/_base.xml" />
 
     <project path="log/EasyLogger" remote="github_https" groups="log,github,visibility-public" name="armink/EasyLogger.git" dest-branch="master" revision="refs/heads/master" />
     <project path="log/easyloggingpp" remote="github_https" groups="log,github,visibility-public" name="abumq/easyloggingpp.git" dest-branch="master" revision="refs/heads/master" />

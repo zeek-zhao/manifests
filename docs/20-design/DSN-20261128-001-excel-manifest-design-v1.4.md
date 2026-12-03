@@ -153,9 +153,9 @@ remote 节点名仍为 `{platform}_{protocol}`，与现有 `_remotes.xml` 兼容
 | `topic`（slug 化） | `generated/by-topic/{slug}.xml` 归组 | 同上 |
 | `platform` | `generated/by-platform/{platform}.xml` 归组 | 文件名即平台名 |
 | 生效协议 | `generated/by-protocol/{protocol}.xml` 归组 | `git`/`https` 两文件 |
-| 全部分类文件 | `manifests/default.xml` `<include>` 索引 | 排序后全量包含，含 `_remotes.xml`/`_hooks.xml` 头 |
+| 全部分类文件 | `manifests/default.xml` `<include>` 索引 | 排序后全量包含，含 `_remotes.xml`/`_base.xml` 头 |
 | `config.quickstart_*` | `manifests/examples/quickstart-*.xml` | 替代生成器内硬编码字典（D1 已确认方案的一部分） |
-| `_hooks.xml` | 静态模板（include `_remotes.xml`） | 不进 Excel，维持现状 |
+| `_base.xml` | 静态模板（include `_remotes.xml`） | 不进 Excel，维持现状 |
 
 ### 7.3 slug 规则（与现 `slugify()` 一致）
 
@@ -264,7 +264,7 @@ remote 节点名仍为 `{platform}_{protocol}`，与现有 `_remotes.xml` 兼容
 
 ## 13. 影响面（第二阶段实施时同步修改）
 
-`tools/generate_manifests.py`（读 Excel + remotes 代理规则 + quickstart 从 config 表读取）、`tools/sync_self_repos.py`（新增）、`tools/enrich_catalog.py`（退役，D6）、`tools/catalog_to_markdown.py`（适配 Excel 或读快照）、`.github/workflows/excel-sync.yml` 与 `excel-validate.yml`（新增，§11）、`.pre-commit-config.yaml`（Excel 校验钩子）、`README.md`、`docs/design.md`、`docs/implementation.md`、`docs/quickstart.md`。
+`tools/generate_manifests.py`（读 Excel + remotes 代理规则 + quickstart 从 config 表读取）、`tools/sync_self_repos.py`（新增）、`tools/enrich_catalog.py`（退役，D6）、`tools/catalog_to_markdown.py`（适配 Excel 或读快照）、`.github/workflows/excel-sync.yml` 与 `excel-validate.yml`（新增，§11）、`.pre-commit-config.yaml`（Excel 校验钩子）、`README.md` 与 design/implementation/quickstart 三份文档（当时为 docs/ 扁平路径，现已迁移至 docs/ 编号目录体系）。
 
 
 ## 14. 变更记录（ISO 风格）

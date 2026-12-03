@@ -20,7 +20,7 @@ import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pool_build import pure_name  # noqa: E402  （命名口径与构建侧一致）
+from pool_registry import pure_name  # noqa: E402  （P2-6：命名口径单一事实源）
 
 def split_hits(entries):
     """分层门禁判定（SC-M21-06/07）：entries=[(tar, encrypted, hit_name)]。

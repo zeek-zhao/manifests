@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/_remotes.xml" />
-    <include name="manifests/_hooks.xml" />
+    <include name="manifests/_base.xml" />
 
     <project path="app/kuaidian" remote="github_https" groups="app,github,visibility-private" name="zeek-zhao/kuaidian.git" dest-branch="main" revision="refs/heads/main" />
     <project path="app/link-manager" remote="github_https" groups="app,github,visibility-private" name="zeek-zhao/linkManager.git" dest-branch="main" revision="refs/heads/main" />
