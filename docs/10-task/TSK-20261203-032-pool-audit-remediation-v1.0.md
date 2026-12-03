@@ -103,3 +103,5 @@
 |---|---|---|
 | v1.0 | 2026-12-03 | 首版：审计整改全量任务排期（含合流提前的顺序偏差说明） |
 | v1.1 | 2026-12-03 | MS-1 执行记录：P0-3 e2e-smoke.yml 重写、P0-1 pool_mirror 子集/复用/fresh/离线复用、installer 落位透传 GROUP_REPOS、BDD 89/89 绿、教训 F-54 mock 重放 |
+
+| v1.2 | 2026-12-03 | MS-2 执行记录：main→ghcr 零冲突合并 7fef821；用户确认后 ghcr→main 合并 956c001 + 删 origin/refactor/image-pool；main CI 门禁绿 |

@@ -172,3 +172,9 @@
 - BDD：pool_mirror.feature SC-M16-06 适配 --repos；新增 SC-M34-01~05（子集落位+未知名防呆/二次复用 SKIP_MIRROR/--fresh 重建 fetch=2/离线复用零 fetch+move/缺仓 MIRROR_SKIP 不回源）→ **89/89 绿**；lint 全过；bash -n/py ast OK。
 - **F-54（新）BDD 多次运行场景 mock 泄漏**：when 步骤 finally 恢复真身导致同场景第二次运行打到真 ghcr（HTTP 403）——修法定式：given 存 `ctx["_fake_*"]`，when 步骤开头重放 fake、finally 恢复真身（防跨场景泄漏）。
 - **F-55（新）场景漏 --flat**：落位断言路径与缺省 `<root>/<组>/` 布局不一致——场景补 --flat。
+
+### A20.3 MS-2 合流（用户确认后执行，2026-12-03）
+
+- 前半：origin/main → image-pool-ghcr 合并 7fef821（**双方变更文件交集为空，零冲突**；main 侧自 fa5d9bd 仅动 Excel/normalize/CI 门禁类文件）；BDD 89/89 回归绿；CI success @ 7fef821。
+- 后半（用户确认「现在合并」+「删除旧分支」）：image-pool-ghcr → main 合并提交 956c001（--no-ff，身份合规 zeek.zhao，BDD 89/89 绿）推 main；远端 refactor/image-pool 分支已删除。
+- main CI 门禁 success @ 956c001；group-pool（池重建）/consumer-kit（kit 重建）链路按排期后台执行，结果见下轮记录。
