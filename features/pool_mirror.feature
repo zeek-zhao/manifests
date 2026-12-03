@@ -147,3 +147,8 @@
     那么 白名单解析为 1 条 登记 组 "smoke"
     当 LFS 对账 已还原映射 "{}"
     那么 LFS 对账结果 ok 为假 且 缺失 0
+
+  @SC-M35-09
+场景: SC-M35-09 stage 函数共享符号自洽（F-57 防回归）
+    当 导入 pool_build 全模块
+    那么 共享符号 _ghcr_token _http_json GHCR_BASE 均为模块属性

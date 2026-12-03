@@ -1833,3 +1833,15 @@ def when_lfs_verify(ctx, mapping):
 def then_lfs_rep(ctx, n):
     assert ctx["lfs_rep"]["ok"] is False and ctx["lfs_rep"]["missing"] == ["x.bin"]
     assert int(n) == 0
+
+
+@step("when", r'导入 pool_build 全模块')
+def when_import_pool_build(ctx):
+    import importlib
+    ctx["pb"] = importlib.import_module("pool_build")
+
+
+@step("then", r'共享符号 (.+) 均为模块属性')
+def then_shared_syms(ctx, names):
+    for n in names.split():
+        assert hasattr(ctx["pb"], n), "pool_build 缺共享符号 %s（F-57 类漏 import）" % n
