@@ -250,15 +250,70 @@ def stage_build(args, entries, image):
                                     Path(args.jwe_pub).resolve())
     (ctx / "pools-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 审计 P1-6：locked.xml（revision=构建期 HEAD SHA）随尾层分发
+    from pool_manifest import build_locked_xml
+    (ctx / "locked.xml").write_text(build_locked_xml(manifest), encoding="utf-8")
     lines = ["FROM scratch"]
     for ent in entries:
         lines.append("COPY pools/%s/%s.tar pools/%s/" % (args.group, ent["name"], args.group))
     lines.append("COPY pools-manifest.json pools/%s/" % args.group)
+    lines.append("COPY locked.xml pools/%s/" % args.group)
     (ctx / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
     sh(["docker", "build", "--no-cache",
         "--provenance=false", "--sbom=false",
         "-t", image, str(ctx)])
     return manifest
+
+
+# ---------------------------------------------------------------- LFS 对象镜像（审计 P1-7）
+
+def stage_lfs(args, entries, image):
+    """LFS 对象镜像构建（白名单驱动）：config/pool-lfs-whitelist.txt 登记该组仓才执行。
+
+    登记仓在构建侧 bare 上 git lfs fetch --all 拉全对象 → pool_lfs.objects_manifest
+    生成 lfs-manifest.json → 与对象 tar 一起打入 <image>-lfs（FROM scratch 单层）。
+    白名单空/该组无登记 → LFS_SKIP（池镜像维持指针语义，互不影响）。
+    全链路实测依赖首个白名单登记仓（见白名单文件头注释）。
+    """
+    import pool_lfs
+    wl_file = Path(__file__).resolve().parent.parent / "config" / "pool-lfs-whitelist.txt"
+    wl = pool_lfs.parse_whitelist(wl_file.read_text(encoding="utf-8")) if wl_file.exists() else []
+    mine = [w for w in wl if w["group"] == args.group]
+    if not mine:
+        print("LFS_SKIP 组 %s 无 LFS 白名单登记" % args.group)
+        return
+    by_repo = {e["name"]: e for e in entries}
+    ctx = Path(args.ctx) / ("%s-lfs" % args.group)
+    obj_dir = ctx / "objects"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    manifest = []
+    for w in mine:
+        repo = w["path"].rsplit("/", 1)[-1].replace(".git", "")
+        ent = by_repo.get(repo)
+        if ent is None:
+            raise RuntimeError("LFS 白名单仓 %s 不在本组池清单中" % w["path"])
+        bare = Path(ent.get("_bare") or ctx / repo / ".git")  # _bare 由 fetch 阶段可选记录
+        if not bare.exists():
+            raise RuntimeError("LFS 白名单仓 %s 的 bare 目录不存在：%s" % (repo, bare))
+        sh(["git", "-C", str(bare), "lfs", "fetch", "--all"])
+        out = sh(["git", "-C", str(bare), "lfs", "ls-files",
+                  "--format=%O\t%s\t%f"], capture=True)
+        items = pool_lfs.objects_manifest(
+            "\n".join("%s * %s %s" % tuple(l.split("\t")) for l in out.strip().splitlines() if l))
+        for it in items:
+            src = bare / "lfs" / "objects" / it["oid"][:2] / it["oid"][2:4] / it["oid"]
+            if not src.exists():
+                raise RuntimeError("LFS 对象缺失（fetch 后仍无）：%s %s" % (repo, it["oid"]))
+            (obj_dir / it["oid"]).write_bytes(src.read_bytes())
+        manifest.extend(dict(it, repo=repo) for it in items)
+    (ctx / "lfs-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    lines = ["FROM scratch", "COPY lfs-manifest.json lfs/", "COPY objects lfs/objects/"]
+    (ctx / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    lfs_image = image.rsplit(":", 1)[0] + "-lfs:" + image.rsplit(":", 1)[1]
+    sh(["docker", "build", "--no-cache", "--provenance=false", "--sbom=false",
+        "-t", lfs_image, str(ctx)])
+    print("LFS_OK %s（%d 对象）" % (lfs_image, len(manifest)))
 
 
 # ---------------------------------------------------------------- encrypt/push/meta

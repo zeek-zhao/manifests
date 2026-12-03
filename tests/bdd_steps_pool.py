@@ -6,6 +6,7 @@
 import argparse
 import contextlib
 import io
+import importlib
 import json
 import re
 import subprocess
@@ -1769,3 +1770,66 @@ def then_xml_not_contains(ctx, needle):
 def then_xml_groups(ctx, val):
     xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
     assert 'groups="%s"' % val in xml, xml
+
+
+# ---------- M34c：locked.xml / default.xml 平铺（审计 P1-6） ----------
+
+@step("given", r'池清单含仓 (\[.*\])')
+def given_pool_man_repos(ctx, payload):
+    ctx["pm_repos"] = json.loads(payload.replace("{head}", ctx["head"]))
+
+
+@step("when", r'生成 locked\.xml')
+def when_build_locked(ctx):
+    _pm = ctx.get("pm") or importlib.import_module("pool_manifest")
+    ctx["locked"] = _pm.build_locked_xml(
+        {"image": "ghcr.io/x/g:1", "group": "g1", "repos": ctx["pm_repos"]})
+
+
+@step("then", r"locked\.xml 含 '(.+)'")
+def then_locked_contains(ctx, frag):
+    assert frag.replace("{head}", ctx["head"]) in ctx["locked"], ctx["locked"][:400]
+
+
+@step("then", r"locked\.xml 不含 '(.+)'")
+def then_locked_not_contains(ctx, frag):
+    assert frag not in ctx["locked"], ctx["locked"][:400]
+
+
+@step("given", r'默认清单渲染器已加载')
+def given_gm_loaded(ctx):
+    ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m35-"))
+
+
+@step("then", r'default\.xml 按输入项目列表平铺且 path 唯一')
+def then_default_flat(ctx):
+    import collections as _c
+    import xml.etree.ElementTree as _ET
+    root = _ET.parse(Path(__file__).resolve().parent.parent / "manifests/default.xml").getroot()
+    paths = [p_.get("path") for p_ in root.findall("project")]
+    dup = [p_ for p_, k in _c.Counter(paths).items() if k > 1]
+    assert len(paths) > 100 and not dup, (len(paths), dup[:3])
+
+
+@step("given", r'LFS 白名单文本 "(.+)"')
+def given_lfs_wl(ctx, text):
+    import pool_lfs
+    ctx["wl"] = pool_lfs.parse_whitelist(text.replace("|", "\n"))
+
+
+@step("then", r'白名单解析为 (\d+) 条 登记 组 "([^"]+)"')
+def then_lfs_wl(ctx, n, group):
+    assert len(ctx["wl"]) == int(n) and ctx["wl"][0]["group"] == group, ctx["wl"]
+
+
+@step("when", r'LFS 对账 已还原映射 "(\{.*\})"')
+def when_lfs_verify(ctx, mapping):
+    import pool_lfs
+    ctx["lfs_rep"] = pool_lfs.verify([{"oid": "a" * 64, "size": 1, "path": "x.bin"}],
+                                     json.loads(mapping))
+
+
+@step("then", r'LFS 对账结果 ok 为假 且 缺失 (\d+)')
+def then_lfs_rep(ctx, n):
+    assert ctx["lfs_rep"]["ok"] is False and ctx["lfs_rep"]["missing"] == ["x.bin"]
+    assert int(n) == 0

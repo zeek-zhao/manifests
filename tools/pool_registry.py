@@ -6,7 +6,7 @@ validate_pools_manifest(man, require_sem=False) -> list[str] 错误列表（空=
 """
 import re
 
-_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _REQUIRED_TOP = ("group", "image", "format", "repos")
 _ENTRY_REQUIRED = ("name", "path")
 
@@ -36,7 +36,7 @@ def validate_pools_manifest(man, require_sem=False):
             errs.append("repos[%d] 重名: %s" % (i, name))
         seen.add(name)
         head = r.get("head")
-        if head and not _HEX40.match(str(head)):
+        if head and not HEX40.match(str(head)):
             errs.append("repos[%d].head 非 40 位十六进制: %r" % (i, head))
         if require_sem and not r.get("sem_path"):
             errs.append("repos[%d].sem_path 缺失（要求语义字段）" % i)

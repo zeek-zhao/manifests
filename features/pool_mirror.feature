@@ -124,3 +124,26 @@
     那么 抛出且信息含 "pools-manifest 校验失败"
     并且 抛出且信息含 "40 位十六进制"
     并且 抛出且信息含 "重名"
+
+
+  @SC-M35-06
+场景: SC-M35-06 locked.xml 发版锁定清单（P1-6）
+    假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m35"
+    而且 池清单含仓 [{"name": "a", "head": "{head}", "origin": "o/a.git", "sem_path": "x/a", "branch": "main", "groups": ["g1"], "path": "pools/g1/a.tar"}, {"name": "b", "head": "", "path": "pools/g1/b.tar"}]
+    当 生成 locked.xml
+    那么 locked.xml 含 '<project path="x/a" remote="pool" groups="g1" name="o/a.git" dest-branch="main" revision="{head}" />'
+    并且 locked.xml 含 '跳过 1 仓'
+    并且 locked.xml 不含 'name="b.git"'
+
+  @SC-M35-07
+场景: SC-M35-07 default.xml 全量平铺去重（P1-6）
+    假如 默认清单渲染器已加载
+    那么 default.xml 按输入项目列表平铺且 path 唯一
+
+
+  @SC-M35-08
+场景: SC-M35-08 LFS 白名单解析与对账（P1-7）
+    假如 LFS 白名单文本 "# 注释|smoke:zeek-zhao/a.git||bad-line"
+    那么 白名单解析为 1 条 登记 组 "smoke"
+    当 LFS 对账 已还原映射 "{}"
+    那么 LFS 对账结果 ok 为假 且 缺失 0

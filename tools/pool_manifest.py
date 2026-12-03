@@ -66,3 +66,38 @@ def render_manifest(projects: Iterable[dict], headers: Iterable[str] = (),
         lines.extend(render_project(project))
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
+
+
+REMOTE_FETCH = "https://github.com/zeek-zhao"
+
+
+def build_locked_xml(pools_man):
+    """审计 P1-6：发版锁定清单 locked.xml —— revision=构建期 40 位 HEAD SHA。
+
+    数据源=组池 pools-manifest（build 侧已回填 sem_path/branch/groups/head）；
+    无有效 head 的仓跳过（locked 语义=只锁定已知 SHA），数量计入注释行。
+    """
+    from pool_registry import HEX40
+    projects, skipped = [], []
+    for r in pools_man.get("repos", []):
+        head = (r.get("head") or "").strip()
+        if not HEX40.match(head):
+            skipped.append(r.get("name"))
+            continue
+        projects.append({
+            "name": r.get("origin") or (r["name"] + ".git"),
+            "path": r.get("sem_path") or r["name"],
+            "remote": "pool",
+            "groups": r.get("groups") or [pools_man.get("group", "pool")],
+            "dest_branch": r.get("branch") or None,
+            "revision": head,
+        })
+    comments = [
+        "locked.xml — 发版锁定清单（审计 P1-6）：revision=构建期 HEAD SHA",
+        "数据源=%s（组 %s）；无 head 记录跳过 %d 仓" % (
+            pools_man.get("image", "?"), pools_man.get("group", "?"), len(skipped)),
+    ]
+    return render_manifest(projects, prelude_lines=[
+        '<remote name="pool" fetch="%s" />' % REMOTE_FETCH,
+        '<default remote="pool" sync-j="4" />',
+    ], comments=comments)

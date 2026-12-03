@@ -34,22 +34,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
-from pool_registry import validate_pools_manifest  # 下载/解密/对账唯一实现
+from pool_registry import validate_pools_manifest
+from pool_config import GHCR_BASE  # 下载/解密/对账唯一实现
 
 
 def _get_pools_man(image):
     """仅拉取尾层 pools-manifest.json（决定目标集合与格式校验）。"""
     from pool_restore import ghcr_token, http_json, http_blob
-    full = image if "://" in image or image.count("/") >= 2 else "ghcr.io/zeek-zhao/" + image
+    _host = GHCR_BASE.split("://", 1)[1]
+    full = image if "://" in image or image.count("/") >= 2 else _host + "/zeek-zhao/" + image
     repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
     ref = full.rsplit(":", 1)[1]
     tok, mode = ghcr_token(repo_path)
     print("token: %s" % mode)
-    man = http_json("https://ghcr.io/v2/%s/manifests/%s" % (repo_path, ref), tok)
+    man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
     tail = man["layers"][-1]
     blob = Path(tempfile.mkdtemp(prefix="pool-mirror-man-")) / "tail.tar"
     try:
-        http_blob("https://ghcr.io/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, blob)
+        http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, blob)
         with tarfile.open(blob) as tf:
             member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
             return repo_path, json.load(tf.extractfile(member))

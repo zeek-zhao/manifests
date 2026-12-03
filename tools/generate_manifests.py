@@ -407,13 +407,27 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         include_index.append(f"generated/by-owner/{owner}.xml")
 
     for path, example in _quickstart_examples(config).items():
-        repo = find_repository(config, example["repo_name"])
+        try:
+            repo = find_repository(config, example["repo_name"])
+        except KeyError:
+            # P1-6 附加防呆：Excel 演进删除/改名仓后 quickstart 引用断链——跳过并告警，不炸全量生成
+            print("WARN: quickstart 示例引用的仓库不在快照中，跳过 %s: %s" % (path, example["repo_name"]))
+            continue
         project = build_project_entry(config, repo, example["protocol"])
         plan[path] = render_xml_manifest([project])
 
-    plan["manifests/default.xml"] = render_index_manifest(
-        sorted(f"manifests/{path}" for path in include_index)
-    )
+    # P1-6：default.xml 改全量平铺（按 path 去重），消费者 repo init 直出全部仓，
+    # 消除 include 索引间接层与历史重复 path；同仓重名（同 name 不同行）直接报错防呆。
+    _seen = {}
+    _flat: List[Dict] = []
+    for repo in config.get("repositories", []):
+        project = build_project_entry(config, repo)
+        if project["path"] in _seen:
+            raise ValueError("default.xml 平铺去重冲突：path 重复 %s（%s / %s）"
+                             % (project["path"], _seen[project["path"]], repo["name"]))
+        _seen[project["path"]] = repo["name"]
+        _flat.append(project)
+    plan["manifests/default.xml"] = render_xml_manifest(_flat)
     return plan
 
 
