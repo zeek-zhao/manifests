@@ -108,10 +108,12 @@ class BuildRenderPlanTest(unittest.TestCase):
 
         default_manifest = plan["manifests/default.xml"]
 
-        # M35 P1-6：default.xml 平铺直接列 projects，不再 include 生成索引（设计锁定）
-        self.assertNotIn('include name="manifests/generated/by-owner', default_manifest)
-        self.assertIn('<project path="code/cpp/bazel_examples"', default_manifest)
-        self.assertIn('<project path="sample/docker-sample"', default_manifest)
+        # D12/B0.6：default.xml 仅放 include（remotes-public + 每个 group 一个分片），
+        # 不再平铺 project；消费侧按所选组拼装。
+        self.assertIn('include name="remotes/remotes-public.xml"', default_manifest)
+        self.assertIn('include name="include/group-common.xml"', default_manifest)
+        self.assertNotIn('<project ', default_manifest)
+        self.assertIn('include name="remotes/remotes-local.xml"', plan["manifests/default-local.xml"])
 
     def test_project_groups_only_contain_groups_platform_topic(self) -> None:
         merged = merge_catalogs([CATALOG_CPP, CATALOG_ZEEK])

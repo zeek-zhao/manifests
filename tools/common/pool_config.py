@@ -55,7 +55,8 @@ IMAGE_REPO = "ghcr.io/" + OWNER + "/manifests"  # F1：统一由 owner 派生，
 KEEP_VERSIONS = int(_g("retention", "keep_versions", 3))     # cleanup_history 每组保留版本数（用户拍板：keep=3）
 
 # --- 阈值 / 并发 / 退避（C-3：集中出处）---
-BIG_REPO_MB = float(_g("thresholds", "big_repo_mb", 500.0))
+BIG_REPO_MB = float(_g("thresholds", "big_repo_mb", 500.0))       # 待 B1 结束删除
+IMAGE_SPLIT_GB = float(_g("thresholds", "image_split_gb", 5.0))   # D7/D8：镜像桶拆分阈值（GB）
 RESTORE_JOBS = int(_g("concurrency", "restore_jobs", 4))
 MIRROR_JOBS = int(_g("concurrency", "mirror_jobs", 4))
 REPO_SYNC_J = int(_g("concurrency", "repo_sync_j", 4))
@@ -151,3 +152,13 @@ def proxy_candidates():
 def kit_files():
     """随 kit 分发的脚本/二进制清单（原 installer KIT_FILES 字符串）。"""
     return [str(x) for x in _g("kit", "files", [])]
+
+
+def installer_version():
+    """B4.5：installer 版本号（config.yaml installer.version，唯一来源）。"""
+    return str(_g("installer", "version", "v1.3"))
+
+
+def kit_tag():
+    """B4.5/D13：kit 镜像固定 tag（stable 指向最新）。"""
+    return str(_g("installer", "kit_tag", "kit"))

@@ -25,12 +25,25 @@
     而且 含 "镜像池" 且含 "pool_mirror"
 
   @SC-M19-04
-  场景: pool-consume 手册与 kit README 引用一致
+  场景: pool-consume 手册与 kit README 引用一致（B5 活跃文档）
     当 检查 pool-consume 手册文本
-    那么 含 "manifests:<组>" 且含 "可用镜像清单" 且不含 "manifests-pool-"
+    那么 含 "--dry-run" 且含 "一键还原" 且不含 "manifests-pool-"
 
   @SC-M19-05
   场景: 组清单覆盖快照全集
     假如 快照组全集 ["ai", "app", "blog", "devops", "esp", "linux", "log", "openharmony", "qt", "raspberrypi", "rk", "robot", "smoke", "tools", "vue"]
     当 读取组清单文件
     那么 组集合与快照全集一致
+
+  @SC-B5-01
+  场景: B5 活跃文档恰 5 份且归档完整（B5.1/B5.2）
+    那么 docs 活跃文档恰 5 份且各在册
+    而且 归档目录含全部历史 md 且 catalog 在内
+
+  @SC-B5-02
+  场景: B5 一键还原文档无容器镜像字样且含三示例（B5.1）
+    那么 一键还原文档无禁用词且含三个填写示例
+
+  @SC-B5-03
+  场景: B5 活跃文档清除旧结论（B5.3）
+    那么 活跃文档无 flat 与 --repos 与按组分镜像旧结论

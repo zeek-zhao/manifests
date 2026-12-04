@@ -8,13 +8,18 @@
   3. 代码下载与 tar 打包在同一进程内原子完成，明文 clone 目录用完即删。
 
 阶段（CI 每步调用一个阶段；本地可 --stage all）：
-  fetch    逐仓原子 clone --mirror -> tar -> sha256 -> clone 即删；大仓(>500MB)单独拎出不入池（D3）
-  build    pools-manifest.json + Dockerfile(FROM scratch 每仓一层) + docker build（止步本地明文镜像）
-  encrypt  containerd import --no-unpack -> ctr-enc encrypt 定向加密 private 层 -> layerinfo 校验
+  fetch    B1/D8：git init --bare + fetch --prune 显式 refspec（仅 heads/tags，剥离 refs/pull/*）
+           → 确定性 tar(--sort/mtime@0/owner0) → sha256 → clone 即删；全量克隆不浅仓。
+           B1.5/D7：桶>5GB 摘最大仓独立镜像；单仓超限全量例外（D8，允许>5GB）。
+  build    pools-manifest.json + Dockerfile(FROM scratch 每仓一层) + docker build（复用 layer cache）。
+           D9：不生成/不打包 locked.xml，一律跟随分支最新。同内容→同 digest（E10）。
+  encrypt  containerd import --no-unpack -> ctr-enc encrypt 加密 private 层 -> layerinfo 校验。
+           D3：私有仓一律 private 镜像，整镜像加密；公开镜像零加密层。
   push     红线自检（encrypted 层全部带 ENCRYPTION）-> ctr-enc images push ghcr
   meta     从 ghcr 取加密层 descriptor -> genpayload(go) -> payloads/ -> -meta 明文小镜像 -> docker push
            （meta 镜像公开无妨：payload 只含公钥参数与 digest，不含机密；消费侧零 go 依赖）
 
+维度：B1 起主流程按 --image 分桶（D6 组与镜像解耦）；--group 保留至 B2 切 CI 后删除。
 依赖：docker、git；encrypt/push/meta 阶段另需 containerd 静态二进制 + ctr-enc(imgcrypt v2)。
 凭据：仅环境变量 GH_PAT（不落日志、不写入任何文件）。
 """
@@ -42,6 +47,7 @@ import re
 import time
 import base64
 import urllib.request
+from collections import defaultdict
 from pathlib import Path
 
 from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
@@ -49,7 +55,8 @@ from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口�
 
 from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BIG_REPO_MB, BUILD_CTX,
                          JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH,
-                         lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name)
+                         lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name,
+                         IMAGE_SPLIT_GB)
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
 
@@ -168,6 +175,123 @@ def load_group(snapshot_path, group, big_mb):
     return pools, oversized
 
 
+# ---------------------------------------------------------------- B1：image 维度构建
+
+def _entry_from_row(r, image):
+    """快照行 → 池条目（origin 为主键；name 用纯名作 tar 内文件名）。"""
+    size = r.get("仓库大小(MB)")
+    try:
+        size = float(size)
+    except (TypeError, ValueError):
+        size = 0.0
+    return {
+        "name": pure_name(r),
+        "origin": str(r.get("name") or "").strip(),  # 全链主键（B0）
+        "image": image,
+        "platform": r.get("platform", "github"),
+        "encrypted": str(r.get("仓库属性", "")).strip() == "private",
+        "size_mb": size,
+        "purpose": str(r.get("purpose") or "").strip(),
+        "path": str(r.get("path") or "").strip(),
+        "branch": str(r.get("branch") or "").strip(),
+        "groups": list(r.get("groups") or []),
+        "linkfiles": list(r.get("linkfiles") or []),
+    }
+
+
+def load_image(snapshot_path, image):
+    """B1.1/D6：按 image 列分桶；同 origin 多行只打一份 tar（D7/E9 obsidian 两 path）。
+
+    返回 (entries, dup_paths)：entries 每 origin 唯一（首行的 path 为主检出路径），
+    dup_paths 记录同 origin 的其余 path，由 build_pools_manifest 产出第二/多个 project。
+    """
+    data = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
+    entries, dup_paths = [], defaultdict(list)
+    seen_origin = {}
+    for r in data["repositories"]:
+        img = str(r.get("image") or "").strip()
+        if not img or img != image:
+            continue
+        ent = _entry_from_row(r, image)
+        origin = ent["origin"]
+        if origin in seen_origin:
+            dup_paths[origin].append({"path": ent["path"], "branch": ent["branch"],
+                                      "name": ent["name"]})
+            continue
+        seen_origin[origin] = ent
+        entries.append(ent)
+    # 纯名重名带 owner 消歧（仅 tar 内文件名，不影响 origin 主键）
+    dup = defaultdict(int)
+    for e in entries:
+        dup[e["name"]] += 1
+    for e in entries:
+        if dup[e["name"]] > 1 and e["origin"]:
+            e["name"] = e["origin"].rstrip(".git").replace("/", "__") if e["origin"].endswith(".git") \
+                else e["origin"].replace("/", "__")
+    for e in entries:
+        e["dup_paths"] = dup_paths.get(e["origin"], [])
+    return entries, dict(dup_paths)
+
+
+def detect_submodules(bare_dir):
+    """B6/E12：检测裸仓 HEAD 树是否含 .gitmodules（子模块仓）。
+
+    返回子模块路径列表；空列表=无子模块。构建侧据此告警，消费侧文档提示——
+    子模块引用不会随单仓 tar 自动拉取，必须显式告警而不是静默失败。
+    """
+    try:
+        r = subprocess.run(["git", "-C", str(bare_dir), "show", "HEAD:.gitmodules"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if r.returncode != 0:
+            return []
+        text = r.stdout.decode(errors="replace")
+        return re.findall(r"^\s*path\s*=\s*(.+?)\s*$", text, re.M)
+    except (OSError, ValueError):
+        return []
+
+
+def bucket_content_key(entries):
+    """B1.4 内容 hash：桶内 (origin, commit/head) 集合的确定性摘要。
+
+    与上一版一致则跳过 fetch/build/push，只做 tag 维护（E10）。head 尚未 fetch 时
+    以 origin+branch 作为稳定代理键（fetch 后 stage_fetch 回填 head 再算一次）。
+    """
+    parts = []
+    for e in sorted(entries, key=lambda x: x.get("origin", "")):
+        head = e.get("head") or ("branch:" + str(e.get("branch") or ""))
+        parts.append("%s@%s" % (e.get("origin", ""), head))
+    raw = "|".join(parts).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def should_skip_bucket(prev_key, cur_key):
+    """B1.4/E10：上一版与当前 content key 一致 → SKIP（打印原因由调用方负责）。"""
+    return bool(prev_key) and prev_key == cur_key
+
+
+def split_oversized_bucket(entries, threshold_gb, measured_mb=None):
+    """B1.5/D7：桶体积>阈值 → 摘出最大仓独立成镜像；单仓超限则全量例外（D8/E7/E8）。
+
+    measured_mb: {origin: 实测 MB}（裸仓实测优先）；缺省用条目 size_mb 估值。
+    返回 (rest, split_out)：split_out 为 [{"entry":e, "reason":str, "standalone":bool}]。
+    """
+    total = 0.0
+    mb = measured_mb or {}
+    for e in entries:
+        total += mb.get(e["origin"], e.get("size_mb", 0.0) or 0.0)
+    limit = threshold_gb * 1024
+    if total <= limit or not entries:
+        return entries, []
+    biggest = max(entries, key=lambda e: mb.get(e["origin"], e.get("size_mb", 0.0) or 0.0))
+    biggest_mb = mb.get(biggest["origin"], biggest.get("size_mb", 0.0) or 0.0)
+    rest = [e for e in entries if e["origin"] != biggest["origin"]]
+    standalone = biggest_mb > limit
+    reason = ("单仓 %.1fMB 超限，全量独立镜像（D8 例外，允许>%.0fGB）"
+              % (biggest_mb, threshold_gb)) if standalone else \
+             ("桶 %.1fMB 超限，摘最大仓 %s 独立（D7）" % (total, biggest["name"]))
+    return rest, [{"entry": biggest, "reason": reason, "standalone": standalone}]
+
+
 # ---------------------------------------------------------------- fetch
 
 def stage_fetch(args, entries):
@@ -191,17 +315,26 @@ def stage_fetch(args, entries):
             # mirror clone 的 fetch 路径不走 smudge，SKIP_SMUDGE 不够——必须直接禁用
             # filter.lfs.*（runner 预装 git-lfs 时 filter-process 会因上游 LFS 404 炸掉 clone）。
             # 重试 3 次；仍失败则降级跳过该仓并记入 manifest.skipped（不炸整组）。
+            # B1.2/D8/E13：显式 refspec 只拉 heads+tags，禁止 refs/pull/*（PR ref 剥离、
+            # 体积下降）；全量克隆（不再 --depth/浅仓）。symbolic-ref HEAD 指向 manifest branch。
+            branch = ent.get("branch") or "main"
             err = None
             for attempt in range(3):
-                r = subprocess.run(
-                    ["git",
-                     "-c", "filter.lfs.process=",
-                     "-c", "filter.lfs.smudge=cat",
-                     "-c", "filter.lfs.required=false",
-                     "-c", "http.version=HTTP/1.1",
-                     "clone", "--mirror", "--quiet", auth, str(bare)],
-                    env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"},
-                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                cmds = [
+                    ["git", "-c", "http.version=HTTP/1.1", "init", "--bare", "--quiet", str(bare)],
+                    ["git", "-C", str(bare),
+                     "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=cat",
+                     "-c", "filter.lfs.required=false", "-c", "http.version=HTTP/1.1",
+                     "fetch", "--prune", "--quiet", auth,
+                     "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+                    ["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/" + branch],
+                ]
+                for cmd in cmds:
+                    r = subprocess.run(
+                        cmd, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"},
+                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    if r.returncode != 0:
+                        break
                 if r.returncode == 0:
                     err = None
                     break
@@ -215,14 +348,23 @@ def stage_fetch(args, entries):
                 skipped.append({"name": ent["name"], "url": url, "reason": err})
                 continue
             head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True)
+            # B6/E12：子模块仓告警——子模块引用不随单仓 tar 自动拉取，显式告警不静默失败。
+            subs = detect_submodules(bare)
+            if subs:
+                ent["submodule_warning"] = ("仓库 %s 含子模块 %s；子模块内容不在本池分发范围，"
+                                            "检出后需另行处理" % (ent["name"], ", ".join(subs)))
+                print("  警告[E12 子模块]: %s" % ent["submodule_warning"])
             tmp = tars / ("%s.tar.tmp" % ent["name"])
             final = tars / ("%s.tar" % ent["name"])
             # 产物 = mirror bare 本体（M15：下载对象从 HEAD 快照改为仓库镜像，
             # 消费侧解压落位后 repo 可直接 file:// 指向；clone 已禁用 lfs filter，
             # 指针文件原样入池，打包本身不触发任何 git filter）。
             ent["head"] = head
+            # B1.3/E10：确定性打包——同内容 → 同 digest（--sort/mtime@0/owner0/group0/numeric）。
             with open(tmp, "wb") as fh:
-                subprocess.run(["tar", "-C", str(bare), "-cf", "-", "."],
+                subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0",
+                                "--group=0", "--numeric-owner",
+                                "-C", str(bare), "-cf", "-", "."],
                                stdout=fh, check=True)
             tmp.rename(final)  # 原子落盘：tar 完整写完才出现在正式路径
             digest = hashlib.sha256(final.read_bytes()).hexdigest()
@@ -238,6 +380,8 @@ def stage_fetch(args, entries):
         print("  跳过 %d 仓：%s" % (len(skipped), ", ".join(s["name"] for s in skipped)))
     (ctx / "heads.json").write_text(json.dumps(heads, indent=2), encoding="utf-8")
     (ctx / "skipped.json").write_text(json.dumps(skipped, ensure_ascii=False, indent=2), encoding="utf-8")
+    # B1.4/E10：记录桶内容 key（fetch 后 head 已回填），供 CI 跨周判定 SKIP。
+    (ctx / "content-key.txt").write_text(bucket_content_key(fetched), encoding="utf-8")
     leftovers = [p.name for p in ctx.rglob("*") if p.is_dir() and p.name.startswith("pool-clone-")]
     if leftovers:
         raise RuntimeError("原子性审计失败：clone 目录残留 %s" % leftovers)
@@ -272,6 +416,8 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
                 "branch": ent.get("branch", ""),
                 "groups": ent.get("groups", []),
                 "linkfiles": ent.get("linkfiles", []),
+                # B6/E12：子模块告警随池分发，消费侧可见（不静默失败）
+                "submodule_warning": ent.get("submodule_warning", ""),
             }
             for i, ent in enumerate(entries)
         ],
@@ -293,16 +439,14 @@ def stage_build(args, entries, image):
                                     Path(args.jwe_pub).resolve())
     (ctx / "pools-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    # 审计 P1-6：locked.xml（revision=构建期 HEAD SHA）随尾层分发
-    from pool_manifest import build_locked_xml
-    (ctx / "locked.xml").write_text(build_locked_xml(manifest), encoding="utf-8")
+    # D9/B1.6：不再生成/打包 locked.xml —— 一律跟随分支最新，无固定 SHA。
     lines = ["FROM scratch"]
     for ent in entries:
         lines.append("COPY pools/%s/%s.tar pools/%s/" % (args.group, ent["name"], args.group))
     lines.append("COPY pools-manifest.json pools/%s/" % args.group)
-    lines.append("COPY locked.xml pools/%s/" % args.group)
     (ctx / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    sh(["docker", "build", "--no-cache",
+    # B1/E10：同内容复用 layer cache（去掉 --no-cache，确定性 tar 保证同内容同 digest）。
+    sh(["docker", "build",
         "--provenance=false", "--sbom=false",
         "-t", image, str(ctx)])
     return manifest
@@ -357,7 +501,7 @@ def stage_lfs(args, entries, image):
     lines = ["FROM scratch", "COPY lfs-manifest.json lfs/", "COPY objects lfs/objects/"]
     (ctx / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
     lfs_image = image.rsplit(":", 1)[0] + "-lfs:" + image.rsplit(":", 1)[1]
-    sh(["docker", "build", "--no-cache", "--provenance=false", "--sbom=false",
+    sh(["docker", "build", "--provenance=false", "--sbom=false",
         "-t", lfs_image, str(ctx)])
     print("LFS_OK %s（%d 对象）" % (lfs_image, len(manifest)))
 
@@ -465,7 +609,7 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
     (ctx / "Dockerfile.meta").write_text("\n".join(mlines) + "\n", encoding="utf-8")
     if meta_image is None:
         meta_image = image + "-meta"
-    sh(["docker", "build", "--no-cache",
+    sh(["docker", "build",
         "--provenance=false", "--sbom=false",
         "-t", meta_image, "-f", str(ctx / "Dockerfile.meta"), str(ctx)])
     sh(["docker", "push", meta_image])
@@ -522,7 +666,9 @@ STAGES = ["fetch", "build", "encrypt", "push", "meta"]
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--group", required=True)
+    # B1/B2：构建维度由 group 迁到 image（D6 组与镜像解耦）。--group 保留至 B2 切 CI 后删除。
+    p.add_argument("--group", default=None)
+    p.add_argument("--image", default=None, help="B1：按 image 列分桶构建（优先于 --group）")
     p.add_argument("--snapshot", default=SNAPSHOT_PATH)
     p.add_argument("--ctx", default=BUILD_CTX)
     p.add_argument("--tag", default=DEFAULT_TAG, help="日期 tag（缺省 UTC 当日）")
@@ -532,11 +678,28 @@ def main(argv=None):
     p.add_argument("--ctr-enc", default=CTR_ENC)
     p.add_argument("--address", default=CONTAINERD_SOCKET)
     args = p.parse_args(argv)
+    if not args.image and not args.group:
+        p.error("必须指定 --image 或 --group（B1 起推荐 --image）")
 
-    entries, oversized = load_group(args.snapshot, args.group, args.big_mb)
+    dim = args.image or args.group  # tag 维度名（image 模式下 = image 名）
+    # B1/B2：所有 stage 的 ctx 子目录与 tag 维度统一用 dim（image 名），
+    # 避免 image 模式下 args.group=None 导致 out/pool/None。
+    args.group = dim
+    oversized = []
+    if args.image:
+        # B1/D6：按 image 列分桶；同 origin 多行只打一份 tar（多 path 记 dup_paths）。
+        entries, _dup_paths = load_image(args.snapshot, args.image)
+        # B1.5/D7：桶体积超阈值 → 摘最大仓独立镜像（裸仓实测优先，此处先按估值）。
+        entries, split_out = split_oversized_bucket(entries, IMAGE_SPLIT_GB)
+        for so in split_out:
+            oversized.append({"name": so["entry"]["name"],
+                              "size_mb": so["entry"].get("size_mb", 0),
+                              "reason": so["reason"]})
+    else:
+        entries, oversized = load_group(args.snapshot, args.group, args.big_mb)
     if not entries and args.stage in ("all", "fetch", "build"):
-        raise RuntimeError("组 %s 无条目" % args.group)
-    refs = tags_for(args.group, args.tag)
+        raise RuntimeError("%s %s 无条目" % ("image" if args.image else "组", dim))
+    refs = tags_for(dim, args.tag)
     image = refs["pool_date"]
     stages = STAGES if args.stage == "all" else [s.strip() for s in args.stage.split(",")]
     for s in stages:

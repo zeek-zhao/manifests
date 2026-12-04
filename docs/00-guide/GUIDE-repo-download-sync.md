@@ -1,0 +1,104 @@
+# repo 下载与同步指南
+
+面向只走标准 `repo` 流程的使用者：用 `repo init/sync` 按清单维度下载代码。若机器能正常访问代码托管平台且不需要一键还原，从这本开始即可。
+
+> 离线/受限网络、需要用一键脚本还原的读者，请看 [一键还原使用指南](GUIDE-restore-oneclick.md)。
+> 需要改 Excel、重新生成清单的维护者，请看 [Excel 到清单的更新流程](GUIDE-excel-to-manifest.md)。
+
+## 1. 安装 repo 工具
+
+```bash
+mkdir -p ~/.bin
+curl https://storage.googleapis.com/git-repo-downloads/repo > ~/.bin/repo
+chmod a+x ~/.bin/repo
+export PATH="$HOME/.bin:$PATH"
+```
+
+若 `storage.googleapis.com` 不可达，改用镜像源：
+
+```bash
+curl https://mirrors.tuna.tsinghua.edu.cn/git-repo/download/repo > ~/.bin/repo
+# 或
+curl https://aosp.tuna.tsinghua.edu.cn/tools/repo > ~/.bin/repo
+chmod a+x ~/.bin/repo
+```
+
+也可通过系统包管理器安装（版本可能偏旧，能用即可）：`apt install repo`（Ubuntu/Debian）、`brew install repo`（macOS）。安装后 `repo --version` 有输出即可。若安装遇到 Python 依赖问题，优先用上面的单文件 `repo` 脚本（自带 Python 3 运行环境即可）。
+
+配置 Git 身份与 HTTPS 凭证（全站 HTTPS remote，SSH 已退役）：
+
+```bash
+git config --global user.name "your-name"
+git config --global user.email "your-email@example.com"
+# HTTPS 凭证写入 ~/.netrc（权限 600），见 README「配置 Git 凭证管理」
+```
+
+## 2. 清单维度
+
+所有清单由 `tools/generate/generate_manifests.py` 从 `config/data/manifests.xlsx` 生成，位于 `manifests/` 下。清单采用 include 化结构：`manifests/default.xml` 只放 include，各分组在 `manifests/include/group-<g>.xml`，远端定义在 `manifests/remotes/`。
+
+| 维度 | 清单文件 | 适用场景 |
+|---|---|---|
+| 默认（全量 include） | `manifests/default.xml` | 拉全部分组 |
+| 自有仓 | `manifests/generated/by-owner/zeek-zhao.xml` | 只下 `zeek-zhao/` 前缀的自有代码 |
+| 按平台 | `manifests/generated/by-platform/*.xml` | 只拉某平台仓 |
+| 最小示例 | `manifests/examples/quickstart-*.xml` | 单仓首次体验 |
+
+不手工改生成物；要增删仓库或改维度，改 Excel 后按 [Excel 到清单的更新流程](GUIDE-excel-to-manifest.md) 重新生成。
+
+## 3. 标准 init / sync（远端清单）
+
+```bash
+tmpdir=$(mktemp -d); cd "$tmpdir"
+
+# 默认全量
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/default.xml
+
+# 或：只拉自有仓
+repo init -u https://github.com/zeek-zhao/manifests.git -b main \
+  -m manifests/generated/by-owner/zeek-zhao.xml
+
+repo sync -c -j30                       # 全量同步，-j 按 CPU 调
+repo sync -c -j30 sample/docker-sample  # 只同步指定项目
+```
+
+## 4. 本地清单离线同步
+
+一键还原落位后会在 `mirror/` 生成 `default-local.xml`（远端指向本地 `file://`）。本地清单初始化**必须**带 `--no-clone-bundle`，避免 `repo` 尝试下载 bundle：
+
+```bash
+cd "$tmpdir"
+repo init -u file://$HOME/mirror/.repo/manifests -b main \
+  -m default-local.xml --no-clone-bundle
+repo sync -c -j$(nproc)
+
+# 单仓也可直接本地克隆
+git clone file://$HOME/mirror/<owner>/<repo>.git
+```
+
+> 初次用本地清单走 `--reference` 复用最小骨架，更新用本地清单 + 本地远端，两者共用同一份项目分片，不需要维护两套。
+
+## 5. 常用命令
+
+```bash
+repo sync -j$(nproc)                    # 并行同步
+repo sync -c -j30                       # 仅当前 manifest 分支，减少下载
+repo list -f                            # 查看项目与路径
+repo diffmanifests old.xml new.xml      # 比较两份清单
+repo forall -c 'git status'             # 对所有仓执行命令
+```
+
+## 6. FAQ
+
+- **认证错误**：HTTPS 模式确认 `~/.netrc` token 有效、权限 600；清理旧凭证 `git credential-cache exit && rm -f ~/.git-credentials` 后重试。
+- **只想下自己的代码**：用 `manifests/generated/by-owner/zeek-zhao.xml`，不必拉全量。
+- **某仓拉取失败**：先 `repo sync -c --force-sync <project>`；仍失败查该仓 platform/权限。
+- **离线/受限网络**：标准流程走不通时改用镜像池加密分发——由 `pool_restore.py` 还原、`pool_mirror.py` 落位（见 [一键还原使用指南](GUIDE-restore-oneclick.md)），落位后仍回到 `repo` 工作流。
+- **大仓与超大仓**：构建侧按体积分桶，超过阈值摘出最大仓独立成分发包，不使用浅克隆。
+
+## 参考
+
+- [一键还原使用指南](GUIDE-restore-oneclick.md)
+- [Excel 到清单的更新流程](GUIDE-excel-to-manifest.md)
+- [配置参考](GUIDE-config-reference.md)
+- [整体设计](../../20-design/DSN-overview.md)

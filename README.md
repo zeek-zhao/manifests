@@ -5,18 +5,19 @@
 1. **标准 repo 路径**：直接 `repo init/sync` 拉清单里的仓库（联网、按维度选清单）。
 2. **镜像池路径**：把仓库组打包成 ghcr 加密镜像，离线/受限网络下一键脚本还原 + 本地落位后仍可用 repo 同步。
 
-整体定位、数据流、模块边界与扩展点见 [整体设计文档](docs/20-design/DSN-20261204-002-project-overview-v1.0.md)。
+整体定位、数据流、模块边界与扩展点见 [整体设计文档](docs/20-design/DSN-overview.md)。
 
-## 四本手册（按角色入口）
+## 五份活跃文档（按角色入口）
 
-| 手册 | 受众 | 解决什么 |
+| 文档 | 受众 | 解决什么 |
 |---|---|---|
-| [M1 常规 repo 下载与同步](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) | 标准 repo 用户 | 清单维度选择、init/sync、常用命令、FAQ |
-| [M2 加密镜像一键还原（简版）](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.3.md) | 离线/受限网络用户 | 一键脚本、参数、产物；不展开加密原理 |
-| [M3 Excel 维护与 manifest 自动更新](docs/00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) | 管理者/维护者 | 改表→重新生成→快照门禁；自有仓（狗肉库）筛选 |
-| [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md) | 配置者/二次开发者 | config.yaml 逐项字典、env 覆写、密钥路径约定 |
+| [repo 下载与同步](docs/00-guide/GUIDE-repo-download-sync.md) | 标准 repo 用户 | 清单维度选择、init/sync、常用命令、FAQ |
+| [一键还原使用指南](docs/00-guide/GUIDE-restore-oneclick.md) | 离线/受限网络用户 | 一键脚本、参数、产物、三种填写示例 |
+| [Excel 到清单的更新流程](docs/00-guide/GUIDE-excel-to-manifest.md) | 管理者/维护者 | 改表→重新生成→快照门禁；image 机器列 |
+| [配置参考](docs/00-guide/GUIDE-config-reference.md) | 配置者/二次开发者 | config.yaml 逐项字典、默认值、改动影响 |
+| [整体设计](docs/20-design/DSN-overview.md) | 全体 | 定位/数据流/分桶/落位/两阶段流程图 |
 
-> 另有 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)（脚本级细节）与 [生产运维手册](docs/00-guide/GUIDE-20261204-008-key-lifecycle-v1.8.md)（密钥全生命周期/触发/巡检）。
+> 历史任务书、计划、日志、参考与旧版手册已归入 `docs/90-archive/`（不删除，仅供追溯）。
 
 ## 快速使用
 
@@ -28,7 +29,7 @@ repo sync -j30
 
 ## 镜像池（ghcr 公开分发）
 
-全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit`（消费侧经 registry API 解包；含 pool_restore/pool_mirror/kit_pull/ctd-decoder）。详见 [M2](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.3.md)。
+全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit`（消费侧经 registry API 解包；含 pool_restore/pool_mirror/kit_pull/ctd-decoder）。详见 [M2](docs/00-guide/GUIDE-restore-oneclick.md)。
 
 ## 目录说明
 
@@ -45,7 +46,7 @@ cd /path/to/manifests
 python3 tools/generate/generate_manifests.py --excel            # 从 Excel 生成 manifests/
 python3 tools/generate/generate_manifests.py --excel --check
 python3 tools/generate/validate_manifests_xlsx.py              # Excel 结构与规则校验
-python3 tools/generate/catalog_to_markdown.py                  # 重生成 docs/catalog.md
+python3 tools/generate/catalog_to_markdown.py                  # 重生成 docs/90-archive/catalog.md
 GH_TOKEN=<PAT> python3 tools/sync/sync_self_repos.py --dry-run  # 自有仓库事实同步（预览）
 GH_TOKEN=<PAT> python3 tools/sync/stats_report.py               # 动态统计 sheet 与图表刷新
 GH_TOKEN=<PAT> python3 tools/sync/autofill_repos.py [--repo owner/repo.git]  # 新仓库空字段自动填充
@@ -54,11 +55,11 @@ pre-commit run --all-files
 
 ### 工具链一览（构建链 / 消费链）
 
-所有可调参数（registry、owner、并发、退避、阈值、路径、清单、凭证环境变量名）集中在 [`config/config.yaml`](config/config.yaml)，脚本统一经 `tools/common/pool_config.py` 读取；逐项配置说明见 [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md)，脚本级细节见 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)。
+所有可调参数（registry、owner、并发、退避、阈值、路径、清单、凭证环境变量名）集中在 [`config/config.yaml`](config/config.yaml)，脚本统一经 `tools/common/pool_config.py` 读取；逐项配置说明见 [配置参考](docs/00-guide/GUIDE-config-reference.md)。
 
 | 环节（目录） | 关键脚本 | 输入 → 输出 |
 |---|---|---|
-| 生成校验链 `tools/generate/` | `generate_manifests.py` / `validate_manifests_xlsx.py` / `catalog_to_markdown.py` / `check_snapshot_sync.py` / `check_md_links.py` / `ci_matrix.py` | xlsx/snapshot → `manifests/*.xml` + `docs/catalog.md` + 门禁 |
+| 生成校验链 `tools/generate/` | `generate_manifests.py` / `validate_manifests_xlsx.py` / `catalog_to_markdown.py` / `check_snapshot_sync.py` / `check_md_links.py` / `ci_matrix.py` | xlsx/snapshot → `manifests/*.xml` + `docs/90-archive/catalog.md` + 门禁 |
 | GitHub 事实同步 `tools/sync/` | `sync_self_repos.py` / `autofill_repos.py` / `stats_report.py` | GitHub REST → xlsx（需 `GH_TOKEN`） |
 | 构建链 `tools/build/` | `pool_build.py`（fetch→build→encrypt→push→meta）/ `pool_scan.py`（构建期门禁）/ `pool_cleanup.py` / `pool_kit.py` / `pool-tools/` | 快照 + config → ghcr 组池镜像 |
 | 消费链 `tools/consume/` | `pool-installer.sh`（交互编排）/ `pool_restore.py` / `pool_mirror.py` / `kit_pull.py` | 组镜像 → `projects/<origin>.git` → 本地 mirror + repo XML |
@@ -85,7 +86,7 @@ pre-commit run --all-files
 - pretty-format-json：统一 JSON 格式（2 空格，保持原 key 顺序，中文直出不转义）
 - 本地钩子 generate-manifests-excel-check：Excel 数据源生成一致性检查
 - 本地钩子 validate-manifests-xlsx：config/data/manifests.xlsx 结构与规则校验
-- 本地钩子 catalog-markdown-check：docs/catalog.md 与 Excel 数据一致
+- 本地钩子 catalog-markdown-check：docs/90-archive/catalog.md 与 Excel 数据一致
 
 首次安装与启用：
 
@@ -111,7 +112,7 @@ pre-commit autoupdate
 
 ## 配置 Git 凭证管理
 
-> repo 安装/init/sync 流程与常用命令见 [M1 常规 repo 下载与同步手册](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md)；本节只保留 HTTPS 凭证配置（全站 HTTPS，SSH 已退役）。
+> repo 安装/init/sync 流程与常用命令见 [M1 常规 repo 下载与同步手册](docs/00-guide/GUIDE-repo-download-sync.md)；本节只保留 HTTPS 凭证配置（全站 HTTPS，SSH 已退役）。
 
 如果你使用 HTTPS 拉取仓库，建议配置凭证管理，避免频繁输入用户名密码。
 
@@ -147,12 +148,12 @@ EOF
 
 ## 参考文档
 
-- [使用说明（清单结构/字段含义/同步流程/统计表）](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md)
-- [快速上手](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md)
-- [Repo 清单关键字参考](docs/60-reference/REF-20261128-004-manifest-keywords-v1.0.md)
-- [架构与设计](docs/60-reference/REF-20261128-002-architecture-v1.0.md)
-- [实现要点](docs/60-reference/REF-20261128-003-implementation-notes-v1.0.md)
-- [pre-commit 钩子说明](docs/60-reference/REF-20261128-001-pre-commit-v1.0.md)
+- [使用说明（清单结构/字段含义/同步流程/统计表）](docs/00-guide/GUIDE-repo-download-sync.md)
+- [快速上手](docs/00-guide/GUIDE-repo-download-sync.md)
+- [Repo 清单关键字参考（归档）](docs/90-archive/60-reference/REF-20261128-004-manifest-keywords-v1.0.md)
+- [架构与设计（归档）](docs/90-archive/60-reference/REF-20261128-002-architecture-v1.0.md)
+- [实现要点（归档）](docs/90-archive/60-reference/REF-20261128-003-implementation-notes-v1.0.md)
+- [pre-commit 钩子说明（归档）](docs/90-archive/60-reference/REF-20261128-001-pre-commit-v1.0.md)
 - [Git Repo - Google](https://gerrit.googlesource.com/git-repo/)
 - [Repo 清单格式文档](https://gerrit.googlesource.com/git-repo/+/HEAD/docs/manifest-format.md)
 - [Android 官方 Repo 命令参考资料](https://source.android.com/source/using-repo?hl=zh-cn)

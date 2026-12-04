@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="qt/DBoS-Desktop" remote="github_https" groups="qt,github,visibility-public" name="cocowts/DBoS-Desktop.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qt/QWidgetDemo" remote="github_https" groups="qt,github,visibility-public" name="feiyangqingyun/QWidgetDemo.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qt/qtkaifajingyan" remote="github_https" groups="qt,github,visibility-public" name="feiyangqingyun/qtkaifajingyan.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qt/qt-learn-code" remote="github_https" groups="qt,zeek,github,visibility-private" name="zeek-zhao/qt-learn-code.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

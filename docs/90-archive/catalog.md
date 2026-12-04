@@ -149,36 +149,36 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | linux/kernel/linux0.11_note | AllOpenOS/linux0.11_note.git | master | linux | c/c++ | gitee | linux,gitee,visibility-public |   |
 | linux/uboot/Buildroot | weidongshan/Buildroot.git | master | linux | c/c++ | gitee | linux,gitee,visibility-public |   |
 | openharmony/openharmony-oer | openatom-university/openharmony-oer.git | master | openharmony | c/c++ | gitee | openharmony,gitee,visibility-public |   |
-| qemu/qemu | weidongshan/qemu.git | master |   | c/c++ | gitee | gitee,visibility-public |   |
+| qemu/qemu | weidongshan/qemu.git | master |   | c/c++ | gitee | other,gitee,visibility-public |   |
 | raspberrypi/pico-micropython | weidongshan/pico-micropython.git | master | raspberrypi | python | gitee | raspberrypi,gitee,visibility-public |   |
-| todo/alpu | zeek-zhao/alpu.git | master | linux | c/c++ | gitee | linux,gitee,visibility-public |   |
+| todo/alpu | zeek-zhao/alpu.git | master | linux | c/c++ | gitee | linux,zeek,gitee,visibility-public |   |
 | vue/vue-big-screen-plugin | MTrun/vue-big-screen-plugin.git | master | vue | nodejs | gitee | vue,gitee,visibility-public |   |
-| ai/ai-workflow | zeek-zhao/ai-workflow.git | main | ai | shell | github | ai,github,visibility-private | 0.5 |
-| ai/meetnote | zeek-zhao/meetnote.git | main | ai | python | github | ai,github,visibility-private | 4 |
-| app/kuaidian | zeek-zhao/kuaidian.git | main | app | nodejs | github | app,github,visibility-private | 1.4 |
-| app/link-manager | zeek-zhao/linkManager.git | main | app | nodejs | github | app,github,visibility-private | 0.1 |
-| app/worth-track | zeek-zhao/WorthTrack.git | main | app | mixed | github | app,github,visibility-public | 0.9 |
-| blog/ai-obsidian | zeek-zhao/ai-obsidian.git | main | blog | python | github | blog,github,visibility-private | 34 |
-| blog/hexo-engine | zeek-zhao/hexo-engine.git | main | blog | nodejs | github | blog,github,visibility-public | 3 |
-| blog/pagepipe | zeek-zhao/PagePipe.git | main | blog | nodejs | github | blog,github,visibility-private | 0 |
-| blog/zeek-zhao.github.io | zeek-zhao/zeek-zhao.github.io.git | main | blog | mixed | github | blog,github,visibility-public | 25.9 |
-| c++/C-C- | tangtangcoding/C-C-.git | main |   | c/c++ | github | github,visibility-public | 2 |
-| c++/CGraph | ChunelFeng/CGraph.git | main |   | c/c++ | github | github,visibility-public | 6.6 |
+| ai/ai-workflow | zeek-zhao/ai-workflow.git | main | ai | shell | github | ai,zeek,github,visibility-private | 0.5 |
+| ai/meetnote | zeek-zhao/meetnote.git | main | ai | python | github | ai,zeek,github,visibility-private | 4 |
+| app/kuaidian | zeek-zhao/kuaidian.git | main | app | nodejs | github | app,zeek,github,visibility-private | 1.4 |
+| app/link-manager | zeek-zhao/linkManager.git | main | app | nodejs | github | app,zeek,github,visibility-private | 0.1 |
+| app/worth-track | zeek-zhao/WorthTrack.git | main | app | mixed | github | app,zeek,github,visibility-public | 0.9 |
+| blog/ai-obsidian | zeek-zhao/ai-obsidian.git | main | blog | python | github | blog,zeek,github,visibility-private | 34 |
+| blog/hexo-engine | zeek-zhao/hexo-engine.git | main | blog | nodejs | github | blog,zeek,github,visibility-public | 3 |
+| blog/pagepipe | zeek-zhao/PagePipe.git | main | blog | nodejs | github | blog,zeek,github,visibility-private | 0 |
+| blog/zeek-zhao.github.io | zeek-zhao/zeek-zhao.github.io.git | main | blog | mixed | github | blog,zeek,github,visibility-public | 25.9 |
+| c++/C-C- | tangtangcoding/C-C-.git | main |   | c/c++ | github | other,github,visibility-public | 2 |
+| c++/CGraph | ChunelFeng/CGraph.git | main |   | c/c++ | github | other,github,visibility-public | 6.6 |
 | c++/CThreadPool | ChunelFeng/CThreadPool.git | main |   | c/c++ | github | smoke,github,visibility-public | 0.2 |
-| c++/bazel_examples | bazelbuild/examples.git | main |   | c/c++ | github | github,visibility-public | 3.3 |
-| c++/cmake-examples | ttroy50/cmake-examples.git | master |   | cmake | github | github,visibility-public | 0.5 |
-| c++/examples_CMake | jacking75/examples_CMake.git | master |   | c/c++ | github | github,visibility-public | 1.4 |
-| devops/orgflow-devops | zeek-zhao/orgflow-devops.git | main | devops | python | github | devops,github,visibility-public | 3 |
-| devops/orgflow-jenkins | zeek-zhao/orgflow-jenkins.git | main | devops | python | github | devops,github,visibility-private | 1.6 |
+| c++/bazel_examples | bazelbuild/examples.git | main |   | c/c++ | github | other,github,visibility-public | 3.3 |
+| c++/cmake-examples | ttroy50/cmake-examples.git | master |   | cmake | github | other,github,visibility-public | 0.5 |
+| c++/examples_CMake | jacking75/examples_CMake.git | master |   | c/c++ | github | other,github,visibility-public | 1.4 |
+| devops/orgflow-devops | zeek-zhao/orgflow-devops.git | main | devops | python | github | devops,zeek,github,visibility-public | 3 |
+| devops/orgflow-jenkins | zeek-zhao/orgflow-jenkins.git | main | devops | python | github | devops,zeek,github,visibility-private | 1.6 |
 | esp/ESP8266-Demos | AngelLiang/ESP8266-Demos.git | master | esp | c/c++ | github | esp,github,visibility-public | 1.3 |
 | linux/driver/embed_linux_tutorial | Embedfire/embed_linux_tutorial.git | master | linux | c | github | linux,github,visibility-public | 258.3 |
 | linux/driver/imx6ull_NoosProgramProject | 100askTeam/100ask_imx6ull_NoosProgramProject.git | master | linux | c | github | linux,github,visibility-public | 6.9 |
-| linux/driver/linux-driver | zeek-zhao/linux-driver.git | main | linux | c/c++ | github | linux,github,visibility-private | 2.8 |
+| linux/driver/linux-driver | zeek-zhao/linux-driver.git | main | linux | c/c++ | github | linux,zeek,github,visibility-private | 2.8 |
 | linux/driver/stm32mp157-m4 | 100askTeam/STM32MP157-M4_Examples.git | main | linux | mixed | github | linux,github,visibility-public | 82.3 |
-| linux/free-rtos-demo | zeek-zhao/free-rtos-demo.git | main | linux | c/c++ | github | linux,github,visibility-private | 1.8 |
+| linux/free-rtos-demo | zeek-zhao/free-rtos-demo.git | main | linux | c/c++ | github | linux,zeek,github,visibility-private | 1.8 |
 | linux/kernel/flash-linux0.11-talk | sunym1993/flash-linux0.11-talk.git | main | linux | c/c++ | github | linux,github,visibility-public | 180 |
 | linux/lv_100ask_modules | 100askTeam/lv_100ask_modules.git | master | linux | c | github | linux,github,visibility-public | 0 |
-| linux/yocto/yp-distro | zeek-zhao/yp-distro.git | main | linux | mixed | github | linux,github,visibility-public | 1.8 |
+| linux/yocto/yp-distro | zeek-zhao/yp-distro.git | main | linux | mixed | github | linux,zeek,github,visibility-public | 1.8 |
 | log/EasyLogger | armink/EasyLogger.git | master | log | c/c++ | github | log,github,visibility-public | 3.4 |
 | log/PlotJuggler | facontidavide/PlotJuggler.git | main | log | c/c++ | github | log,github,visibility-public | 102.1 |
 | log/easyloggingpp | abumq/easyloggingpp.git | master | log | c/c++ | github | log,github,visibility-public | 30.3 |
@@ -187,38 +187,38 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | log/spdlog | gabime/spdlog.git | v2.x | log | c/c++ | github | log,github,visibility-public | 42.1 |
 | log/spdlog_demo | Fibird/spdlog_demo.git | master | log | c/c++ | github | log,github,visibility-public | 0 |
 | openharmony/kernel_liteos_a_note | kuangyufei/kernel_liteos_a_note.git | master | openharmony | c | github | openharmony,github,visibility-public | 278.8 |
-| ops/srvkit | zeek-zhao/srvkit.git | main |   | python | github | github,visibility-private | 1 |
-| project/FlexDev-Ent | zeek-zhao/FlexDev-Ent.git | main |   | nodejs | github | github,visibility-private | 1.6 |
-| project/HuiYan | zeek-zhao/HuiYan.git | main |   |   | github | github,visibility-public | 4.7 |
-| project/OmniGame | zeek-zhao/OmniGame.git | main |   |   | github | github,visibility-public | 0.2 |
-| project/PromWatch | zeek-zhao/PromWatch.git | main | linux | shell | github | github,linux,visibility-private | 0.2 |
-| project/ROS-Academy-for-Beginners | zeek-zhao/ROS-Academy-for-Beginners.git | master | robot | cmake | github | robot,github,visibility-public | 77.9 |
-| project/agent-harness | zeek-zhao/agent-harness.git | main |   |   | github | github,visibility-public | 0.1 |
-| project/ai-book | zeek-zhao/ai-book.git | main | ai | python | github | ai,github,visibility-private | 5.9 |
-| project/ai-docker | zeek-zhao/ai-docker.git | main | ai | python | github | ai,github,visibility-public | 0.6 |
-| project/ai-mcp | zeek-zhao/ai-mcp.git | main | ai | powershell | github | ai,github,visibility-public | 0.5 |
-| project/ai-server | zeek-zhao/ai-server.git | main | ai | shell | github | ai,github,visibility-private | 4.1 |
-| project/ai-tools | zeek-zhao/ai-tools.git | main | ai | nodejs | github | ai,github,visibility-private | 0.1 |
-| project/backup | zeek-zhao/backup.git | main | tools | mixed | github | tools,github,visibility-private | 9.9 |
-| project/devops | zeek-zhao/devops.git | main |   | nodejs | github | github,visibility-private | 155.3 |
-| project/fron-backframe | zeek-zhao/fron-backframe.git | main |   | nodejs | github | vue,github,visibility-private | 2.1 |
-| project/fron-backframe-refactor | zeek-zhao/fron-backframe-refactor.git | main |   | nodejs | github | github,visibility-private | 0.5 |
-| project/jenkins | zeek-zhao/jenkins.git | main | linux | shell | github | github,linux,visibility-private | 3.4 |
-| project/jenkins-Shared-Library1 | zeek-zhao/jenkins-Shared-Library1.git | main | devops | groovy | github | devops,github,visibility-public | 0 |
-| project/manifests | zeek-zhao/manifests.git | main | linux | python | github | github,linux,visibility-public | 1.1 |
-| project/nas-server | zeek-zhao/nas-server.git | main | linux | shell | github | github,linux,visibility-private | 0.2 |
-| project/obsidian | zeek-zhao/obsidian.git | main |   | nodejs | github | github,visibility-private | 31.3 |
-| project/obsidian-md | zeek-zhao/obsidian.git | markdown |   | nodejs | github | github,visibility-private | 31.3 |
-| project/obsidian/attachments | zeek-zhao/attachments.git | main |   | nodejs | github | github,visibility-public | 37.1 |
-| project/package-manager | zeek-zhao/package-manager.git | main |   | c/c++ | github | github,visibility-private | 12.7 |
-| project/poky | zeek-zhao/poky.git | main |   | c/c++ | github | github,visibility-private | 2.1 |
-| project/ros_21_tutorials | zeek-zhao/ros_21_tutorials.git | master | robot | cmake | github | robot,github,visibility-public | 53.5 |
-| project/src800-bootloader | zeek-zhao/src800-bootloader.git | main |   | c/c++ | github | github,visibility-private | 11.7 |
-| project/tabharbor | zeek-zhao/tabharbor.git | main | app | nodejs | github | app,github,visibility-public | 1.8 |
-| project/wf4-selftest | zeek-zhao/wf4-selftest.git | main | tools | mixed | github | tools,github,visibility-private | 0 |
+| ops/srvkit | zeek-zhao/srvkit.git | main |   | python | github | zeek,github,visibility-private | 1 |
+| project/FlexDev-Ent | zeek-zhao/FlexDev-Ent.git | main |   | nodejs | github | zeek,github,visibility-private | 1.6 |
+| project/HuiYan | zeek-zhao/HuiYan.git | main |   |   | github | zeek,github,visibility-public | 4.7 |
+| project/OmniGame | zeek-zhao/OmniGame.git | main |   |   | github | zeek,github,visibility-public | 0.2 |
+| project/PromWatch | zeek-zhao/PromWatch.git | main | linux | shell | github | zeek,github,linux,visibility-private | 0.2 |
+| project/ROS-Academy-for-Beginners | zeek-zhao/ROS-Academy-for-Beginners.git | master | robot | cmake | github | robot,zeek,github,visibility-public | 77.9 |
+| project/agent-harness | zeek-zhao/agent-harness.git | main |   |   | github | zeek,github,visibility-public | 0.1 |
+| project/ai-book | zeek-zhao/ai-book.git | main | ai | python | github | ai,zeek,github,visibility-private | 5.9 |
+| project/ai-docker | zeek-zhao/ai-docker.git | main | ai | python | github | ai,zeek,github,visibility-public | 0.6 |
+| project/ai-mcp | zeek-zhao/ai-mcp.git | main | ai | powershell | github | ai,zeek,github,visibility-public | 0.5 |
+| project/ai-server | zeek-zhao/ai-server.git | main | ai | shell | github | ai,zeek,github,visibility-private | 4.1 |
+| project/ai-tools | zeek-zhao/ai-tools.git | main | ai | nodejs | github | ai,zeek,github,visibility-private | 0.1 |
+| project/backup | zeek-zhao/backup.git | main | tools | mixed | github | tools,zeek,github,visibility-private | 9.9 |
+| project/devops | zeek-zhao/devops.git | main |   | nodejs | github | zeek,github,visibility-private | 155.3 |
+| project/fron-backframe | zeek-zhao/fron-backframe.git | main |   | nodejs | github | vue,zeek,github,visibility-private | 2.1 |
+| project/fron-backframe-refactor | zeek-zhao/fron-backframe-refactor.git | main |   | nodejs | github | zeek,github,visibility-private | 0.5 |
+| project/jenkins | zeek-zhao/jenkins.git | main | linux | shell | github | zeek,github,linux,visibility-private | 3.4 |
+| project/jenkins-Shared-Library1 | zeek-zhao/jenkins-Shared-Library1.git | main | devops | groovy | github | devops,zeek,github,visibility-public | 0 |
+| project/manifests | zeek-zhao/manifests.git | main | linux | python | github | zeek,github,linux,visibility-public | 1.1 |
+| project/nas-server | zeek-zhao/nas-server.git | main | linux | shell | github | zeek,github,linux,visibility-private | 0.2 |
+| project/obsidian | zeek-zhao/obsidian.git | main |   | nodejs | github | zeek,github,visibility-private | 31.3 |
+| project/obsidian-md | zeek-zhao/obsidian.git | markdown |   | nodejs | github | zeek,github,visibility-private | 31.3 |
+| project/obsidian/attachments | zeek-zhao/attachments.git | main |   | nodejs | github | zeek,github,visibility-public | 37.1 |
+| project/package-manager | zeek-zhao/package-manager.git | main |   | c/c++ | github | zeek,github,visibility-private | 12.7 |
+| project/poky | zeek-zhao/poky.git | main |   | c/c++ | github | zeek,github,visibility-private | 2.1 |
+| project/ros_21_tutorials | zeek-zhao/ros_21_tutorials.git | master | robot | cmake | github | robot,zeek,github,visibility-public | 53.5 |
+| project/src800-bootloader | zeek-zhao/src800-bootloader.git | main |   | c/c++ | github | zeek,github,visibility-private | 11.7 |
+| project/tabharbor | zeek-zhao/tabharbor.git | main | app | nodejs | github | app,zeek,github,visibility-public | 1.8 |
+| project/wf4-selftest | zeek-zhao/wf4-selftest.git | main | tools | mixed | github | tools,zeek,github,visibility-private | 0 |
 | qt/DBoS-Desktop | cocowts/DBoS-Desktop.git | master | qt | c/c++ | github | qt,github,visibility-public | 14.9 |
 | qt/QWidgetDemo | feiyangqingyun/QWidgetDemo.git | master | qt | c/c++ | github | qt,github,visibility-public | 169.1 |
-| qt/qt-learn-code | zeek-zhao/qt-learn-code.git | main | qt | c/c++ | github | qt,github,visibility-private | 40.6 |
+| qt/qt-learn-code | zeek-zhao/qt-learn-code.git | main | qt | c/c++ | github | qt,zeek,github,visibility-private | 40.6 |
 | qt/qtkaifajingyan | feiyangqingyun/qtkaifajingyan.git | master | qt | mixed | github | qt,github,visibility-public | 622.5 |
 | raspberrypi/awesome-raspberrypipico | 100askTeam/awesome-raspberrypipico.git | master | raspberrypi | mixed | github | raspberrypi,github,visibility-public | 0 |
 | robot/6-robot/wpb_cv | 6-robot/wpb_cv.git | master | robot | python | github | robot,github,visibility-public | 14.4 |
@@ -233,28 +233,28 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | robot/apollo | ApolloAuto/apollo.git | master | robot | c/c++ | github | robot,github,visibility-public | 3312.8 |
 | robot/autoware | autowarefoundation/autoware.git | main | robot | c/c++ | github | robot,github,visibility-public | 2.4 |
 | robot/autoware2020-course | t-thanh/autoware2020-course.git | master | robot | c/c++ | github | robot,github,visibility-public | 232.6 |
-| robot/frobot | zeek-zhao/frobot.git | main | robot | python | github | robot,github,visibility-private | 37.4 |
-| robot/ros | zeek-zhao/ros.git | main | robot | c/c++ | github | robot,github,visibility-private | 18.7 |
+| robot/frobot | zeek-zhao/frobot.git | main | robot | python | github | robot,zeek,github,visibility-private | 37.4 |
+| robot/ros | zeek-zhao/ros.git | main | robot | c/c++ | github | robot,zeek,github,visibility-private | 18.7 |
 | robot/ros2/demos | ros2/demos.git | rolling | robot | c/c++ | github | robot,github,visibility-public | 5.8 |
 | robot/ros2/examples | ros2/examples.git | rolling | robot | c/c++ | github | robot,github,visibility-public | 1.9 |
 | robot/ros_21_tutorials | huchunxu/ros_21_tutorials.git | master | robot | c/c++ | github | robot,github,visibility-public | 53.5 |
 | robot/ros_exploring | huchunxu/ros_exploring.git | master | robot | c/c++ | github | robot,github,visibility-public | 147.2 |
-| sample/LanguageLearning | zeek-zhao/LanguageLearning.git | main |   | mixed | github | github,visibility-private | 235.1 |
-| sample/base-sample | zeek-zhao/base-sample.git | main |   | mixed | github | github,visibility-private | 0.7 |
-| sample/cpp-sample | zeek-zhao/cpp-sample.git | main |   | c/c++ | github | github,visibility-private | 0.5 |
-| sample/database-sample | zeek-zhao/database-sample.git | main |   | nodejs | github | smoke,github,visibility-private | 0.1 |
-| sample/devbox | zeek-zhao/devbox.git | main |   | mixed | github | github,visibility-public | 4 |
-| sample/docker-sample | zeek-zhao/docker-sample.git | main |   | nodejs | github | smoke,github,visibility-private | 0.1 |
-| sample/go-sample | zeek-zhao/go-sample.git | main |   | go | github | github,visibility-private | 23.5 |
-| sample/java-sample | zeek-zhao/java-sample.git | main |   | mixed | github | github,visibility-private | 64.1 |
-| sample/java-sample/src/jenkins-shared-library | zeek-zhao/jenkins-shared-library.git | main |   | nodejs | github | devops,github,visibility-public | 0.1 |
-| sample/obsidian-sample | zeek-zhao/obsidian-sample.git | main |   | nodejs | github | github,visibility-public | 33.3 |
-| sample/product-sample | zeek-zhao/product-sample.git | main |   | mixed | github | smoke,github,visibility-public | 0 |
-| sample/python-sample | zeek-zhao/python-sample.git | main |   | python | github | github,visibility-private | 0.4 |
-| sample/python-sample/src/ai-knowledge | zeek-zhao/ai-knowledge.git | main |   | python | github | ai,github,visibility-private | 0.6 |
-| sample/rust-sample | zeek-zhao/rust-sample.git | main |   | rust | github | github,visibility-private | 0.7 |
-| sample/standard-version | zeek-zhao/standard-version.git | main |   | mixed | github | smoke,github,visibility-private | 0 |
-| sample/vue-sample | zeek-zhao/vue-sample.git | main |   | nodejs | github | smoke,github,visibility-private | 0.1 |
+| sample/LanguageLearning | zeek-zhao/LanguageLearning.git | main |   | mixed | github | zeek,github,visibility-private | 235.1 |
+| sample/base-sample | zeek-zhao/base-sample.git | main |   | mixed | github | zeek,github,visibility-private | 0.7 |
+| sample/cpp-sample | zeek-zhao/cpp-sample.git | main |   | c/c++ | github | zeek,github,visibility-private | 0.5 |
+| sample/database-sample | zeek-zhao/database-sample.git | main |   | nodejs | github | smoke,zeek,github,visibility-private | 0.1 |
+| sample/devbox | zeek-zhao/devbox.git | main |   | mixed | github | zeek,github,visibility-public | 4 |
+| sample/docker-sample | zeek-zhao/docker-sample.git | main |   | nodejs | github | smoke,zeek,github,visibility-private | 0.1 |
+| sample/go-sample | zeek-zhao/go-sample.git | main |   | go | github | zeek,github,visibility-private | 23.5 |
+| sample/java-sample | zeek-zhao/java-sample.git | main |   | mixed | github | zeek,github,visibility-private | 64.1 |
+| sample/java-sample/src/jenkins-shared-library | zeek-zhao/jenkins-shared-library.git | main |   | nodejs | github | devops,zeek,github,visibility-public | 0.1 |
+| sample/obsidian-sample | zeek-zhao/obsidian-sample.git | main |   | nodejs | github | zeek,github,visibility-public | 33.3 |
+| sample/product-sample | zeek-zhao/product-sample.git | main |   | mixed | github | smoke,zeek,github,visibility-public | 0 |
+| sample/python-sample | zeek-zhao/python-sample.git | main |   | python | github | zeek,github,visibility-private | 0.4 |
+| sample/python-sample/src/ai-knowledge | zeek-zhao/ai-knowledge.git | main |   | python | github | ai,zeek,github,visibility-private | 0.6 |
+| sample/rust-sample | zeek-zhao/rust-sample.git | main |   | rust | github | zeek,github,visibility-private | 0.7 |
+| sample/standard-version | zeek-zhao/standard-version.git | main |   | mixed | github | smoke,zeek,github,visibility-private | 0 |
+| sample/vue-sample | zeek-zhao/vue-sample.git | main |   | nodejs | github | smoke,zeek,github,visibility-private | 0.1 |
 | tools/docker-compose | zhengqingya/docker-compose.git | master | tools | shell | github | tools,github,visibility-public | 203.3 |
 | tools/vim/PowerVim | youngyangyang04/PowerVim.git | master | tools | mixed | github | tools,github,visibility-public | 6 |
 | tools/vim/vim-fast | chenxuan520/vim-fast.git | master | tools | vim script | github | tools,github,visibility-public | 3.5 |

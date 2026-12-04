@@ -59,10 +59,22 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     out: list[str] = []
+    layers = man.get("layers", [])
     with tempfile.TemporaryDirectory(prefix="kit-pull-") as td:
-        for i, layer in enumerate(man.get("layers", [])):
+        # B3.4：并发下载 blob（最多 4 并发，带进度提示）；http_blob 已支持断点续传。
+        def _fetch(i_layer):
+            i, layer = i_layer
             blob = Path(td) / ("layer%d.tar" % i)
             http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, blob)
+            print("kit 层 %d/%d 下载完成" % (i + 1, len(layers)), flush=True)
+            return i, layer, blob
+
+        from concurrent.futures import ThreadPoolExecutor
+        jobs = min(4, max(1, len(layers)))
+        with ThreadPoolExecutor(max_workers=jobs) as ex:
+            fetched = sorted(ex.map(_fetch, enumerate(layers)), key=lambda x: x[0])
+
+        for i, layer, blob in fetched:
             # T1/Q5/C1：digest 预校验——比对 OCI layer 声明的 sha256，损坏即拒收
             # （防镜像站缓存污染 / 传输截断把坏层解进 kit）；格式 sha256:<hex>。
             # C1：http_blob 已分块写盘，这里再分块读算 hash，全链不定长驻留内存（禁 read_bytes 整层）。

@@ -3,5 +3,5 @@
     <include name="manifests/_remotes.xml" />
     <include name="manifests/_base.xml" />
 
-    <project path="project/ai-mcp" remote="github_https" groups="ai,github,visibility-public" name="zeek-zhao/ai-mcp.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="project/ai-mcp" remote="github_https" groups="ai,zeek,github,visibility-public" name="zeek-zhao/ai-mcp.git" dest-branch="main" revision="refs/heads/main" />
 </manifest>

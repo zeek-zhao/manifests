@@ -9,6 +9,11 @@
 
 version: 1
 
+installer:
+  # B4.5：版本号与 kit tag 唯一来源；installer --version 从此处读，禁止脚本内硬编码。
+  version: "v1.3"
+  kit_tag: "kit"                   # kit 镜像固定 tag（stable 始终指向最新，D13）
+
 registry:
   base: https://ghcr.io            # env: GHCR_BASE（代理注入点）
   # image_repo 不在此写死：由 registry.base + owner.name 派生（pool_config.IMAGE_REPO），
@@ -23,10 +28,13 @@ owner:
   # image_repo 由 registry.base + owner.name 派生，见 pool_config.IMAGE_REPO
 
 retention:
-  keep_versions: 3                 # 每组保留稳定/日期 tag 数（cleanup/build prune）
+  keep_versions: 2                 # D13：只保留最新 2 个版本，stable 始终指向最新
 
 thresholds:
-  big_repo_mb: 500                 # 超阈值独立 -big 浅仓镜像
+  # B1 起：镜像桶 >image_split_gb → 摘出最大仓独立成 <image>-<repo> 镜像；
+  # 单仓本身超限 → 全量克隆独立镜像（规则例外，允许超阈值）。B1 删除 big_repo_mb 旧语义。
+  image_split_gb: 5                 # 镜像桶拆分阈值（GB）
+  big_repo_mb: 500                  # 待 B1 删除：旧 -big 浅仓阈值（D8 禁用 --depth）
 
 concurrency:
   restore_jobs: 4                  # 多仓还原并行度（--jobs 默认）
@@ -56,15 +64,7 @@ lists:
     - smoke
     - tools
     - vue
-  # O6：已知尚未发布镜像的组（显式登记，避免"配置有组却无镜像"静默）。
-  # 根因：stage_fetch 曾对 gitee/gitlab 误注入 GitHub PAT 导致 clone 失败（D3 已修按平台注入）。
-  # 发布后从本列表移除；verify-images 门禁据此区分"已知待发布"与"意外缺失"。
-  unpublished_groups:
-    - esp
-    - log
-    - openharmony
-    - raspberrypi
-    - rk
+  # B2/D13：unpublished_groups 已删除——verify-images 改为矩阵内镜像必须存在，缺失即 fail。
   big_repos:                        # 原 config/pool-big-whitelist.txt（组:owner/repo.git）
     - robot:ApolloAuto/apollo.git
     # - qt:feiyangqingyun/qtkaifajingyun.git   # 上游 git 后端受限，暂不登记
@@ -111,6 +111,7 @@ kit:
     - pool_mirror.py
     - pool_installer.py
     - pool-installer.sh
+    - pool_orchestrator.py         # B4：编排三段 plan→apply→verify（业务逻辑下沉 Python）
     - kit_pull.py                  # D1：消费侧唯一 kit 解包工具（registry API，无 docker）
     - pool_manifest.py             # P1：补齐实际打包但旧清单遗漏的 4 个 common 模块
     - pool_registry.py

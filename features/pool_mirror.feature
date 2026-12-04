@@ -138,9 +138,9 @@
     并且 locked.xml 不含 'name="b.git"'
 
   @SC-M35-07
-场景: SC-M35-07 default.xml 全量平铺去重（P1-6）
+场景: SC-M35-07 default.xml 仅含 include 且覆盖全部 group 分片（D12）
     假如 默认清单渲染器已加载
-    那么 default.xml 按输入项目列表平铺且 path 唯一
+    那么 default.xml 仅含 include 且覆盖全部 group 分片
 
 
   @SC-M35-08
@@ -156,11 +156,11 @@
     那么 共享符号 _ghcr_token _http_json GHCR_BASE 均为模块属性
 
   @SC-M35-10
-场景: SC-M35-10 CI 矩阵脚本解析（P2-7 下沉）
+场景: SC-M35-10 CI 矩阵脚本解析（B2：image 维度）
     当 以环境变量 GROUPS="app, network" TAG_IN="20261204" 运行 ci_matrix plan
-    那么 matrix 为 {"group": ["app", "network"]} 且 tag 为 "20261204"
+    那么 matrix 为 {"image": ["app", "network"]} 且 tag 为 "20261204"
     当 清空环境变量运行 ci_matrix plan
-    那么 matrix 含仓库配置文件全部组 且 tag 为当日 UTC
+    那么 matrix 含快照派生全部镜像 且 tag 为当日 UTC
 
   @SC-M35-11
 场景: SC-M35-11 组内重名仓 name 带 owner 消歧（F-58，两仓均保留不丢）

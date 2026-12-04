@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# pool-installer.sh — 镜像池独立安装器（零仓库克隆；TSK-20261129-022）
-# 依赖：bash + curl + python3（落位另需 git）；kit 解包统一走 kit_pull.py（registry HTTP API）。用法：
-#   pool-installer.sh [--list-only] [--group <g>] [--key-dir <dir>] [--mirror <prefix>]
-#                     [--date <YYYYMMDD>] [--yes] [--force] [--version]
+# pool-installer.sh — 镜像池独立安装器启动器（零仓库克隆；TSK-20261129-022 / B4）
+# 依赖：bash + curl + python3（落位另需 git）；kit 解包统一走 kit_pull.py（registry HTTP API）。
+# B4：本脚本降为启动器（bootstrap + 参数透传）；业务逻辑 plan→apply→verify 在 pool_orchestrator.py。
+# 完整用法见 -h / --help（与 docs/GUIDE-restore-oneclick 命令示例一致）。
 # T2：installer 不暴露 --repos（整组还原）；底层 pool_restore/pool_mirror 仍保留 --repo/--repos 供 CI/脚本直调。
 set -euo pipefail
 # unbound 兜底（M25-01：外部可选变量统一默认值，禁裸引用）
@@ -15,9 +15,11 @@ KEY_DIR_ARG="${KEY_DIR_ARG:-}"
 _SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 MIRROR_CANDIDATES=()
 IMAGE=""
+VERSION=""   # B4：必须在循环外初始化；旧版误置于循环内导致每行重置、version 读配置失效
 while IFS=$'\t' read -r _k _v; do
   case "$_k" in
     IMAGE) IMAGE="$_v" ;;
+    VERSION) VERSION="$_v" ;;
     PROXY) MIRROR_CANDIDATES+=("$_v") ;;
   esac
 done < <(python3 - "$_SELF_DIR" 2>/dev/null <<'PY' || true
@@ -25,8 +27,9 @@ import sys
 sys.path.insert(0, sys.argv[1])       # kit 扁平布局：pool_config.py 与 installer 同目录
 sys.path.insert(0, "tools")           # 仓库内布局：tools/common/pool_config.py
 try:
-    from pool_config import IMAGE_REPO, proxy_candidates
+    from pool_config import IMAGE_REPO, proxy_candidates, installer_version
     print("IMAGE\t%s" % IMAGE_REPO)
+    print("VERSION\t%s" % installer_version())
     for host, desc in proxy_candidates():
         print("PROXY\t%s:%s" % (host, desc))
 except Exception:
@@ -35,6 +38,7 @@ PY
 )
 # pool_config 内置默认（无 config.yaml 亦返回），此处仅兜底 python 完全不可用的极端情形。
 [ -n "$IMAGE" ] || IMAGE="ghcr.io/${POOL_OWNER:-zeek-zhao}/manifests"
+[ -n "$VERSION" ] || VERSION="v1.3"
 # M32：POOL_PROXIES 环境变量追加自定义代理（逗号分隔 host:描述 或仅 host）
 if [ -n "${POOL_PROXIES:-}" ]; then
   while IFS= read -r _px; do
@@ -45,12 +49,92 @@ if [ -n "${POOL_PROXIES:-}" ]; then
 fi
 MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" REPOS_ARG="" TOOLS_DIR="./pool-tools"
 PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
+# B4：dry-run / plan-only 相关状态（计划阶段零下载）
+DRY_RUN=0 PLAN_ONLY=0 SNAPSHOT_ARG=""
+
+# B4.6：-h/--help 用法——与 docs/GUIDE-restore-oneclick 命令示例逐字一致。
+usage() {
+  cat <<EOF
+pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
+
+用法:
+  bash pool-installer.sh [选项]
+
+选项:
+  -h, --help              显示本帮助并退出
+  --version               显示版本号并退出（版本来自 config.yaml）
+  --list-only             仅列出可还原的组，不做下载/还原
+  --dry-run               计划阶段：输出组数/仓数/所需镜像与体积/是否需私钥/落位目录（零下载）
+  --plan-only             同 --dry-run，输出 JSON 计划
+  --group <g[,g...]>      选择组（多组逗号分隔；非交互模式必填）
+  --snapshot <file>       指定本地快照 JSON（默认用 kit 内 manifests-excel-snapshot.json）
+  --key-dir <dir>         JWE 私钥目录/文件路径（jwe.key 或 key.txt）
+  --mirror <prefix>       镜像代理前缀（registry API 前缀）
+  --date <YYYYMMDD>       池镜像日期 tag
+  --kit-ref <ref>         指定 kit 镜像引用（默认 :kit）
+  --yes                   非交互模式（需配合 --group）
+  --force                 强制重取工具包
+
+示例:
+  bash pool-installer.sh --dry-run --group robot,vue
+  bash pool-installer.sh --group smoke --yes
+  bash pool-installer.sh --list-only
+  bash pool-installer.sh --key-dir ~/.secrets --force
+
+stdin EOF 友好：无交互输入（如管道/CI 未给 --group）时打印本用法并退出 0。
+EOF
+}
 
 while [ $# -gt 0 ]; do case "$1" in
-  --list-only) LIST_ONLY=1;; --group) GROUP_ARG="$2"; shift;;
+  -h|--help) usage; exit 0;;
+  --list-only) LIST_ONLY=1;;
+  --dry-run) DRY_RUN=1; PLAN_ONLY=1;;
+  --plan-only) PLAN_ONLY=1;;
+  --snapshot) SNAPSHOT_ARG="$2"; shift;;
+  --group) GROUP_ARG="$2"; shift;;
   --mirror) MIRROR="$2"; shift;; --date) DATE_TAG="$2"; shift;; --yes) ASSUME_YES=1;;
-  --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer v1.2（M27）"; exit 0;;
+  --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
+
+# B4.3：stdin EOF 友好——非 TTY 且未进入任何非交互模式（--yes/--group/--list-only/dry-run）时，
+# 打印用法并 exit 0；绝不再落到逐组 key 弹窗制造“密钥路径无效”假提示。
+if [ ! -t 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$LIST_ONLY" = 0 ] && [ "$PLAN_ONLY" = 0 ] && [ -z "$GROUP_ARG" ]; then
+  usage
+  exit 0
+fi
+
+# B4.2：计划阶段零下载——--dry-run/--plan-only 直接调 pool_orchestrator plan 后退出。
+# 不拉 kit、不联网、不下载；同时输出组数/仓数/所需镜像与体积/是否需私钥/落位目录。
+# --list-only/--dry-run 不受“非交互必须 --group”校验拦截（B4.4）。
+if [ "$PLAN_ONLY" = 1 ]; then
+  _orch=""; _snap=""
+  for _candidate in "$_SELF_DIR/pool_orchestrator.py" "$TOOLS_DIR/pool_orchestrator.py" "tools/consume/pool_orchestrator.py"; do
+    [ -f "$_candidate" ] && { _orch="$_candidate"; break; }
+  done
+  [ -n "$SNAPSHOT_ARG" ] && [ -f "$SNAPSHOT_ARG" ] && _snap="$SNAPSHOT_ARG"
+  [ -z "$_snap" ] && [ -f "$TOOLS_DIR/manifests-excel-snapshot.json" ] && _snap="$TOOLS_DIR/manifests-excel-snapshot.json"
+  [ -z "$_snap" ] && [ -f "$_SELF_DIR/../../config/data/manifests-excel-snapshot.json" ] && _snap="$_SELF_DIR/../../config/data/manifests-excel-snapshot.json"
+  if [ -z "$_orch" ] || [ -z "$_snap" ]; then
+    echo "错误：--dry-run 需要 pool_orchestrator.py 与快照 JSON（可用 --snapshot 指定）" >&2
+    exit 1
+  fi
+  _groups="$GROUP_ARG"   # orchestrator 按逗号拆分组名，保持原样
+  if [ "$DRY_RUN" = 1 ]; then
+    python3 "$_orch" plan --groups "$_groups" --snapshot "$_snap" --landing-root "$TOOLS_DIR/mirror" --text
+  else
+    python3 "$_orch" plan --groups "$_groups" --snapshot "$_snap" --landing-root "$TOOLS_DIR/mirror"
+  fi
+  exit 0
+fi
+
+# B4.3：所有交互 read 统一走本 helper——stdin EOF（pty/CI 未输入）时打印用法并 exit 0。
+ask() {  # $1=提示语  $2=变量名 → 成功回填变量；EOF → usage + exit 0
+  if ! read -rp "$1" "$2"; then
+    echo >&2
+    usage
+    exit 0
+  fi
+}
 
 echo "== [1/6] 环境自检 =="
 # kit 解包统一走 kit_pull.py（registry HTTP API），curl/python3 必需。
@@ -88,13 +172,16 @@ echo "  0) 直连 ghcr.io（推荐）"
 i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（registry API 前缀）"; i=$((i+1)); done
 if probe ""; then echo "  （探测: ghcr.io 直连可用）"; else echo "  （探测: ghcr.io 直连失败，建议选代理）"; fi
 # K-3：非交互模式必须给 --group；--key-dir 可选（全 public 组无需 JWE 私钥，缺 key 只跳过加密仓）。
-[ "$ASSUME_YES" = 1 ] && [ -z "$GROUP_ARG" ] && { echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1; }
-if [ "$ASSUME_YES" = 1 ]; then
+# B4.4：--list-only 不被组校验拦截——它只需列组，无需 --group。
+if [ "$ASSUME_YES" = 1 ] && [ "$LIST_ONLY" = 0 ] && [ -z "$GROUP_ARG" ]; then
+  echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1
+fi
+if [ "$ASSUME_YES" = 1 ] || [ "$LIST_ONLY" = 1 ]; then
   echo "非交互模式：直连 ghcr.io（--key-dir 未给则仅还原公开仓）"
   pick=0
 else
 while :; do
-  read -rp "选择连接方式编号（0=直连）: " pick
+  ask "选择连接方式编号（0=直连）: " pick
   case "$pick" in "") echo "不能为空，请重新输入"; continue ;; *[!0-9]*) echo "无效编号「$pick」，请重新输入"; continue ;; esac
   [ "$pick" -le "${#MIRROR_CANDIDATES[@]}" ] || { echo "编号超范围，请重新输入"; continue; }
   break
@@ -199,7 +286,7 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
     if kit_bootstrap "$IMG_REF" "$TOOLS_DIR" && \
        python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR"; then break; fi
     [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包重取失败即退出"; exit 1; }
-    read -rp "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
+    ask "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
     case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
   done
   (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"
@@ -258,7 +345,7 @@ else
   echo "可选组（编号，可多选：空格分隔如 1 2 3）："
   echo "  $OWNER_PICK) owner——我的全部仓库（公开+私有，跨组收集，只能单独选）"
   while :; do
-    read -rp "选择组编号: " picks
+    ask "选择组编号: " picks
     case "$picks" in "") echo "不能为空，请重新输入"; continue ;; esac
     if [ "$picks" = "$OWNER_PICK" ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
@@ -330,7 +417,8 @@ for GROUP in "${SELECTED[@]}"; do
   GROUP_REPOS[$GROUP]="$REPOS_ARG"   # 每组范围留档（落位透传用）
 
   # K-3：JWE 私钥询问后移到选组之后——仅当本组还原范围含加密仓时才问；全 public 组不弹 key。
-  if [ -z "$KEY_FOUND" ]; then
+  # B4.2/E2：一次询问 key，不逐组重复弹窗——KEY_ASKED 一旦置 1（即使用户回车跳过）后续组不再问。
+  if [ -z "$KEY_FOUND" ] && [ "${KEY_ASKED:-0}" = 0 ]; then
     _need_key=$(GHCR_BASE="$GHCR_BASE" python3 - "$TOOLS_DIR/.list-$GROUP.txt" "$REPOS_ARG" <<'PY'
 import sys
 names = set()
@@ -348,11 +436,12 @@ PY
       echo "-- $GROUP 组还原范围含加密仓，需要 JWE 私钥（≠ GitHub PAT，见分层说明）--"
       # K-5：JWE 私钥只用于还原 ghcr 加密层；GitHub PAT 仅在用户显式选远端 manifest 或回推代码时按环境变量读取，本脚本不交互索取。
       echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=拉私有包/克隆远端 manifest/回推代码，二者互不可替代（本脚本不询问 PAT）。"
+      KEY_ASKED=1   # B4.2：提示已触发即标记，后续组不再重复弹窗
       if [ "$ASSUME_YES" = 1 ]; then
         echo "非交互模式：--key-dir 未提供且还原范围含加密仓——将跳过加密仓、仅还原公开仓" >&2
       else
         while :; do
-          read -rp "请输入 key 文件完整路径（JWE 私钥 jwe.key / key.txt；回车=本次不还原加密仓、仅还原公开仓）: " _kd
+          ask "请输入 key 文件完整路径（JWE 私钥 jwe.key / key.txt；回车=本次不还原加密仓、仅还原公开仓）: " _kd
           [ -n "$_kd" ] || { echo "未提供密钥——本次仅可还原公开仓"; break; }
           KEY_FOUND=$(key_dir_probe "$_kd" || true)
           if [ -n "$KEY_FOUND" ]; then
@@ -383,7 +472,7 @@ if [ "$ASSUME_YES" = 0 ]; then
   fi
   echo "  R) 远端 manifest 仓（需联网裸克隆，仅确需远端对齐时选）"
   while :; do
-    read -rp "选择 [0=本地/R=远端，回车=0]: " MS
+    ask "选择 [0=本地/R=远端，回车=0]: " MS
     [ -z "$MS" ] && MS=0
     case "$MS" in
       0)
@@ -409,13 +498,13 @@ if [ "$ASSUME_YES" = 0 ]; then
         done
         echo "  M) 手动输入 GitHub URL"
         while :; do
-          read -rp "选择编号或输入 M: " MS
+          ask "选择编号或输入 M: " MS
           [ -n "$MS" ] && break
           echo "不能为空，请重新输入"
         done
         if [ "$MS" = "M" ] || [ "$MS" = "m" ]; then
           MU=""
-          while :; do read -rp "GitHub URL（如 https://github.com/org/manifests.git）: " MU; [ -n "$MU" ] && break; echo "不能为空"; done
+          while :; do ask "GitHub URL（如 https://github.com/org/manifests.git）: " MU; [ -n "$MU" ] && break; echo "不能为空"; done
           MANIFEST_URL="$MU"
         else
           [[ "$MS" =~ ^[0-9]+$ ]] || { echo "无效输入「$MS」"; continue; }
@@ -432,14 +521,14 @@ if [ "$ASSUME_YES" = 0 ]; then
           if [ "${#_XMLS[@]}" -eq 0 ]; then echo "该仓无 *.xml 清单文件，请换仓"; continue; fi
           echo "可用 XML 清单："; _xi=1; for x in "${_XMLS[@]}"; do echo "  $_xi) $x"; _xi=$((_xi+1)); done
           while :; do
-            read -rp "选择 XML 编号: " MX
+            ask "选择 XML 编号: " MX
             [ -n "$MX" ] && [[ "$MX" =~ ^[0-9]+$ ]] && [ "$MX" -ge 1 ] && [ "$MX" -le ${#_XMLS[@]} ] && { MANIFEST_XML="${_XMLS[$((MX-1))]}"; break; }
             echo "无效编号，请重新输入"
           done
           mapfile -t _BRS < <(git -C "$MANIFEST_GIT" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
           echo "可用分支："; _bi=1; for b in "${_BRS[@]}"; do echo "  $_bi) $b"; _bi=$((_bi+1)); done
           while :; do
-            read -rp "选择分支编号: " MB
+            ask "选择分支编号: " MB
             [ -n "$MB" ] && [[ "$MB" =~ ^[0-9]+$ ]] && [ "$MB" -ge 1 ] && [ "$MB" -le ${#_BRS[@]} ] && { MANIFEST_BRANCH="${_BRS[$((MB-1))]}"; break; }
             echo "无效编号，请重新输入"
           done
@@ -488,7 +577,7 @@ done
 echo "== 汇总：完成 $_ok_sum/${#SELECTED[@]} 组 =="
 if [ "$ASSUME_YES" = 0 ]; then
   while :; do
-    read -rp "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/，repo file:// 可用）? [y/n，请输入]: " yn
+    ask "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/，repo file:// 可用）? [y/n，请输入]: " yn
     case "$yn" in y|Y|n|N) break ;; *) echo "无效，请输入 y 或 n";; esac
   done
 else

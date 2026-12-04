@@ -30,7 +30,7 @@ repos:
         entry: python3 tools/generate/catalog_to_markdown.py --check
         language: system
         pass_filenames: false
-        files: '^(config/data/manifests\.xlsx|docs/catalog\.md)$'
+        files: '^(config/data/manifests\.xlsx|docs/90-archive/catalog\.md)$'
     -   id: snapshot-sync-check
         name: snapshot vs xlsx sync check
         entry: python3 tools/generate/check_snapshot_sync.py

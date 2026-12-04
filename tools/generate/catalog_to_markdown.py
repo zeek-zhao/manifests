@@ -6,7 +6,7 @@ docs/DSN-20261128-001-excel-manifest-design.md). Two tables are rendered:
 - 自有仓库分类与建议动作: self rows carrying a category
 - 清单明细: every repository, grouped by platform then path
 
-Default writes docs/catalog.md; pass --check to verify the generated file
+Default writes docs/90-archive/catalog.md; pass --check to verify the generated file
 is up to date (exit non-zero when stale).
 """
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
@@ -27,7 +27,9 @@ from pathlib import Path
 import generate_manifests as gm
 
 ROOT = _ROOT
-OUT = ROOT / "docs" / "catalog.md"
+# B5：catalog.md 是生成产物（非人工文档），随其余历史 md 归入 docs/90-archive/，
+# 保证 docs/ 根下活跃人工文档恰为 5 份。
+OUT = ROOT / "docs" / "90-archive" / "catalog.md"
 
 CLASSIFY_COLUMNS = ["path", "标签分类", "仓库属性", "description", "suggested_action"]
 DETAIL_COLUMNS = ["path", "name", "branch", "topic", "language", "platform", "groups", "仓库大小(MB)"]
@@ -94,14 +96,14 @@ def render():
 def main():
     ap = argparse.ArgumentParser(description="Render manifests.xlsx to Markdown tables")
     ap.add_argument("--check", action="store_true",
-                    help="verify docs/catalog.md is up to date instead of writing it")
+                    help="verify docs/90-archive/catalog.md is up to date instead of writing it")
     args = ap.parse_args()
     content = render()
     if args.check:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
         if content != current:
-            sys.exit("docs/catalog.md is out of date; run: python3 tools/catalog_to_markdown.py")
-        print("docs/catalog.md is up to date")
+            sys.exit("docs/90-archive/catalog.md is out of date; run: python3 tools/generate/catalog_to_markdown.py")
+        print("docs/90-archive/catalog.md is up to date")
         return
     OUT.write_text(content, encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({content.count(chr(10))} lines)")

@@ -1,41 +1,36 @@
-# group-pool.yml — 组镜像池 CI（manifests 适配，DSN-20261128-017 / ADR 决策 D1~D6）
+# group-pool.yml — 镜像池 CI（B2：image 维度；D6 组与镜像解耦）
 #
-# 阶段链：原子 fetch+build（pool_build）→ 泄漏/一致性门禁（pool_scan）→ 定向加密（ctr-enc JWE，
-# 仅 private 层）→ 红线自检后 push ghcr → -meta payload 镜像 → 清理（用户决策 D3：构建后 prune，
-# 明文 ctx 不出构建机）。
-#
-# 触发说明（平台约束 F-4）：workflow_dispatch 需 workflow 在默认分支注册方可调用；
-# 当前分支 image-pool-ghcr 阶段以 push 触发（paths 限定）执行试点，dispatch/call
-# 在合入 main 后自动生效。超大仓（>500MB，当前 apollo/qt）按 D3 决策不入池，另行按需构建。
+# 阶段链：确定性 fetch+build（pool_build --image）→ 泄漏/一致性门禁（pool_scan）→
+# 定向加密（ctr-enc JWE，仅 private 桶）→ 红线自检后 push ghcr → -meta payload 镜像 → 清理。
+# D13：每周刷新，只保留最新 2 个版本，stable 始终指向最新；D7/D8：桶>5GB 摘最大仓独立。
 name: group-pool
 
 on:
   schedule:
-    # 每周一 02:23 UTC 全量重建 15 组（大仓白名单不随周期：控存储，仅 dispatch 手动触发）
-    - cron: "23 2 * * 1"
+    # B2/D13：每周一 03:00 UTC+8 = 19:00 UTC 全量刷新 16 镜像（最新 2 版本）
+    - cron: "0 19 * * 1"
   workflow_dispatch:
     inputs:
-      groups:
-        description: "逗号分隔的组名（如 app,qt）"
+      images:
+        description: "逗号分隔的镜像名（如 robot,vue,private；空=全部 16 桶）"
         required: false
-        default: "app"
+        default: ""
       tag:
         description: "镜像日期 tag（缺省 UTC 当日）"
         required: false
         default: ""
   workflow_call:
     inputs:
-      groups:
+      images:
         required: false
         type: string
-        default: "app"
+        default: ""
       tag:
         required: false
         type: string
         default: ""
   push:
     branches:
-      - image-pool-ghcr
       - main
     paths:
       - ".github/workflows/group-pool.yml"
@@ -70,21 +65,20 @@ jobs:
         run: python3 -m pip install --quiet PyYAML==6.0.2
       - name: BDD 门禁（场景红则不构建，M16）
         run: python3 -m unittest tests.test_bdd_features -v
-      - name: ghcr 历史版本清理（M32 packages API：keep=3 日期 + stray 全删 + kit 保护）
+      - name: ghcr 历史版本清理（D13 packages API：keep=2 + stray 全删 + kit 保护）
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
-          python3 tools/build/pool_cleanup.py history --keep 3 --execute \
+          python3 tools/build/pool_cleanup.py history --execute \
             || echo "::warning::历史版本清理失败（PAT 权限或网络），不阻塞构建"
 
-      - name: 生成组矩阵与 tag
+      - name: 生成 image 矩阵与 tag
         id: split
         env:
-          GROUPS: ${{ inputs.groups }}
+          IMAGES: ${{ inputs.images }}
           TAG_IN: ${{ inputs.tag }}
         run: |
-          # 组清单唯一出处：dispatch inputs > config/config.yaml lists.groups（push 触发无 inputs）
-          # P2-7：原内联 python 下沉为 tools/generate/ci_matrix.py
+          # B2/D6：image 矩阵唯一出处 = dispatch inputs > 快照 image 列派生（16 桶）
           python3 tools/generate/ci_matrix.py plan >> "$GITHUB_OUTPUT"
 
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
@@ -124,7 +118,8 @@ jobs:
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     env:
       GH_PAT: ${{ secrets.GH_PAT }}
-      GROUP: ${{ matrix.group }}
+      GROUP: ${{ matrix.image }}
+      IMAGE: ${{ matrix.image }}
       TAG: ${{ needs.plan.outputs.tag }}
       # D4：owner / registry / 镜像名由 vars 注入，workflow 内不再有第二份环境口径。
       # vars 未配置时回退默认值，保证仓库开箱可跑；Python 侧经 POOL_OWNER/GHCR_BASE 读同一口径。
@@ -148,10 +143,19 @@ jobs:
             /tmp/containerd-bin
           key: ${{ runner.os }}-imgcrypt-v2.0.3-containerd-1.7.24
 
-      - name: 原子 fetch + build（pool_build；大仓按 D3 自动跳过）
+      - name: 磁盘水位门禁（B2：单仓全量克隆前预估，不足即提前失败）
+        run: |
+          AVAIL_KB=$(df -Pk out 2>/dev/null | awk 'NR==2{print $4}' || df -Pk . | awk 'NR==2{print $4}')
+          # 保守预估：单桶最多预留 12GB，低于 16GB 可用空间即拒绝（D8 全量克隆不浅仓）
+          echo "可用磁盘 ${AVAIL_KB}KB，单桶预留 12582912KB"
+          if [ "${AVAIL_KB:-0}" -lt 12582912 ]; then
+            echo "::error::磁盘可用空间不足 12GB，拒绝全量克隆（B2 水位门禁）"; exit 1
+          fi
+
+      - name: 确定性 fetch + build（pool_build --image；桶>5GB 按 D7 自动拆分）
         run: |
           PYTHONPATH=. python3 tools/build/pool_build.py \
-            --stage fetch,build --group "$GROUP" --tag "$TAG" --ctx out/pool
+            --stage fetch,build --image "$IMAGE" --tag "$TAG" --ctx out/pool
 
       - name: 门禁扫描（pool_scan：ctx 审计 + manifest 一致性 + 敏感文件名）
         run: |
@@ -187,14 +191,14 @@ jobs:
           cat /tmp/pool-containerd.log || true
           /tmp/imgcrypt-out/ctr-enc -a /tmp/pool-containerd.sock --namespace pool version
 
-      - name: 定向加密 private 层（JWE；公钥 config/keys/jwe.pub）
+      - name: 定向加密 private 层（JWE；公钥 config/keys/jwe.pub；private 桶整桶加密）
         run: |
-          python3 tools/build/pool_build.py --stage encrypt --group "$GROUP" --tag "$TAG" --ctx out/pool \
+          python3 tools/build/pool_build.py --stage encrypt --image "$IMAGE" --tag "$TAG" --ctx out/pool \
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock
 
       - name: 红线自检 + push（encrypted 层未加密即拒绝）
         run: |
-          python3 tools/build/pool_build.py --stage push --group "$GROUP" --tag "$TAG" --ctx out/pool \
+          python3 tools/build/pool_build.py --stage push --image "$IMAGE" --tag "$TAG" --ctx out/pool \
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock
 
       - name: meta 镜像（payloads 分发，消费侧零 go 依赖）
@@ -207,20 +211,20 @@ jobs:
           export GENPAYLOAD_DIR=/tmp/imgcrypt-src/cmd/genpayload-ci
           REG_HOST="${GHCR_BASE#https://}"
           echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
-          python3 tools/build/pool_build.py --stage meta --group "$GROUP" --tag "$TAG" --ctx out/pool
+          python3 tools/build/pool_build.py --stage meta --image "$IMAGE" --tag "$TAG" --ctx out/pool
 
-      - name: 清理（D3：明文 ctx 不出构建机；构建缓存 prune）
+      - name: 清理（D13：明文 ctx 不出构建机；按 image 维度清理）
         if: always()
         run: |
-          python3 tools/build/pool_cleanup.py after-build --group "$GROUP"
+          python3 tools/build/pool_cleanup.py after-build --image "$IMAGE"
           rm -rf out/pool
           docker system prune -af >/dev/null 2>&1 || true
           REG_HOST="${GHCR_BASE#https://}"
-          docker image rm "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:$GROUP-$TAG" >/dev/null 2>&1 || true
+          docker image rm "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:$IMAGE-$TAG" >/dev/null 2>&1 || true
 
       - name: 产物摘要
         if: always()
         run: |
-          echo "GROUP=$GROUP TAG=$TAG"
-          echo "主镜像: $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$GROUP-$TAG（固定 $GROUP）"
-          echo "meta  : $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$GROUP-meta-$TAG（固定 $GROUP-meta）"
+          echo "IMAGE=$IMAGE TAG=$TAG"
+          echo "主镜像: $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$IMAGE-$TAG（固定 $IMAGE）"
+          echo "meta  : $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$IMAGE-meta-$TAG（固定 $IMAGE-meta）"

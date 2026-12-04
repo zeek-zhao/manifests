@@ -26,7 +26,7 @@
   @SC-M22-04
   场景: 根 README 含镜像池入口
     当 审视根 README 文本
-    那么 根 README 入口含 "ghcr.io" 与 "encrypted-restore"
+    那么 根 README 入口含 "ghcr.io" 与 "restore-oneclick"
 
   @SC-M22-05
   场景: CI 编译缓存就位

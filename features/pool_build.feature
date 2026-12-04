@@ -51,11 +51,61 @@
 那么 校验无空组 且组 "rk" 至少 7 仓
 
   @SC-M37-03
-  场景: O6 镜像发布门禁（已发布或显式待发布）
-    当 校验镜像发布覆盖 已发布组 "ai,app,blog,devops,linux,qt,robot,smoke,tools,vue"
-    那么 镜像门禁通过 且未发布组含 "rk" 且无意外缺失
+  场景: B2 镜像发布门禁（矩阵内镜像必须存在）
+    当 校验镜像发布覆盖 已发布组 "ai,app,blog,devops,linux,log,openharmony,other,private,qt,raspberrypi,rk,robot,tools,vue,esp"
+    那么 镜像门禁通过且无缺失
 
   @SC-M37-04
-  场景: O6 镜像门禁拦截未声明的缺失组
+  场景: B2 镜像门禁拦截矩阵内缺失镜像
     当 校验镜像发布覆盖 已发布组 "ai,rk"
     那么 镜像门禁拦截意外缺失组 "app"
+
+@SC-B1-01
+场景: SC-B1-01 image 维度分桶与加密标记（D6/D3）
+  假如 B1 快照含 image 分桶夹具
+  那么 image "robot" 分桶只含本镜像仓且加密标记正确
+  而且 image "vue" 分桶只含本镜像仓且加密标记正确
+
+@SC-B1-02
+场景: SC-B1-02 桶超限拆分与内容 key SKIP（D7/D8/E10）
+  假如 B1 快照含 image 分桶夹具
+  那么 桶体积超限摘最大仓独立且内容 key 稳定可 SKIP
+
+@SC-B1-03
+场景: SC-B1-03 确定性打包与禁 locked/浅仓（D9/D8）
+  那么 构建层确定性打包且禁 locked.xml 生成与浅仓
+
+@SC-B3-01
+场景: SC-B3-01 mirror 落 project-objects 与多镜像路由（D10/B3.2）
+  那么 mirror 真身落 project-objects 且多镜像路由冲突报错
+
+@SC-B3-02
+场景: SC-B3-02 pool-state 缓存与本地清单（B3.3/D11）
+  那么 pool-state 命中跳过且本地清单含 project
+
+@SC-B3-03
+场景: SC-B3-03 kit 并发下载与解密 umask（B3.4/B3.6）
+  那么 kit 并发下载与解密目录 umask 0700
+
+@SC-B4-01
+场景: SC-B4-01 编排 plan 零下载输出六要素（B4.2）
+  假如 B4 编排 plan 夹具（robot+vue 组含私有仓）
+  那么 plan 输出组数仓数镜像体积私钥标志与落位目录
+  而且 plan 一次判定 need_key 为真（不逐组弹窗）
+
+@SC-B4-02
+场景: SC-B4-02 apply 注入 executor 且 verify 报缺漏（B4.1/E2/E16）
+  当 B4 apply 注入 executor 逐镜像落位
+  那么 每镜像只调一次 executor 且 need_key 单一标志透传
+  当 B4 verify 给定已落位 origin 集合
+  那么 verify 报告缺失 origin 且覆盖判定正确
+
+@SC-B4-03
+场景: SC-B4-03 启动器 EOF 友好与 dry-run 不被组校验拦截（B4.3/B4.4）
+  那么 启动器 -h 用法含 --dry-run/--list-only 且与示例一致
+  而且 启动器 stdin EOF 打印用法退出 0 且无假密钥提示
+  而且 启动器版本号从 config 读取无硬编码
+
+@SC-B6-E12
+场景: SC-B6-E12 子模块仓告警不静默失败（E12）
+  那么 构建层检测子模块并告警且文档提示

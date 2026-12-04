@@ -26,11 +26,11 @@ python3 tools/generate/check_md_links.py
 |---|---|---|
 | `generate_manifests.py` | 从工作簿生成 repo XML；`--check` 一致性校验；`--export-json` 导快照 | `--excel [--check] [--xlsx F] [--export-json F]` |
 | `validate_manifests_xlsx.py` | 工作簿结构/规则校验；`--normalize` 重排版/下拉 | `[--normalize] [--export-json]` |
-| `catalog_to_markdown.py` | 工作簿渲染为 `docs/catalog.md`；`--check` 校验是否过期 | `[--check]` |
+| `catalog_to_markdown.py` | 工作簿渲染为 `docs/90-archive/catalog.md`；`--check` 校验是否过期 | `[--check]` |
 | `check_snapshot_sync.py` | 快照与工作簿仓名集合/条数一致性门禁 | `[--snapshot F]` |
 | `check_md_links.py` | 校验 README 与 docs 内链路径存在 | 无参 |
 
-数据流：`config/data/manifests.xlsx`（单一事实来源）→ `manifests/*.xml` + `docs/catalog.md`，快照 `config/data/manifests-excel-snapshot.json` 与工作簿经门禁对齐。
+数据流：`config/data/manifests.xlsx`（单一事实来源）→ `manifests/*.xml` + `docs/90-archive/catalog.md`，快照 `config/data/manifests-excel-snapshot.json` 与工作簿经门禁对齐。
 
 ## 2. GitHub 事实同步链
 

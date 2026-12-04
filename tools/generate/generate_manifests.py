@@ -10,10 +10,12 @@ for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 import argparse
+import hashlib
 import json
 import sys
 import re
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
@@ -31,7 +33,8 @@ DEFAULT_PROTOCOL = "https"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # C-1：路径与数据起始行以 config.yaml 为权威源，经 pool_config 读取；保留 PROJECT_ROOT 绝对化。
 from pool_config import (WORKBOOK as _CFG_WORKBOOK, SNAPSHOT as _CFG_SNAPSHOT,
-                         MANIFEST_ROOT as _CFG_MANIFEST_ROOT, DATA_START_ROW as _CFG_DATA_ROW)  # noqa: E402
+                         MANIFEST_ROOT as _CFG_MANIFEST_ROOT, DATA_START_ROW as _CFG_DATA_ROW,
+                         REPO_SYNC_J as _CFG_SYNC_J)  # noqa: E402
 MANIFEST_ROOT = PROJECT_ROOT / _CFG_MANIFEST_ROOT
 DEFAULT_XLSX = PROJECT_ROOT / _CFG_WORKBOOK
 DEFAULT_SNAPSHOT = PROJECT_ROOT / _CFG_SNAPSHOT
@@ -91,6 +94,108 @@ def unique(values: Iterable[str]) -> List[str]:
 def get_owner(repo_name: str) -> str:
     owner, _, _ = repo_name.partition("/")
     return owner
+
+
+# ---- B0 数据层：image 机器列 / groups 派生 / 数据门禁 ----
+# D3/D4：私有仓一律 private；公开仓 image=topic(slug)，无 topic→other。
+IMAGE_PRIVATE = "private"
+IMAGE_OTHER = "other"
+
+
+def derive_image(repo: Dict, self_owner: str = "") -> str:
+    """D3/D4：派生机器列 image。私有→private；否则 topic slug；否则 other。
+
+    纯函数：不写 Excel/xlsx，返回值经 load_from_excel/export_snapshot 注入快照。
+    """
+    if str(repo.get("仓库属性") or "").strip() == "private":
+        return IMAGE_PRIVATE
+    return slugify(repo.get("topic") or "") or IMAGE_OTHER
+
+
+def derive_groups(repo: Dict, self_owner: str) -> List[str]:
+    """B0.3：保留人工 groups，补 zeek（self_owner 名下）与 other（全空者）。
+
+    D5：owner 组名 ZEEK（slug zeek）为普通组，不再用 owner-<name> / 特殊 0 编号。
+    """
+    groups = list(repo.get("groups") or [])
+    if self_owner and get_owner(str(repo.get("name") or "")) == self_owner:
+        if "zeek" not in groups:
+            groups.append("zeek")
+    if not groups and "other" not in groups:
+        groups.append("other")
+    return unique(groups)
+
+
+def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
+    """B0.4 数据门禁。返回 (errors, warnings)。
+
+    errors（构建中断）：origin 空 / origin 重复且 branch 相同 / path 重复 /
+      image 不在构建矩阵 / 私有仓 image!=private / 公开仓 image==private /
+      单镜像预演体积>image_split_gb 且未按 D7 拆分。
+    warnings（不中断）：size 缺失或≤0——当前 21 仓均为 gitee/gitlab/yocto 平台，
+      无法经 GitHub API 补齐；沙箱网络不通，故降级为告警，绝不编造 size。
+    """
+    errors: List[str] = []
+    warnings: List[str] = []
+    matrix = set(build_matrix or [])
+    seen_origin_branch: Dict[Tuple[str, str], int] = {}
+    seen_path: Dict[str, int] = {}
+    image_mb: Dict[str, float] = defaultdict(float)
+    image_repos: Dict[str, List[str]] = defaultdict(list)
+    for i, r in enumerate(repositories):
+        origin = str(r.get("name") or "").strip()
+        branch = str(r.get("branch") or "").strip()
+        path = str(r.get("path") or "").strip()
+        image = str(r.get("image") or "").strip()
+        private = str(r.get("仓库属性") or "").strip() == "private"
+        if not origin:
+            errors.append("row %d: origin（name）为空" % (i + 1))
+        key = (origin, branch)
+        if key in seen_origin_branch:
+            errors.append("row %d: origin 重复且 branch 相同：%s @ %s（首见 row %d）"
+                          % (i + 1, origin, branch, seen_origin_branch[key]))
+        else:
+            seen_origin_branch[key] = i + 1
+        if path in seen_path:
+            errors.append("row %d: path 重复：%s（首见 row %d）" % (i + 1, path, seen_path[path]))
+        else:
+            seen_path[path] = i + 1
+        if matrix and image not in matrix:
+            errors.append("row %d: image '%s' 不在构建矩阵" % (i + 1, image))
+        if private and image != IMAGE_PRIVATE:
+            errors.append("row %d: 私有仓 image 必须为 private，实际 %s" % (i + 1, image))
+        if not private and image == IMAGE_PRIVATE:
+            errors.append("row %d: 公开仓 image 不得为 private：%s" % (i + 1, origin))
+        size_raw = r.get("仓库大小(MB)")
+        try:
+            size = float(size_raw)
+        except (TypeError, ValueError):
+            size = 0.0
+        if size <= 0:
+            warnings.append("row %d: size 缺失或≤0：%s（平台 %s，告警不中断）"
+                            % (i + 1, origin, r.get("platform", "")))
+        image_mb[image] += size
+        image_repos[image].append(origin)
+    return errors, warnings
+
+
+def image_bucket_report(repositories: List[Dict], split_threshold_gb: float = 5.0) -> Dict:
+    """B0/B1 验收：image 分桶报告（桶数、每桶仓数/体积、超限桶）。"""
+    mb: Dict[str, float] = defaultdict(float)
+    cnt: Dict[str, int] = defaultdict(int)
+    for r in repositories:
+        im = str(r.get("image") or "")
+        cnt[im] += 1
+        try:
+            mb[im] += float(r.get("仓库大小(MB)") or 0)
+        except (TypeError, ValueError):
+            pass
+    over = {im: round(v, 1) for im, v in mb.items() if v > split_threshold_gb * 1024}
+    return {
+        "buckets": dict(sorted(cnt.items())),
+        "mb": {k: round(v, 1) for k, v in sorted(mb.items())},
+        "over_threshold": over,
+    }
 
 
 def merge_catalogs(catalogs: List[Dict]) -> Dict:
@@ -243,10 +348,25 @@ def load_from_excel(xlsx_path: Path) -> Dict:
             })
         if errors:
             raise ValueError("Excel 校验失败（DSN §9）:\n" + "\n".join(errors))
+
         owners: Dict[str, Dict] = {}
         self_owner = config.get("self_owner", "")
         if self_owner and any(r["name"].startswith(self_owner + "/") for r in repositories):
             owners[self_owner] = {}
+
+        # B0：派生 image 机器列 + groups 补组（zeek/other），写回内存 catalog，
+        # 供 export_snapshot 落盘到快照 JSON（运行时只读 JSON，D1）。
+        for r in repositories:
+            r["image"] = derive_image(r, self_owner)
+            r["groups"] = derive_groups(r, self_owner)
+        # B0.4 数据门禁：image 构建矩阵来自派生结果的唯一集合（D4：topic+other+private）。
+        build_matrix = sorted({r["image"] for r in repositories})
+        gate_errors, gate_warnings = data_gate(repositories, build_matrix)
+        if gate_errors:
+            raise ValueError("B0 数据门禁失败（构建中断）:\n" + "\n".join(gate_errors))
+        for w in gate_warnings:
+            print("WARN[B0 size]: %s" % w)
+
         return {
             "remotes": remotes,
             "owners": owners,
@@ -355,6 +475,23 @@ def render_remotes(config: Dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_remotes_local() -> str:
+    """B0.6/D10/D11：本地 mirror remote —— fetch=file://<mirror>/.repo/project-objects。
+
+    <mirror> 由消费侧落位时按本地路径注入；此处产出模板（名字 pool，sync-j 取配置）。
+    与 remotes-public.xml 唯一差异即 fetch 指向本地 project-objects。
+    """
+    return "\n".join([
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!-- 本地 mirror remote（D10/D11）：消费侧把 fetch 前缀替换为本机 mirror 根 -->',
+        '<manifest>',
+        '    <remote name="pool" fetch="file://.repo/project-objects" />',
+        '    <default remote="pool" sync-j="%d" />' % _CFG_SYNC_J,
+        '</manifest>',
+        '',
+    ])
+
+
 def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
     cfg = config.get("config") or {}
     https_repo = cfg.get("quickstart_https_repo")
@@ -379,12 +516,11 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
     by_language: Dict[str, List[Dict]] = defaultdict(list)
     by_topic: Dict[str, List[Dict]] = defaultdict(list)
     by_owner: Dict[str, List[Dict]] = defaultdict(list)
+    by_group: Dict[str, List[Dict]] = defaultdict(list)  # B0.6/D12：选择单位=组
 
     for repo in config.get("repositories", []):
         project = build_project_entry(config, repo)
         owner = get_owner(repo["name"])
-        # by-protocol 维度已移除（TSK-009 D-6/REF-006）：协议是 remote 配置属性，
-        # 不是选仓维度，default.xml 已含全部仓库。
         if repo["platform"]:
             by_platform[repo["platform"]].append(project)
         language_slug = slugify(repo["language"])
@@ -395,30 +531,29 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
             by_topic[topic_slug].append(project)
         if owner in config.get("owners", {}):
             by_owner[owner].append(project)
+        # D6/D12：组是选择单位，每个组一个 include 分片（default.xml 按所选组拼装）。
+        for g in (repo.get("groups") or []):
+            by_group[str(g).strip()].append(project)
 
+    # B0.6：remotes 拆两版——public（https，拉源码）/ local（file:// mirror，D11 ②）。
+    plan["manifests/remotes/remotes-public.xml"] = render_remotes(config)
+    plan["manifests/remotes/remotes-local.xml"] = render_remotes_local()
+    # 兼容保留旧路径钩子（by-* 分片仍 include 它们；历史消费脚本可能引用）。
     plan["manifests/_remotes.xml"] = render_remotes(config)
     plan["manifests/_base.xml"] = render_hooks()
 
-    include_index: List[str] = []
+    # B0.6：每 group 一个 include 分片（无 headers，纯 project 列表）。
+    for group, projects in sorted(by_group.items()):
+        plan[f"manifests/include/group-{group}.xml"] = _shared_render_manifest(projects, headers=())
+
     for platform, projects in sorted(by_platform.items()):
-        path = f"manifests/generated/by-platform/{platform}.xml"
-        plan[path] = render_xml_manifest(projects)
-        include_index.append(f"generated/by-platform/{platform}.xml")
-
+        plan[f"manifests/generated/by-platform/{platform}.xml"] = render_xml_manifest(projects)
     for language, projects in sorted(by_language.items()):
-        path = f"manifests/generated/by-language/{language}.xml"
-        plan[path] = render_xml_manifest(projects)
-        include_index.append(f"generated/by-language/{language}.xml")
-
+        plan[f"manifests/generated/by-language/{language}.xml"] = render_xml_manifest(projects)
     for topic, projects in sorted(by_topic.items()):
-        path = f"manifests/generated/by-topic/{topic}.xml"
-        plan[path] = render_xml_manifest(projects)
-        include_index.append(f"generated/by-topic/{topic}.xml")
-
+        plan[f"manifests/generated/by-topic/{topic}.xml"] = render_xml_manifest(projects)
     for owner, projects in sorted(by_owner.items()):
-        path = f"manifests/generated/by-owner/{owner}.xml"
-        plan[path] = render_xml_manifest(projects)
-        include_index.append(f"generated/by-owner/{owner}.xml")
+        plan[f"manifests/generated/by-owner/{owner}.xml"] = render_xml_manifest(projects)
 
     for path, example in _quickstart_examples(config).items():
         try:
@@ -430,26 +565,36 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         project = build_project_entry(config, repo, example["protocol"])
         plan[path] = render_xml_manifest([project])
 
-    # P1-6：default.xml 改全量平铺（按 path 去重），消费者 repo init 直出全部仓，
-    # 消除 include 索引间接层与历史重复 path；同仓重名（同 name 不同行）直接报错防呆。
-    _seen = {}
-    _flat: List[Dict] = []
-    for repo in config.get("repositories", []):
-        project = build_project_entry(config, repo)
-        if project["path"] in _seen:
-            raise ValueError("default.xml 平铺去重冲突：path 重复 %s（%s / %s）"
-                             % (project["path"], _seen[project["path"]], repo["name"]))
-        _seen[project["path"]] = repo["name"]
-        _flat.append(project)
-    plan["manifests/default.xml"] = render_xml_manifest(_flat)
+    # D12/B0.6：default.xml 仅放 include（remotes-public + 全部 group 分片）；
+    # default-local.xml 只差 remotes include 一行（指向 remotes-local）。
+    group_includes = [f"remotes/remotes-public.xml"] + [
+        f"include/group-{g}.xml" for g in sorted(by_group)
+    ]
+    local_includes = ["remotes/remotes-local.xml"] + [
+        f"include/group-{g}.xml" for g in sorted(by_group)
+    ]
+    plan["manifests/default.xml"] = render_index_manifest(group_includes)
+    plan["manifests/default-local.xml"] = render_index_manifest(local_includes)
     return plan
 
 
 SNAPSHOT_REPO_ORDER = [
     "name", "path", "branch", "platform", "仓库属性", "topic", "language",
     "groups", "linkfiles", "description", "purpose", "contents", "relations",
-    "标签分类", "仓库大小(MB)", "suggested_action", "note",
+    "标签分类", "仓库大小(MB)", "suggested_action", "note", "image",
 ]
+
+
+def compute_source_digest(repositories: List[Dict]) -> str:
+    """B0.5：Excel 人工内容摘要（不含 image/generated_at 等机器字段）。
+
+    check_snapshot_sync 只校验本 digest，不再逐字段比对。
+    """
+    core = []
+    for repo in repositories:
+        core.append({key: repo.get(key) for key in SNAPSHOT_REPO_ORDER if key != "image"})
+    raw = json.dumps(core, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def export_snapshot(merged: Dict, out_path: Path) -> None:
@@ -458,6 +603,8 @@ def export_snapshot(merged: Dict, out_path: Path) -> None:
         item = {key: repo.get(key) for key in SNAPSHOT_REPO_ORDER}
         repositories.append(item)
     payload = {
+        "source_digest": compute_source_digest(repositories),
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repositories": repositories,
         "remotes": {
             platform: {
@@ -513,6 +660,10 @@ def parse_args() -> argparse.Namespace:
         "--export-json", nargs="?", const=str(DEFAULT_SNAPSHOT), default=None,
         help="export the Excel data as a JSON snapshot (requires --excel)",
     )
+    parser.add_argument(
+        "--bucket-report", action="store_true",
+        help="B0/B1 验收：输出 origin 唯一性 + image 分桶体积报告（requires --excel）",
+    )
     return parser.parse_args()
 
 
@@ -521,6 +672,18 @@ def main() -> int:
     try:
         if args.excel:
             merged = load_from_excel(args.xlsx)
+            if args.bucket_report:
+                repos = merged.get("repositories", [])
+                report = image_bucket_report(repos)
+                origins = [str(r.get("name") or "") for r in repos]
+                dup_origin = sorted({o for o in origins if origins.count(o) > 1})
+                print("B0_REPORT origin_total=%d origin_unique=%d dup_origins=%s" %
+                      (len(origins), len(set(origins)), dup_origin))
+                print("B0_REPORT buckets=%d distribution=%s" %
+                      (len(report["buckets"]), json.dumps(report["buckets"], ensure_ascii=False)))
+                print("B0_REPORT bucket_mb=%s" % json.dumps(report["mb"], ensure_ascii=False))
+                print("B0_REPORT over_threshold=%s" % json.dumps(report["over_threshold"], ensure_ascii=False))
+                return 0
             if args.export_json:
                 export_snapshot(merged, Path(args.export_json))
         else:

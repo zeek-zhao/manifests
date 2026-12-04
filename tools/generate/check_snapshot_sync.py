@@ -29,6 +29,11 @@ def _names(data):
     return sorted(r["name"] for r in data["repositories"])
 
 
+def _digest(data):
+    """B0.5：快照 source_digest；旧快照无此字段时返回 None（回退仓名比对）。"""
+    return data.get("source_digest")
+
+
 def main(argv=None):
     from pool_config import SNAPSHOT as _SNAPSHOT  # D2：路径以 config.yaml 为权威源
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -43,6 +48,15 @@ def main(argv=None):
              "--excel", "--export-json", str(out)],
             check=True, stdout=subprocess.DEVNULL)
         now = json.loads(out.read_text(encoding="utf-8"))
+    # B0.5：双向都有 source_digest 时只校验 digest（不再逐字段比对）；
+    # 否则回退旧逻辑（仓名集合），兼容尚未重生成的快照。
+    dsnap, dnow = _digest(snap), _digest(now)
+    if dsnap and dnow:
+        if dsnap != dnow:
+            print("FAIL 快照 source_digest 与工作簿漂移：快照 %s / 工作簿 %s" % (dsnap, dnow))
+            return 1
+        print("OK 快照 source_digest 一致（%s，%d 条）" % (dsnap, len(snap["repositories"])))
+        return 0
     a, b = _names(snap), _names(now)
     if len(a) != len(b) or a != b:
         print("FAIL 快照与工作簿漂移：快照 %d 条 / 工作簿 %d 条" % (len(a), len(b)))
@@ -53,7 +67,7 @@ def main(argv=None):
         if only_now:
             print("  仅工作簿新增：%s" % only_now)
         return 1
-    print("OK 快照与工作簿一致（%d 条，仓名集合相等）" % len(a))
+    print("OK 快照与工作簿一致（%d 条，仓名集合相等；提示：快照缺 source_digest，建议重生成）" % len(a))
     return 0
 
 

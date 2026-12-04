@@ -14,7 +14,7 @@
 
 ## 2. 执行记录
 
-1. **任务书/计划**：docs/10-task/TSK-20261128-009-repo-size-layout-tuning-v1.0.md + docs/30-plan/PLN-20261128-009-*.md（决策 D-1~D-8，里程碑 M1-M7，风险 R1-R4）。
+1. **任务书/计划**：docs/90-archive/10-task/TSK-20261128-009-repo-size-layout-tuning-v1.0.md + docs/30-plan/PLN-20261128-009-*.md（决策 D-1~D-8，里程碑 M1-M7，风险 R1-R4）。
 2. **四工具改造**：
    - generate_manifests.py：REPO_COLUMNS/SNAPSHOT_REPO_ORDER 增「仓库大小(KB)」（插标签分类后，统计公式 N/O 列位不变）；DATA_START_ROW=3 常量；config/remotes/repos 读取起点行 3；size 非数字校验；build_groups 派生组随英文值域（visibility-public/private）；**删除 by-protocol 维度产出**（D-6）。
    - sync_self_repos.py：数据起点行 3（含 obsidian 首行去重判定同步参数化）；visibility 直写 API 英文原值；size 列刷新与新行默认值。

@@ -25,7 +25,7 @@
 ### D2 全部迁入 config/
 - `keys/jwe.pub` → `config/keys/jwe.pub`；新增 `config/keys/jwe.key.placeholder`（私钥占位说明，内容绝不入库）。
 - `catalogs/manifests.xlsx`、`catalogs/manifests-excel-snapshot.json` → `config/data/`；删除 `catalogs/` 与旧 `keys/` 目录。
-- 路径引用同步：config.yaml、pool_config.py、generate_manifests.py、validate_manifests_xlsx.py、check_snapshot_sync.py、catalog_to_markdown.py、stats_report.py、pool_scan.py、excel-sync/excel-validate/group-pool workflow、pre-commit 四个 files 正则、README、GUIDE-003/004/006/007/008、DSN-002、docs/catalog.md、BDD 断言。
+- 路径引用同步：config.yaml、pool_config.py、generate_manifests.py、validate_manifests_xlsx.py、check_snapshot_sync.py、catalog_to_markdown.py、stats_report.py、pool_scan.py、excel-sync/excel-validate/group-pool workflow、pre-commit 四个 files 正则、README、GUIDE-003/004/006/007/008、DSN-002、docs/90-archive/catalog.md、BDD 断言。
 
 ### D3 诊断并补齐 5 个未发布组
 - **根因**：`stage_fetch` 对所有平台无条件注入 GitHub PAT（`x-access-token:<tok>@`），gitee（esp/openharmony/raspberrypi）与 gitlab（rk）不认 GitHub token → clone 失败降级跳过 → 组从未产出。5 组全 public、体量可控（max openharmony 279MB < 500MB 阈值），应发布不删。

@@ -15,11 +15,11 @@
 
 ## 2. 交付物
 
-1. `docs/60-reference/REF-20261128-005-groups-system-review-v1.0.md`：groups 规则说明+三维复审报告（分类覆盖率/命名一致性/归属合理性，真实统计数字）。
+1. `docs/90-archive/60-reference/REF-20261128-005-groups-system-review-v1.0.md`：groups 规则说明+三维复审报告（分类覆盖率/命名一致性/归属合理性，真实统计数字）。
 2. `tools/generate_manifests.py`：build_groups 追加派生组 `visibility-公开`/`visibility-私有`（读 仓库属性 列，空值跳过）。
 3. `tools/catalog_to_markdown.py`：明细表 groups 列展示派生后组（手填+platform+topic+visibility）。
 4. `tools/validate_manifests_xlsx.py`：下拉改命名区域（TagCategories→统计!$A$15:$A$29）；条纹改双色逐单元格（含奇数行），四 sheet 全覆盖。
-5. `docs/10-task/archive/GUIDE-20261128-001-manifest-usage-guide-v1.3.md`（原 `docs/00-guide/`，M1 手册拆分后归档）：新增「代码拉取」章节（4 认证 × 3 范围）。
+5. `docs/90-archive/10-task/archive/GUIDE-20261128-001-manifest-usage-guide-v1.3.md`（原 `docs/00-guide/`，M1 手册拆分后归档）：新增「代码拉取」章节（4 认证 × 3 范围）。
 6. DSN 升 v1.2（§7 groups 规则+变更记录）；catalog.md 重生成；LOG-008。
 
 ## 3. 技术决策（D-1~D-5）

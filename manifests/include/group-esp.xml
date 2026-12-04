@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="esp/esp32_100ask_project" remote="gitee_https" groups="esp,gitee,visibility-public" name="weidongshan/esp32_100ask_project.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="esp/ESP8266-Demos" remote="github_https" groups="esp,github,visibility-public" name="AngelLiang/ESP8266-Demos.git" dest-branch="master" revision="refs/heads/master" />
+</manifest>

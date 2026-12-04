@@ -13,7 +13,7 @@
 3. `.pre-commit-config.yaml`：删除钩子 `generate-manifests-check`（json 模式）；`check json` / `pretty format json` 两通用钩子保留（现服务于 snapshot）。
 4. `.github/workflows/ci.yml`：删除「Generate manifests check」（JSON 模式）步骤，pre-commit 步骤已含 excel 校验。
 5. `README.md`：L14 数据源描述改为「xlsx 单一事实来源 + snapshot 机器可读视图」；L39 删除过渡钩子行。
-6. 新增 `docs/40-log/LOG-20261128-005-retire-json-log-v1.0.md`。
+6. 新增 `docs/90-archive/40-log/LOG-20261128-005-retire-json-log-v1.0.md`。
 7. 本地验收：`--excel --check`、pre-commit 全钩子、grep 无「过渡」遗留。
 8. 开 Issue #3（标注分支）→ 推送分支 → PR #2（Closes #3，base main）→ CI 双绿后交用户合并。
 

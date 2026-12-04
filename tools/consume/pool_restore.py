@@ -132,16 +132,29 @@ def http_blob(url, token, dest, resume=True):
 
 
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
-    """ctd-decoder：密文走 stdin，payload 走 fd3（imgcrypt main_unix.go payloadFD=3）。"""
+    """ctd-decoder：密文走 stdin，payload 走 fd3（imgcrypt main_unix.go payloadFD=3）。
+
+    B3.6：解密目录 umask 0700（私钥副本不允许 group/other 可读）；缺 key 与错 key 分别报错。
+    """
+    # B3.6：缺 key（文件不存在）与错 key（解密失败）分开报，便于用户区分处理。
+    if not key_file or not Path(key_file).is_file():
+        raise FileNotFoundError("JWE 私钥文件不存在：%s（缺 key）" % key_file)
     # 子进程 cwd=work，所有相对路径先转绝对（否则在 work 下解析失败）
     decoder = os.path.abspath(decoder)
     key_file = os.path.abspath(key_file)
     enc_blob = Path(enc_blob).resolve()
     payload_bin = Path(payload_bin).resolve()
     out_tar = Path(out_tar).resolve()
-    keys_dir = Path(work) / "dec-keys"
-    keys_dir.mkdir(exist_ok=True)
-    shutil.copy(key_file, keys_dir / "key")
+    keys_dir = Path(Path(work) / "dec-keys")
+    old_umask = os.umask(0o077)  # B3.6：0700——私钥副本仅 owner 可读
+    try:
+        keys_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(keys_dir, 0o700)
+    finally:
+        os.umask(old_umask)
+    key_copy = keys_dir / "key"
+    shutil.copy(key_file, key_copy)
+    os.chmod(key_copy, 0o600)  # B3.6：私钥副本 0600
     fd = os.open(payload_bin, os.O_RDONLY)
     if fd != 3:
         os.dup2(fd, 3)  # 保证 payload 恰好落在 fd3
@@ -457,7 +470,7 @@ def main(argv=None):
                 print("跳过 %s：%s" % (name, exc))
         if skipped:
             print("已跳过 %d 个仓（缺 key / 不在清单）： %s" % (len(skipped), ", ".join(skipped)))
-            print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
+            print("密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）")
         return
     # 多仓并行（M22/L3）：ThreadPoolExecutor，网络 IO 密集；每仓独立 work 子目录（ctd-decoder 无共享状态）
     # K-4：并行路径逐个捕获 EncryptedKeyRequired，缺 key 只跳过该仓，不再整批抛错（与全组/单仓路径一致）。

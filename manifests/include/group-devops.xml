@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="sample/java-sample/src/jenkins-shared-library" remote="github_https" groups="devops,zeek,github,visibility-public" name="zeek-zhao/jenkins-shared-library.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="devops/orgflow-devops" remote="github_https" groups="devops,zeek,github,visibility-public" name="zeek-zhao/orgflow-devops.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="devops/orgflow-jenkins" remote="github_https" groups="devops,zeek,github,visibility-private" name="zeek-zhao/orgflow-jenkins.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="project/jenkins-Shared-Library1" remote="github_https" groups="devops,zeek,github,visibility-public" name="zeek-zhao/jenkins-Shared-Library1.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

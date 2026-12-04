@@ -8,8 +8,8 @@
     <project path="linux/kernel/linux0.11_note" remote="gitee_https" groups="linux,gitee,visibility-public" name="AllOpenOS/linux0.11_note.git" dest-branch="master" revision="refs/heads/master" />
     <project path="linux/uboot/Buildroot" remote="gitee_https" groups="linux,gitee,visibility-public" name="weidongshan/Buildroot.git" dest-branch="master" revision="refs/heads/master" />
     <project path="openharmony/openharmony-oer" remote="gitee_https" groups="openharmony,gitee,visibility-public" name="openatom-university/openharmony-oer.git" dest-branch="master" revision="refs/heads/master" />
-    <project path="qemu/qemu" remote="gitee_https" groups="gitee,visibility-public" name="weidongshan/qemu.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qemu/qemu" remote="gitee_https" groups="other,gitee,visibility-public" name="weidongshan/qemu.git" dest-branch="master" revision="refs/heads/master" />
     <project path="raspberrypi/pico-micropython" remote="gitee_https" groups="raspberrypi,gitee,visibility-public" name="weidongshan/pico-micropython.git" dest-branch="master" revision="refs/heads/master" />
     <project path="vue/vue-big-screen-plugin" remote="gitee_https" groups="vue,gitee,visibility-public" name="MTrun/vue-big-screen-plugin.git" dest-branch="master" revision="refs/heads/master" />
-    <project path="todo/alpu" remote="gitee_https" groups="linux,gitee,visibility-public" name="zeek-zhao/alpu.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="todo/alpu" remote="gitee_https" groups="linux,zeek,gitee,visibility-public" name="zeek-zhao/alpu.git" dest-branch="master" revision="refs/heads/master" />
 </manifest>

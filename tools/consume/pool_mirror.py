@@ -50,6 +50,92 @@ from pool_registry import PoolError  # P2-8 领域异常基类
 from pool_config import GHCR_BASE, OWNER, REPO_SYNC_J, MIRROR_JOBS, DECODER as DEFAULT_DECODER  # 下载/解密/对账唯一实现
 
 
+# ---------------------------------------------------------------- B3：消费层架构（D10/D11/B3.2/B3.3）
+PROJECT_OBJECTS = ".repo/project-objects"  # D10：mirror 真身固定落位前缀
+
+
+def project_objects_path(root, origin):
+    """D10：mirror 真身落 <root>/.repo/project-objects/<owner>/<repo>.git。
+
+    origin=owner/repo.git（全链主键，B0）；禁止外层 <组>/<owner>/... 与 flat 平铺。
+    """
+    origin = str(origin or "").strip().strip("/")
+    if not origin.endswith(".git"):
+        raise ValueError("origin 必须是 owner/repo.git：%s" % origin)
+    return str(Path(root) / PROJECT_OBJECTS / origin)
+
+
+def route_by_image(image_to_repos):
+    """B3.2：按仓的 image 路由——输入 {image: [origin,...]}，输出 {origin: image}。
+
+    同 origin 出现在两个镜像 → 报错（private 优先规则 B0 已保证，出现即数据错误）。
+    """
+    route = {}
+    conflicts = []
+    for image, origins in (image_to_repos or {}).items():
+        for origin in origins or []:
+            if origin in route and route[origin] != image:
+                conflicts.append((origin, route[origin], image))
+            else:
+                route[origin] = image
+    if conflicts:
+        raise ValueError("同 origin 出现在多个镜像（数据错误）：%s" % conflicts)
+    return route
+
+
+def merge_pools_manifests(manifests):
+    """B3.2：合并多份 pools-manifest.json 的 repos；同 origin 重复即报错。"""
+    merged, seen = [], {}
+    for man in manifests or []:
+        for r in (man.get("repos") or []):
+            origin = str(r.get("origin") or r.get("name") or "")
+            if origin in seen:
+                raise ValueError("合并冲突：origin %s 出现在多份清单" % origin)
+            seen[origin] = True
+            merged.append(r)
+    return merged
+
+
+class PoolState:
+    """B3.3/.pool-state.json：image→digest→{已落位 origin 集合, 落位时间}。
+
+    纯逻辑，不直接读写磁盘（便于 BDD/单测）；调用方负责 load/save JSON。
+    """
+
+    def __init__(self, state=None):
+        self._data = dict(state or {})
+
+    def is_landed(self, image, digest, origin):
+        entry = self._data.get(image, {}).get(digest, {})
+        return origin in set(entry.get("origins", []))
+
+    def mark_landed(self, image, digest, origin, when):
+        self._data.setdefault(image, {}).setdefault(digest, {"origins": [], "landed_at": when})
+        e = self._data[image][digest]
+        if origin not in e["origins"]:
+            e["origins"].append(origin)
+        e["landed_at"] = when
+
+    def to_dict(self):
+        return self._data
+
+
+def render_local_manifest(origins, fetch_base="file://.repo/project-objects"):
+    """B3.7/D11：生成本地 remote manifest（remotes-local.xml 的 project 清单）。
+
+    ② 更新路径用本地清单 + 本地 remote（fetch=file://<mirror>/.repo/project-objects）。
+    """
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<manifest>',
+             '    <remote name="pool" fetch="%s" />' % fetch_base,
+             '    <default remote="pool" />']
+    for origin in sorted(set(origins or [])):
+        o = str(origin).strip().strip("/")
+        lines.append('    <project name="%s" />' % o)
+    lines.append('</manifest>')
+    return "\n".join(lines) + "\n"
+
+
 def _get_pools_man(image):
     """仅拉取尾层 pools-manifest.json（决定目标集合与格式校验）。"""
     from pool_restore import ghcr_token, http_json, http_blob
@@ -208,7 +294,9 @@ def main(argv=None):
     else:
         want = sorted(by_name)
 
-    sub = root if args.flat else root / group
+    # D10：默认落 .repo/project-objects/<owner>/<repo>.git（origin 口径，无组层/无 flat 平铺）。
+    # --flat 仅作历史兼容（BDD 旧场景），新路径与默认一致由 project_objects_path 决定。
+    sub = root if args.flat else (root / PROJECT_OBJECTS)
     work = tempfile.mkdtemp(prefix="pool-mirror-work-")
     done, reused, failed = [], [], []
 

@@ -26,11 +26,23 @@ ROOT = _ROOT
 
 
 def _yaml_groups():
-    """config.yaml(lists.groups) 为唯一权威清单源；失败回退空（由调用方回退 app）。"""
+    """config.yaml(lists.groups) 为选择单位清单（verify-groups 仍用）。"""
     try:
         sys.path.insert(0, str(ROOT / "tools"))
         from pool_config import groups
         return groups()
+    except Exception:
+        return []
+
+
+def _snapshot_images(snapshot_path=None):
+    """B2/D6：CI 矩阵改为 image 维度——image 集合由快照派生（D4：topic+other+private）。"""
+    snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
+    try:
+        data = json.loads(Path(snap).read_text(encoding="utf-8"))
+        imgs = sorted({str(r.get("image") or "").strip() for r in data.get("repositories", [])
+                       if str(r.get("image") or "").strip()})
+        return imgs
     except Exception:
         return []
 
@@ -46,15 +58,18 @@ def parse_groups(text):
 
 
 def plan(groups_env, tag_env):
-    env_groups = (groups_env or "").strip()
-    if env_groups:
-        groups = env_groups
+    """B2：输出 image 维度矩阵（D6 组与镜像解耦）。env IMAGES 可覆写，否则快照派生。
+
+    兼容：groups_env 参数保留签名（workflow 改传 images），非空时作为 image 覆写值。
+    """
+    env_images = (groups_env or "").strip()
+    if env_images:
+        images = env_images
     else:
-        # 唯一权威源：config.yaml(lists.groups)；无 env 且无 YAML 时回退 app
-        ygroups = _yaml_groups()
-        groups = ",".join(ygroups) if ygroups else "app"
+        imgs = _snapshot_images()
+        images = ",".join(imgs) if imgs else "other"
     tag = (tag_env or "").strip() or datetime.now(timezone.utc).strftime("%Y%m%d")
-    return {"group": parse_groups(groups)}, tag
+    return {"image": parse_groups(images)}, tag
 
 
 def verify_groups(snapshot_path=None):
@@ -79,29 +94,25 @@ def verify_groups(snapshot_path=None):
 
 
 def verify_images(published_csv=None):
-    """O6 校验兜底：每组须「有镜像」或「显式 unpublished」。
+    """B2/D13：矩阵内镜像必须存在，缺失即 fail（unpublished_groups 已删除）。
 
-    published_csv: 线上已发布组（逗号分隔；由 CI 从 registry tags/list 产出后经
-    PUBLISHED_GROUPS env 传入）。本地无网络时可省略——此时只校验声明完整性。
-    返回 (已发布, 已知待发布, 意外缺失) 三组列表。
+    published_csv: 线上已发布镜像名（逗号分隔；CI 从 registry tags/list 产出经
+    PUBLISHED_GROUPS env 传入）。矩阵 = 快照派生的 image 集合。
+    返回 (已发布, 已知待发布(恒空，兼容返回签名), 意外缺失)。
     """
-    groups = _yaml_groups()
-    try:
-        import yaml
-        cfg = yaml.safe_load((ROOT / "config" / "config.yaml").read_text(encoding="utf-8")) or {}
-        unpublished = set(cfg.get("lists", {}).get("unpublished_groups") or [])
-    except Exception:
-        unpublished = set()
+    matrix = set(_snapshot_images())
     published = {g.strip() for g in (published_csv or "").split(",") if g.strip()}
-    known_unpub = sorted(set(groups) & unpublished)
-    missing = sorted(set(groups) - published - unpublished)
-    return sorted(published & set(groups)), known_unpub, missing
+    known_unpub = []  # B2：unpublished_groups 删除，恒空
+    missing = sorted(matrix - published)
+    return sorted(published & matrix), known_unpub, missing
 
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "plan"
     if cmd == "plan":
-        matrix, tag = plan(os.environ.get("GROUPS"), os.environ.get("TAG_IN"))
+        # B2：优先 IMAGES（image 维度），兼容 GROUPS（旧 env，值语义相同=镜像列表）
+        env_images = os.environ.get("IMAGES") or os.environ.get("GROUPS")
+        matrix, tag = plan(env_images, os.environ.get("TAG_IN"))
         print("matrix=" + json.dumps(matrix, ensure_ascii=False))
         print("tag=" + tag)
         return 0
@@ -120,9 +131,9 @@ def main() -> int:
         print("IMAGES_UNPUBLISHED=" + ",".join(unpub))
         if missing:
             print("IMAGES_MISSING=" + ",".join(missing), file=sys.stderr)
-            print("校验失败：以下组既无镜像、也未显式声明 unpublished（O6 兜底）: %s" % ",".join(missing), file=sys.stderr)
+            print("校验失败：矩阵内镜像缺失（B2/D13 缺失即 fail）: %s" % ",".join(missing), file=sys.stderr)
             return 4
-        print("IMAGES_VERIFY_OK：%d 组已发布 / %d 组已知待发布，无意外缺失" % (len(pub), len(unpub)))
+        print("IMAGES_VERIFY_OK：%d 镜像已发布，矩阵内无缺失" % len(pub))
         return 0
     print("用法: ci_matrix.py plan | verify-groups | verify-images", file=sys.stderr)
     return 2

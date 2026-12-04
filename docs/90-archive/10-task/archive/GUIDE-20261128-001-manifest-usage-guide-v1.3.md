@@ -17,12 +17,12 @@
 
 ```
 manifests.xlsx ──generate_manifests.py──▶ manifests/*.xml（repo 清单）
-       │            └─catalog_to_markdown.py──▶ docs/catalog.md（人类可读目录）
+       │            └─catalog_to_markdown.py──▶ docs/90-archive/catalog.md（人类可读目录）
        └─validate_manifests_xlsx.py --export-json──▶ manifests-excel-snapshot.json（PR 审阅视图）
 ```
 
 - `manifests-excel-snapshot.json`：生成器导出的机器可读快照（中文直出），仅为 PR 审阅提供 diff 视图，**不是数据源**，请勿手改。
-- `docs/catalog.md`：生成产物，请勿手改（pre-commit 强制校验一致性）。
+- `docs/90-archive/catalog.md`：生成产物，请勿手改（pre-commit 强制校验一致性）。
 
 ## 2. Excel 清单结构（6 个 Sheet）
 
@@ -68,7 +68,7 @@ python3 tools/generate_manifests.py --excel            # 重建清单
 python3 tools/generate_manifests.py --excel --check    # 一致性校验
 python3 tools/validate_manifests_xlsx.py               # 结构与规则校验
 python3 tools/validate_manifests_xlsx.py --normalize   # 规范化（含暗色模板）
-python3 tools/catalog_to_markdown.py                   # 重生成 docs/catalog.md
+python3 tools/catalog_to_markdown.py                   # 重生成 docs/90-archive/catalog.md
 GH_TOKEN=<PAT> python3 tools/sync_self_repos.py --dry-run  # 同步预览
 GH_TOKEN=<PAT> python3 tools/stats_report.py               # 刷新动态统计与图表
 pre-commit run --all-files
@@ -157,7 +157,7 @@ repo sync -j30 -c    # default.xml 聚合全部维度；-c 仅拉当前分支
 | `docs/40-log/` | LOG | AI 操作日志（逐步记录） |
 | `docs/50-report/` | RPT | 汇报文档 |
 | `docs/60-reference/` | REF | 架构/钩子/关键字等参考 |
-| `docs/catalog.md` | — | 生成产物（工具路径硬编码，留根） |
+| `docs/90-archive/catalog.md` | — | 生成产物（工具路径硬编码，留根） |
 
 ## 8. FAQ
 

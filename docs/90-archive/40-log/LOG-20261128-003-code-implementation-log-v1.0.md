@@ -20,7 +20,7 @@
 6. openpyxl 坑定位与修复：`ws.cell(row, col, value=None)` 在 `value=None` 时不赋值导致清空失效、跨行串值；统一改用 `.value` 直赋并在 LOG 中记录。
 7. 新增 `tools/validate_manifests_xlsx.py`：validate / --normalize（冻结首行、表头加粗、列宽、下拉重建）/ 快照导出；normalize 后再校验及 `--excel --check` 均通过。
 8. 新增 `tools/sync_self_repos.py`（§8 全策略 + `--dry-run`）；修正 API 选择：改用认证接口 `/user/repos?type=owner` 并按 `owner.login` 过滤（`/users/{owner}/repos` 仅返回公开仓库，会误标 30+ 私有仓为上游已消失）；首行判定兼容 obsidian 双行。dry-run 实测 60 项动作（51 行 protocol 清空、obsidian branch→main、3 行 description 刷新、orgflow-devops1 上游已消失、alpu gitee 跳过、11 个新仓库待追加），按 PLN 仅 dry-run 未实跑。
-9. `tools/catalog_to_markdown.py` 数据源改为 Excel；`docs/catalog.md` 重生成（184 行，50 自有仓库分类表）。
+9. `tools/catalog_to_markdown.py` 数据源改为 Excel；`docs/90-archive/catalog.md` 重生成（184 行，50 自有仓库分类表）。
 10. 新增 `.github/workflows/excel-validate.yml`（dispatch + base_branch 入参 → 建 `excel/update-<YYYYMMDD-HHmm>` 分支（ls-remote 判重）→ 校验规范化 → 单提交推送，不合并不删）与 `excel-sync.yml`（dispatch → sync → `--excel` 重建 → `--check` → 有变更才提交 `chore(manifest): regenerate from excel [skip ci]`）。
 11. `.pre-commit-config.yaml` 新增 3 个本地钩子：generate-manifests-excel-check / validate-manifests-xlsx / catalog-markdown-check。
 12. `tools/enrich_catalog.py` 退役删除（D6）；确认无代码引用，仅历史文档保留提及。

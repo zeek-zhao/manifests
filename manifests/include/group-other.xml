@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="qemu/qemu" remote="gitee_https" groups="other,gitee,visibility-public" name="weidongshan/qemu.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="c++/CGraph" remote="github_https" groups="other,github,visibility-public" name="ChunelFeng/CGraph.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="c++/C-C-" remote="github_https" groups="other,github,visibility-public" name="tangtangcoding/C-C-.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="c++/cmake-examples" remote="github_https" groups="other,github,visibility-public" name="ttroy50/cmake-examples.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="c++/examples_CMake" remote="github_https" groups="other,github,visibility-public" name="jacking75/examples_CMake.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="c++/bazel_examples" remote="github_https" groups="other,github,visibility-public" name="bazelbuild/examples.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

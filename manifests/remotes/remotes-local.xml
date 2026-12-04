@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 本地 mirror remote（D10/D11）：消费侧把 fetch 前缀替换为本机 mirror 根 -->
+<manifest>
+    <remote name="pool" fetch="file://.repo/project-objects" />
+    <default remote="pool" sync-j="4" />
+</manifest>

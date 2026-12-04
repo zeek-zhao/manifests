@@ -583,14 +583,13 @@ def when_check_kit_wf(ctx):
 
 @step("when", r"检查 manifest-usage-guide 文本")
 def when_check_usage(ctx):
-    # M1 手册取代旧 usage-guide（GUIDE-20261204-004）
-    ctx["usage"] = (_ROOT / "docs" / "00-guide" / "GUIDE-20261204-004-repo-download-sync-v1.0.md").read_text(encoding="utf-8")
+    # B5：活跃文档 GUIDE-repo-download-sync（取代旧 GUIDE-004/usage-guide）
+    ctx["usage"] = (_ROOT / "docs" / "00-guide" / "GUIDE-repo-download-sync.md").read_text(encoding="utf-8")
 
 @step("when", r"检查 pool-consume 手册文本")
 def when_check_consume(ctx):
-    # M2 手册取代旧 pool-consume（GUIDE-20261204-005）；取 slug 前缀最高版本
-    cands = sorted((_ROOT / "docs" / "00-guide").glob("GUIDE-20261204-005-encrypted-restore-quick-v*.md"))
-    ctx["consume"] = cands[-1].read_text(encoding="utf-8")
+    # B5：活跃文档 GUIDE-restore-oneclick（取代旧 GUIDE-005/pool-consume）
+    ctx["consume"] = (_ROOT / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
 
 @step("given", r"快照组全集 (\[.*\])")
 def given_snapshot_groups(ctx, payload):
@@ -761,7 +760,11 @@ def _doc_versions(path):
 
 @step("when", r"盘点治理文档版本")
 def when_scan_doc_versions(ctx):
-    root = Path(ctx.get("doc_root", _GUIDE_DIR))
+    # B5：活跃 GUIDE 已去版本号，版本守护转而对归档区带版本的 GUIDE 生效。
+    default_root = _ROOT / "docs" / "90-archive" / "00-guide"
+    if not default_root.is_dir():
+        default_root = _GUIDE_DIR
+    root = Path(ctx.get("doc_root", default_root))
     ctx["doc_reports"] = [_doc_versions(p) for p in sorted(root.glob("GUIDE-*.md"))]
 
 
@@ -1209,9 +1212,11 @@ def step_when_review_script(ctx):
 
 @step("then", r"密钥提示先于组选择")
 def step_then_key_first(ctx):
+    # B4：-h 用法含“密钥”字样，需排除 usage/heredoc 段后再比较实际交互提示位置。
     s = ctx["script"]
-    kpos = s.find("密钥")
-    gpos = s.find("选择组")
+    body = s.split("echo \"== [1/6] 环境自检 ==\"")[-1]  # 只看进入主流程后的交互代码
+    kpos = body.find("密钥")
+    gpos = body.find("选择组")
     assert kpos != -1 and gpos != -1 and kpos < gpos, "密钥提示(%s)未先于组选择(%s)" % (kpos, gpos)
 
 
@@ -1226,7 +1231,8 @@ def step_then_script_has(ctx, a, b):
 @step("then", r"落位询问含 (.+?) 且含 (.+)")
 def step_then_mirron_ask(ctx, a, b):
     s = ctx["script"]
-    line = [l for l in s.splitlines() if "是否" in l and "落位" in l]
+    # B4：-h 用法行也含“是否需私钥/落位目录”，只认实际 ask/询问提示行。
+    line = [l for l in s.splitlines() if "是否将还原产物落位" in l]
     assert line, "未找到落位询问行"
     a, b = a.strip('"'), b.strip('"')
     assert a in line[0] and b in line[0], "落位询问行缺 %s/%s：%s" % (a, b, line[0])
@@ -1593,7 +1599,7 @@ def then_m32_proxies(ctx):
 
 @step("then", r"M32 文档记录历史债清理的执行范围与结果（每组保留最近 3 版）")
 def then_m32_runbook(ctx):
-    doc = Path("docs/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
+    doc = Path("docs/90-archive/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
     assert "keep=3" in doc and "清理执行" in doc, "历史债记录缺失"
 
 
@@ -1875,14 +1881,21 @@ def given_gm_loaded(ctx):
     ctx.setdefault("tmp", tempfile.mkdtemp(prefix="bdd-m35-"))
 
 
-@step("then", r'default\.xml 按输入项目列表平铺且 path 唯一')
-def then_default_flat(ctx):
-    import collections as _c
+@step("then", r'default\.xml 仅含 include 且覆盖全部 group 分片')
+def then_default_includes(ctx):
+    # D12/B0.6：default.xml 仅放 include（remotes-public + 每组一个 include/group-<g>.xml），
+    # 不再平铺 project；选择单位=组，消费侧按所选组拼装。
     import xml.etree.ElementTree as _ET
-    root = _ET.parse(Path(__file__).resolve().parent.parent / "manifests/default.xml").getroot()
-    paths = [p_.get("path") for p_ in root.findall("project")]
-    dup = [p_ for p_, k in _c.Counter(paths).items() if k > 1]
-    assert len(paths) > 100 and not dup, (len(paths), dup[:3])
+    default = Path(__file__).resolve().parent.parent / "manifests/default.xml"
+    root = _ET.parse(default).getroot()
+    assert not root.findall("project"), "D12：default.xml 不得平铺 project"
+    incs = [e.get("name") for e in root.findall("include")]
+    assert "remotes/remotes-public.xml" in incs, incs[:5]
+    gincs = [x for x in incs if x.startswith("include/group-")]
+    inc_dir = default.parent / "include"
+    all_groups = sorted(p.name for p in inc_dir.glob("group-*.xml")) if inc_dir.exists() else []
+    assert len(gincs) == len(all_groups) and len(gincs) >= 15, (len(gincs), len(all_groups))
+    assert set(gincs) == set("include/" + g for g in all_groups), "include 未覆盖全部 group 分片"
 
 
 @step("given", r'LFS 白名单文本 "(.+)"')
@@ -1958,11 +1971,12 @@ def then_matrix_exact(ctx, matrix_json, tag):
     assert ctx["cm"]["tag"] == tag, "tag 不符: %s" % ctx["cm"]["tag"]
 
 
-@step("then", r'matrix 含仓库配置文件全部组 且 tag 为当日 UTC')
+@step("then", r'matrix 含快照派生全部镜像 且 tag 为当日 UTC')
 def then_matrix_from_file(ctx):
     import datetime
-    want = pool_config.groups()  # config.yaml lists.groups（唯一权威源）
-    assert ctx["cm"]["matrix"] == {"group": want}, "matrix 未覆盖配置文件全部组"
+    from ci_matrix import _snapshot_images
+    want = _snapshot_images()  # B2/D6：image 维度由快照派生（16 桶）
+    assert ctx["cm"]["matrix"] == {"image": want}, "matrix 未覆盖快照派生全部镜像"
     assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
         "tag 非当日 UTC: %s" % ctx["cm"]["tag"]
 
@@ -2206,10 +2220,11 @@ def when_verify_images(ctx, published_csv):
     ctx["_img_pub"], ctx["_img_unpub"], ctx["_img_missing"] = verify_images(published_csv)
 
 
-@step("then", r'镜像门禁通过 且未发布组含 "([^"]+)" 且无意外缺失')
-def then_verify_images_ok(ctx, grp):
-    assert grp in ctx["_img_unpub"], "已知待发布组缺 %s: %s" % (grp, ctx["_img_unpub"])
-    assert ctx["_img_missing"] == [], "存在意外缺失组: %s" % ctx["_img_missing"]
+@step("then", r'镜像门禁通过且无缺失')
+def then_verify_images_ok(ctx):
+    # B2/D13：矩阵内镜像必须存在；unpublished_groups 已删除，恒无"已知待发布"。
+    assert ctx["_img_unpub"] == [], "B2 不应再有 unpublished 组: %s" % ctx["_img_unpub"]
+    assert ctx["_img_missing"] == [], "矩阵内镜像缺失: %s" % ctx["_img_missing"]
 
 
 @step("then", r'镜像门禁拦截意外缺失组 "([^"]+)"')
@@ -2282,3 +2297,247 @@ def then_m38_kitfiles(ctx):
     for name in ("pool_config.py", "pool_manifest.py", "pool_registry.py", "pool_lfs.py",
                  "manifests-excel-snapshot.json"):
         assert name in cfg, "kit.files 缺 %s" % name
+
+
+# ---------- B1：image 维度构建（D6/D7/D8/E10） ----------
+@step("given", r'B1 快照含 image 分桶夹具')
+def given_b1_snapshot(ctx):
+    import tempfile as _tf
+    repos = [
+        {"name": "up/a.git", "image": "robot", "origin": "up/a.git", "path": "a",
+         "branch": "main", "仓库大小(MB)": "100", "仓库属性": "public", "groups": ["robot"]},
+        {"name": "up/b.git", "image": "robot", "origin": "up/b.git", "path": "b",
+         "branch": "main", "仓库大小(MB)": "6000", "仓库属性": "private", "groups": ["robot"]},
+        {"name": "up/c.git", "image": "vue", "origin": "up/c.git", "path": "c",
+         "branch": "main", "仓库大小(MB)": "50", "仓库属性": "public", "groups": ["vue"]},
+    ]
+    td = Path(_tf.mkdtemp(prefix="bdd-b1-"))
+    p = td / "snap.json"
+    p.write_text(json.dumps({"repositories": repos}, ensure_ascii=False), encoding="utf-8")
+    ctx["_b1_snap"] = str(p)
+
+
+@step("then", r'image "([^"]+)" 分桶只含本镜像仓且加密标记正确')
+def then_b1_load_image(ctx, image):
+    entries, _ = pool_build.load_image(ctx["_b1_snap"], image)
+    names = [e["name"] for e in entries]
+    enc = {e["name"]: e["encrypted"] for e in entries}
+    assert names == (["a", "b"] if image == "robot" else ["c"]), names
+    if image == "robot":
+        assert enc.get("a") is False and enc.get("b") is True, enc  # 私有仓进 private 加密
+    else:
+        assert enc.get("c") is False, enc
+
+
+@step("then", r'桶体积超限摘最大仓独立且内容 key 稳定可 SKIP')
+def then_b1_split_skip(ctx):
+    entries, _ = pool_build.load_image(ctx["_b1_snap"], "robot")
+    rest, split_out = pool_build.split_oversized_bucket(entries, 5)
+    assert [e["name"] for e in rest] == ["a"], [e["name"] for e in rest]
+    assert split_out and split_out[0]["entry"]["name"] == "b" and split_out[0]["standalone"], split_out
+    assert "D8" in split_out[0]["reason"]
+    k1, k2 = pool_build.bucket_content_key(entries), pool_build.bucket_content_key(entries)
+    assert k1 == k2 and pool_build.should_skip_bucket(k1, k2)
+
+
+# ---------- B3：消费层架构（D10/D11/B3.2/B3.3/B3.6） ----------
+@step("then", r'mirror 真身落 project-objects 且多镜像路由冲突报错')
+def then_b3_route(ctx):
+    from pool_mirror import project_objects_path, route_by_image, merge_pools_manifests
+    p = project_objects_path("/mirror-root", "zeek-zhao/a.git")
+    assert p.endswith("/.repo/project-objects/zeek-zhao/a.git"), p
+    assert "/group/" not in p
+    route = route_by_image({"robot": ["o/a.git"], "vue": ["o/b.git"]})
+    assert route == {"o/a.git": "robot", "o/b.git": "vue"}, route
+    try:
+        route_by_image({"robot": ["o/a.git"], "vue": ["o/a.git"]})
+        raise AssertionError("同 origin 两镜像应报错")
+    except ValueError:
+        pass
+    merged = merge_pools_manifests([{"repos": [{"origin": "o/a.git"}]},
+                                    {"repos": [{"origin": "o/b.git"}]}])
+    assert len(merged) == 2
+
+
+@step("then", r'pool-state 命中跳过且本地清单含 project')
+def then_b3_state(ctx):
+    from pool_mirror import PoolState, render_local_manifest
+    s = PoolState()
+    assert not s.is_landed("robot", "d1", "o/a.git")
+    s.mark_landed("robot", "d1", "o/a.git", "2026-12-04T00:00:00Z")
+    assert s.is_landed("robot", "d1", "o/a.git")
+    assert not s.is_landed("robot", "d2", "o/a.git")  # 换周 digest 变化不命中
+    xml = render_local_manifest(["o/a.git", "o/b.git"])
+    assert "file://.repo/project-objects" in xml and xml.count("<project") == 2, xml
+
+
+@step("then", r'kit 并发下载与解密目录 umask 0700')
+def then_b3_kit_umask(ctx):
+    kp = (Path(__file__).resolve().parent.parent / "tools" / "consume" / "kit_pull.py").read_text(encoding="utf-8")
+    pr = (Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
+    assert "ThreadPoolExecutor" in kp and "max_workers" in kp, "kit 未并发"
+    assert "os.umask" in pr and "0o700" in pr and "0o600" in pr, "解密目录未 0700"
+    assert "缺 key" in pr, "缺 key 未单独区分"
+
+
+@step("then", r'构建层确定性打包且禁 locked.xml 生成与浅仓')
+def then_b1_build_determinism(ctx):
+    src = (Path(__file__).resolve().parent.parent / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert "--sort=name" in src and "--mtime=@0" in src and "--numeric-owner" in src, "非确定性打包"
+    assert '"fetch"' in src and "+refs/heads/*:refs/heads/*" in src and "+refs/tags/*:refs/tags/*" in src, "显式 refspec 缺失"
+    assert '"clone", "--mirror"' not in src, "仍用 --mirror 拉全部 refs（含 refs/pull/*）"
+    assert '"--depth", "1"' not in src.split("def big_build")[0], "主流程禁用浅仓"
+    assert "COPY locked.xml" not in src and "build_locked_xml(manifest)" not in src, "仍生成/打包 locked.xml"
+    assert '"build", "--no-cache"' not in src, "仍强制全量重建"
+
+
+# ---------- B4：编排层（plan→apply→verify / EOF 友好 / 版本配置化） ----------
+@step("given", r'B4 编排 plan 夹具（robot\+vue 组含私有仓）')
+def given_b4_plan_fixture(ctx):
+    ctx["b4_repos"] = [
+        {"name": "o/a.git", "groups": ["robot"], "image": "robot", "仓库属性": "public", "仓库大小(MB)": 10},
+        {"name": "o/b.git", "groups": ["robot"], "image": "robot", "仓库属性": "public", "仓库大小(MB)": 20},
+        {"name": "o/priv.git", "groups": ["vue"], "image": "private", "仓库属性": "private", "仓库大小(MB)": 5},
+        {"name": "o/v.git", "groups": ["vue"], "image": "vue", "仓库属性": "public", "仓库大小(MB)": 7},
+        {"name": "o/skip.git", "groups": ["other"], "image": "other", "仓库属性": "public", "仓库大小(MB)": 99},
+    ]
+    from pool_orchestrator import plan
+    ctx["b4_plan"] = plan(["robot", "vue"], ctx["b4_repos"], landing_root="mirror")
+
+
+@step("then", r'plan 输出组数仓数镜像体积私钥标志与落位目录')
+def then_b4_plan_output(ctx):
+    p = ctx["b4_plan"]
+    assert p["groups"] == ["robot", "vue"] and p["repo_count"] == 4, p
+    assert p["image_count"] == 3 and "scene" not in p, p
+    assert p["total_volume_mb"] == 42.0, p
+    assert p["landing_root"] == "mirror" and len(p["origins"]) == 4, p
+    from pool_orchestrator import render_plan_text
+    txt = render_plan_text(p)
+    for kw in ("组数", "仓库数", "所需镜像", "总体积", "是否需要私钥", "落位目录"):
+        assert kw in txt, "plan 文本缺 %s" % kw
+
+
+@step("then", r'plan 一次判定 need_key 为真（不逐组弹窗）')
+def then_b4_plan_needkey(ctx):
+    assert ctx["b4_plan"]["need_key"] is True, "含私有仓应 need_key=True（一次判定）"
+    # 全公开选择需 key=False
+    from pool_orchestrator import plan
+    assert plan(["robot"], ctx["b4_repos"])["need_key"] is False
+
+
+@step("when", r'B4 apply 注入 executor 逐镜像落位')
+def when_b4_apply(ctx):
+    from pool_orchestrator import apply, plan
+    if "b4_plan" not in ctx:  # 场景独立：无 given 时自建夹具
+        repos = [
+            {"name": "o/a.git", "groups": ["robot"], "image": "robot", "仓库属性": "public", "仓库大小(MB)": 10},
+            {"name": "o/b.git", "groups": ["vue"], "image": "private", "仓库属性": "private", "仓库大小(MB)": 5},
+            {"name": "o/c.git", "groups": ["vue"], "image": "vue", "仓库属性": "public", "仓库大小(MB)": 7},
+        ]
+        ctx["b4_plan"] = plan(["robot", "vue"], repos)
+    calls = []
+    def executor(image, origins, need_key):
+        calls.append((image, tuple(origins), need_key))
+    ctx["b4_calls"] = calls
+    ctx["b4_done"] = apply(ctx["b4_plan"], executor)
+
+
+@step("then", r'每镜像只调一次 executor 且 need_key 单一标志透传')
+def then_b4_apply_once(ctx):
+    calls = ctx["b4_calls"]
+    assert len(ctx["b4_done"]) == 3 and len(calls) == 3, calls
+    imgs = [c[0] for c in calls]
+    assert len(set(imgs)) == 3, "镜像重复调用 executor"
+    assert all(c[2] is True for c in calls), "need_key 未单一透传"
+
+
+@step("when", r'B4 verify 给定已落位 origin 集合')
+def when_b4_verify(ctx):
+    from pool_orchestrator import verify
+    want = list(ctx["b4_plan"]["origins"])  # 本场景 plan 的全部 origin
+    landed = want[:-1]                       # 故意漏掉最后一个 → 制造缺漏
+    ctx["b4_verify"] = verify(ctx["b4_plan"], landed)
+    ctx["b4_expect_missing"] = [want[-1]]
+
+
+@step("then", r'verify 报告缺失 origin 且覆盖判定正确')
+def then_b4_verify(ctx):
+    v = ctx["b4_verify"]
+    assert v["ok"] is False and v["missing"] == ctx["b4_expect_missing"], v
+    assert v["planned"] == ctx["b4_plan"]["repo_count"] and v["landed"] == v["planned"] - 1, v
+
+
+@step("then", r'启动器 -h 用法含 --dry-run/--list-only 且与示例一致')
+def then_b4_help(ctx):
+    src = (Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "-h|--help) usage" in src, "缺 -h/--help"
+    assert "--dry-run" in src and "--list-only" in src, "用法缺 dry-run/list-only"
+    assert "pool-installer.sh --dry-run --group" in src, "帮助示例缺 dry-run"
+    assert "pool-installer.sh --list-only" in src, "帮助示例缺 list-only"
+
+
+@step("then", r'启动器 stdin EOF 打印用法退出 0 且无假密钥提示')
+def then_b4_eof(ctx):
+    import subprocess as _sp
+    sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
+    r = _sp.run(["bash", str(sh)], stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, timeout=30)
+    assert r.returncode == 0, "EOF 应 exit 0，实际 %s" % r.returncode
+    assert "用法" in r.stdout, "EOF 未打印用法"
+    assert "密钥路径无效" not in r.stdout and "请输入 key 文件完整路径" not in r.stdout, "出现假密钥提示"
+
+
+@step("then", r'启动器版本号从 config 读取无硬编码')
+def then_b4_version(ctx):
+    src = (Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "installer_version" in src and 'print("VERSION\\t' in src, "版本未从 config 读"
+    assert "v1.2（M27）" not in src and "pool-installer v1.2" not in src, "仍有硬编码版本"
+    assert 'VERSION=""   # B4' in src or ('VERSION=""' in src and 'VERSION=""\ndone' not in src), "VERSION 初始化仍在循环内"
+
+
+# ---------- B5：文档收敛（5 活跃 / 89 归档 / 旧结论清除） ----------
+@step("then", r'docs 活跃文档恰 5 份且各在册')
+def then_b5_active_five(ctx):
+    root = _ROOT / "docs"
+    active = [p for p in (root).rglob("*.md") if "90-archive" not in p.parts]
+    names = {p.name for p in active}
+    want = {"GUIDE-repo-download-sync.md", "GUIDE-restore-oneclick.md",
+            "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md"}
+    assert len(active) == 5 and names == want, "活跃文档不符: %s" % sorted(names)
+
+
+@step("then", r'归档目录含全部历史 md 且 catalog 在内')
+def then_b5_archive(ctx):
+    arc = _ROOT / "docs" / "90-archive"
+    md = list(arc.rglob("*.md"))
+    assert len(md) >= 89, "归档 md 不足: %d" % len(md)
+    assert (arc / "catalog.md").is_file(), "catalog.md 未归档"
+    assert (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file()
+
+
+@step("then", r'一键还原文档无禁用词且含三个填写示例')
+def then_b5_oneclick(ctx):
+    t = (_ROOT / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
+    for kw in ("docker", "ghcr", "镜像", "容器", "registry"):
+        assert kw not in t, "禁用词命中: %s" % kw
+    for n in ("示例 A", "示例 B", "示例 C"):
+        assert n in t, "缺填写示例 %s" % n
+
+
+@step("then", r'活跃文档无 flat 与 --repos 与按组分镜像旧结论')
+def then_b5_no_old(ctx):
+    root = _ROOT / "docs"
+    active = [p for p in root.rglob("*.md") if "90-archive" not in p.parts]
+    for p in active:
+        t = p.read_text(encoding="utf-8")
+        for kw in ("flat", "--repos", "按组分镜像", "locked.xml"):
+            assert kw not in t, "%s 仍含旧结论 %s" % (p.name, kw)
+
+
+@step("then", r'构建层检测子模块并告警且文档提示')
+def then_b6_submodule(ctx):
+    src = (Path(__file__).resolve().parent.parent / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert "def detect_submodules" in src and "HEAD:.gitmodules" in src, "缺子模块检测"
+    assert "警告[E12 子模块]" in src and "submodule_warning" in src, "缺子模块告警/清单透传"
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "00-guide" / "GUIDE-excel-to-manifest.md").read_text(encoding="utf-8")
+    assert "子模块仓" in doc and ".gitmodules" in doc, "文档缺子模块提示"
