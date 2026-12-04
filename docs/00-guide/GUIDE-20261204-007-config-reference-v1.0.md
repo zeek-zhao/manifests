@@ -96,7 +96,7 @@
 | `GH_PAT` | credentials.ghcr_env | 构建推送/packages 清理/私有更新兜底 |
 | `GH_TOKEN` / `GITHUB_TOKEN` | credentials.github_api_env | REST API 脚本 |
 
-**凭证口径**：还原/拉镜像默认不需要任何 PAT（详见 [M2 §2](GUIDE-20261204-005-encrypted-restore-quick-v1.2.md) 与 [README 凭证口径表](../../README.md)）。
+**凭证口径**：还原/拉镜像默认不需要任何 PAT（详见 [M2 §2](GUIDE-20261204-005-encrypted-restore-quick-v1.3.md) 与 [README 凭证口径表](../../README.md)）。
 
 ## 参考
 

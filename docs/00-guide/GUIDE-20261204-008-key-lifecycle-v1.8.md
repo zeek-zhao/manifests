@@ -63,7 +63,7 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 
 ## 0. 体系总览
 
-> **说明（v1.6）**：原「场景 A 修改清单 / 场景 B 触发同步 / 场景 C 产物还原」已分别迁至 [M3 Excel 维护与 manifest 自动更新](GUIDE-20261204-006-excel-manifest-update-v1.0.md) 与 [M2 加密镜像一键还原](GUIDE-20261204-005-encrypted-restore-quick-v1.2.md)；本文聚焦**密钥全生命周期、kit 维护与运维排障**（key-lifecycle）。
+> **说明（v1.6）**：原「场景 A 修改清单 / 场景 B 触发同步 / 场景 C 产物还原」已分别迁至 [M3 Excel 维护与 manifest 自动更新](GUIDE-20261204-006-excel-manifest-update-v1.0.md) 与 [M2 加密镜像一键还原](GUIDE-20261204-005-encrypted-restore-quick-v1.3.md)；本文聚焦**密钥全生命周期、kit 维护与运维排障**（key-lifecycle）。
 
 **一句话**：`manifests` 仓库（Excel 清单=事实源）驱动 GitHub Actions（`group-pool.yml`）把仓库按 topic 组打包成公开 OCI 镜像推到 ghcr.io；public 仓库层明文、private 仓库层 JWE 加密；持私钥者在本地一键解密还原。
 

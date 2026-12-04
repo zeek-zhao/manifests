@@ -104,15 +104,22 @@ manifest_gen:
   data_start_row: 3
 
 kit:
+  # P1：kit 打包清单唯一权威源。consumer-kit.yml 从本清单生成 cp / checksums / Dockerfile COPY，
+  # 不再在 workflow 内手写枚举；installer 的 kit_ok() 也读本清单校验完整解包。
   files:
     - pool_restore.py
     - pool_mirror.py
     - pool_installer.py
     - pool-installer.sh
     - kit_pull.py                  # D1：消费侧唯一 kit 解包工具（registry API，无 docker）
-    - ctd-decoder
-    - README.txt
-    - checksums.txt
+    - pool_manifest.py             # P1：补齐实际打包但旧清单遗漏的 4 个 common 模块
+    - pool_registry.py
+    - pool_config.py
+    - pool_lfs.py
+    - ctd-decoder                  # 构建期编译产物（非仓库源，workflow 从编译缓存注入）
+    - README.txt                   # 构建期生成（ghcr 实时清单）
+    - checksums.txt                # 构建期生成（对上列文件 + by-owner XML 做 sha256）
+    - manifests-excel-snapshot.json  # P2/T7：数据快照入 kit；installer 清单/owner 过滤改读本地快照（源 config/data/）
   # Q1/T5：owner 仓名权威源——by-owner XML（与快照 name 列同源，绕开线上 origin 字段缺失导致的
   # 36 vs 62 漏匹配）。构建期按 POOL_OWNER 复制对应文件到 kit/by-owner/<owner>.xml。
   owner_xml: "manifests/generated/by-owner/{owner}.xml"

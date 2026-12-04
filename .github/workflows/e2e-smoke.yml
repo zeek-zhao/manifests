@@ -86,5 +86,5 @@ jobs:
         run: |
           echo "== e2e-smoke 汇总 =="
           echo "还原: $(test -d /tmp/drill/projects/zeek-zhao/product-sample.git && echo OK || echo '（已移入 mirror）')"
-          echo "落位: $(test -d /tmp/mirror/product-sample.git && echo OK || echo N/A)"
+          echo "落位: $(test -d /tmp/mirror/zeek-zhao/product-sample.git && echo OK || echo N/A)"
           echo "增量: $(grep -c SKIP_RESTORE /tmp/skip.log 2>/dev/null || echo 0) 次命中；复用: $(grep -c SKIP_MIRROR /tmp/mirror2.log 2>/dev/null || echo 0) 次命中"

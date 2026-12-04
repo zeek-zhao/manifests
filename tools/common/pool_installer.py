@@ -150,6 +150,37 @@ def parse_listing(text):
     return out
 
 
+def snapshot_group_listing(snapshot_path, group):
+    """T7：从本地快照派生某组的 --list 兼容文本（消除逐组 registry API）。
+
+    快照 repositories[].groups 含组名；name 为 owner/repo.git → 取纯仓名（去 host/owner/.git）；
+    encrypted 口径与构建期一致（仓库属性==private）。返回与 pool_restore --list 同格式的行列表：
+      '  - 纯仓名 / 用途 / 加密|明文'
+    组不存在或快照不可读 → 返回 []。纯函数、标准库，便于离线 kit 与 BDD 覆盖。
+    """
+    import json
+    from pathlib import Path as _Path
+    try:
+        data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = []
+    for r in data.get("repositories", []):
+        groups = r.get("groups") or []
+        if group not in groups:
+            continue
+        full = str(r.get("name") or "").strip()
+        pure = full.rsplit("/", 1)[-1]
+        if pure.endswith(".git"):
+            pure = pure[:-4]
+        if not pure:
+            continue
+        purpose = str(r.get("purpose") or "").strip() or "（用途未登记）"
+        enc = "加密" if str(r.get("仓库属性", "")).strip() == "private" else "明文"
+        rows.append("  - %s / %s / %s" % (pure, purpose, enc))
+    return rows
+
+
 def group_menu(listing):
     """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
     if isinstance(listing, dict):
@@ -175,9 +206,7 @@ def parse_group_selection(spec, groups):
         if not groups:
             return [], ""
         return [groups[0]], ""
-    if "0" in tokens and len(tokens) > 1:
-        # M33/F-51：0=owner 模式专用（只能单独输入），复合输入显式拦截
-        return None, "0 只能单独输入（=owner 全克隆），不能与其它组编号组合"
+    # T3：owner 已并入普通编号，不再有特殊 0；0 视为越界编号，由下方范围校验统一拒绝。
     picked = []
     for tok in tokens:
         if not tok.isdigit():

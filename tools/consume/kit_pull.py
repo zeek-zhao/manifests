@@ -10,8 +10,6 @@ kit 镜像构建自 consumer-kit.yml：`FROM scratch` + `COPY ... /kit/`（单�
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
 import sys
 import tarfile
 import tempfile
@@ -65,10 +63,15 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
         for i, layer in enumerate(man.get("layers", [])):
             blob = Path(td) / ("layer%d.tar" % i)
             http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, blob)
-            # T1/Q5：digest 预校验——流式下载后比对 OCI layer 声明的 sha256，损坏即拒收
+            # T1/Q5/C1：digest 预校验——比对 OCI layer 声明的 sha256，损坏即拒收
             # （防镜像站缓存污染 / 传输截断把坏层解进 kit）；格式 sha256:<hex>。
+            # C1：http_blob 已分块写盘，这里再分块读算 hash，全链不定长驻留内存（禁 read_bytes 整层）。
             declared = str(layer.get("digest", "")).split(":", 1)[-1]
-            actual = hashlib.sha256(blob.read_bytes()).hexdigest()
+            h = hashlib.sha256()
+            with open(blob, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            actual = h.hexdigest()
             if declared and actual != declared:
                 raise RuntimeError("kit 层 %d digest 校验失败（声明 %s / 实际 %s）" % (i, declared[:16], actual[:16]))
             with tarfile.open(blob) as tf:

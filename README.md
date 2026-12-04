@@ -12,7 +12,7 @@
 | 手册 | 受众 | 解决什么 |
 |---|---|---|
 | [M1 常规 repo 下载与同步](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) | 标准 repo 用户 | 清单维度选择、init/sync、常用命令、FAQ |
-| [M2 加密镜像一键还原（简版）](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.2.md) | 离线/受限网络用户 | 一键脚本、参数、产物；不展开加密原理 |
+| [M2 加密镜像一键还原（简版）](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.3.md) | 离线/受限网络用户 | 一键脚本、参数、产物；不展开加密原理 |
 | [M3 Excel 维护与 manifest 自动更新](docs/00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) | 管理者/维护者 | 改表→重新生成→快照门禁；自有仓（狗肉库）筛选 |
 | [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md) | 配置者/二次开发者 | config.yaml 逐项字典、env 覆写、密钥路径约定 |
 
@@ -28,7 +28,7 @@ repo sync -j30
 
 ## 镜像池（ghcr 公开分发）
 
-全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit`（消费侧经 registry API 解包；含 pool_restore/pool_mirror/kit_pull/ctd-decoder）。详见 [M2](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.2.md)。
+全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit`（消费侧经 registry API 解包；含 pool_restore/pool_mirror/kit_pull/ctd-decoder）。详见 [M2](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.3.md)。
 
 ## 目录说明
 

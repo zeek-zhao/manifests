@@ -84,5 +84,5 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 
 ## 7. 相关文档
 
-- [M1 repo 下载同步](../../00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) / [M2 加密还原](../../00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.2.md) / [M3 Excel 维护](../../00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) / [M4 配置手册](../../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)
+- [M1 repo 下载同步](../../00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) / [M2 加密还原](../../00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.3.md) / [M3 Excel 维护](../../00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) / [M4 配置手册](../../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)
 - [跨脚本工具链手册](../../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) / [架构参考 REF-002](../../60-reference/REF-20261128-002-architecture-v1.0.md)

@@ -76,10 +76,28 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p kit/by-owner
-          cp tools/consume/pool_restore.py tools/consume/pool_mirror.py tools/common/pool_installer.py tools/consume/pool-installer.sh tools/consume/kit_pull.py tools/common/pool_manifest.py tools/common/pool_registry.py tools/common/pool_config.py tools/common/pool_lfs.py kit/
-          cp /tmp/imgcrypt-out/ctd-decoder kit/
-          # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发，供 installer owner 模式读取
-          test -f "manifests/generated/by-owner/${POOL_OWNER}.xml" && cp "manifests/generated/by-owner/${POOL_OWNER}.xml" "kit/by-owner/${POOL_OWNER}.xml" || echo "警告: 未找到 by-owner/${POOL_OWNER}.xml，owner 模式将回退线上清单"
+          # P1：打包清单唯一权威源 = config.yaml kit.files；workflow 从它派生 cp，
+          # 不再手写枚举。ctd-decoder/README.txt/checksums.txt 为构建期产物，跳过源 cp。
+          python3 - <<'PY'
+          import sys, shutil
+          from pathlib import Path
+          for d in [Path("tools")] + [p for p in Path("tools").iterdir() if p.is_dir()]:
+              if str(d) not in sys.path: sys.path.insert(0, str(d))
+          import pool_config
+          generated = {"ctd-decoder", "README.txt", "checksums.txt"}
+          data_dir = Path(pool_config.SNAPSHOT).parent
+          for name in pool_config.kit_files():
+              if name in generated:
+                  continue
+              src = next(Path("tools").rglob(name), None) or (data_dir / name)
+              if not src or not src.exists():
+                  raise SystemExit("kit 源文件未找到: %s" % name)
+              shutil.copy(str(src), str(Path("kit") / name))
+          shutil.copy("/tmp/imgcrypt-out/ctd-decoder", "kit/ctd-decoder")
+          PY
+          # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发（源路径从 config.yaml owner_xml 派生）
+          OWNER_XML_SRC=$(python3 -c 'import sys; from pathlib import Path; sys.path[:0]=[str(Path("tools")),*map(str,Path("tools").iterdir())]; import pool_config; print(pool_config._g("kit","owner_xml","manifests/generated/by-owner/{owner}.xml").format(owner=__import__("os").environ["POOL_OWNER"]))')
+          test -f "$OWNER_XML_SRC" && cp "$OWNER_XML_SRC" "kit/by-owner/${POOL_OWNER}.xml" || echo "警告: 未找到 by-owner/${POOL_OWNER}.xml，owner 模式将回退线上清单"
       - name: 生成 README（可用镜像清单 = ghcr 实时查询）
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
@@ -133,18 +151,30 @@ jobs:
                   summary[g] = {"repos": -1, "private": 0, "note": str(exc)[:60]}
           open("kit/README.txt", "w", encoding="utf-8").write(render_readme(summary))
           PY
-          (cd kit && sha256sum pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt by-owner/*.xml > checksums.txt 2>/dev/null || sha256sum pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt > checksums.txt)
+          # P1：checksums 从 kit 实际内容派生（config.yaml kit.files 中的非生成文件 + by-owner XML + README.txt）
+          (cd kit && python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          files = sorted(p for p in Path(".").iterdir() if p.is_file() and p.name != "checksums.txt")
+          files += sorted(Path("by-owner").glob("*.xml"))
+          lines = ["%s  %s" % (hashlib.sha256(p.read_bytes()).hexdigest(),
+                               p.as_posix()) for p in files]
+          Path("checksums.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+          )
           (cd kit && sha256sum -c checksums.txt)
           ls -la kit/
 
       - name: 构建并推送 kit 镜像
         run: |
           set -euxo pipefail
-          cat > kit/Dockerfile <<'DOCKERFILE'
-          FROM scratch
-          COPY pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt checksums.txt /kit/
-          COPY by-owner /kit/by-owner
-          DOCKERFILE
+          # P1：Dockerfile COPY 从 config.yaml kit.files 派生（单一来源，零手写枚举）
+          COPY_LIST=$(python3 -c 'import sys; from pathlib import Path; sys.path[:0]=[str(Path("tools")),*map(str,Path("tools").iterdir())]; import pool_config; print(" ".join(pool_config.kit_files()))')
+          {
+            echo 'FROM scratch'
+            echo "COPY $COPY_LIST /kit/"
+            echo 'COPY by-owner /kit/by-owner'
+          } > kit/Dockerfile
           REG_HOST="${GHCR_BASE#https://}"
           KIT_REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME"
           echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # pool-installer.sh — 镜像池独立安装器（零仓库克隆；TSK-20261129-022）
 # 依赖：bash + curl + python3（落位另需 git）；kit 解包统一走 kit_pull.py（registry HTTP API）。用法：
-#   pool-installer.sh [--list-only] [--group <g>] [--repos <a,b>] [--key-dir <dir>] [--mirror <prefix>]
+#   pool-installer.sh [--list-only] [--group <g>] [--key-dir <dir>] [--mirror <prefix>]
 #                     [--date <YYYYMMDD>] [--yes] [--force] [--version]
+# T2：installer 不暴露 --repos（整组还原）；底层 pool_restore/pool_mirror 仍保留 --repo/--repos 供 CI/脚本直调。
 set -euo pipefail
 # unbound 兜底（M25-01：外部可选变量统一默认值，禁裸引用）
 JWE_KEY="${JWE_KEY:-}"
@@ -42,11 +43,11 @@ if [ -n "${POOL_PROXIES:-}" ]; then
     MIRROR_CANDIDATES+=("$_px")
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
-MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" REPOS_ARG="" REPOS_CLI="" TOOLS_DIR="./pool-tools"
+MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" REPOS_ARG="" TOOLS_DIR="./pool-tools"
 PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
 
 while [ $# -gt 0 ]; do case "$1" in
-  --list-only) LIST_ONLY=1;; --group) GROUP_ARG="$2"; shift;; --repos) REPOS_ARG="$2"; REPOS_CLI="$2"; shift;;
+  --list-only) LIST_ONLY=1;; --group) GROUP_ARG="$2"; shift;;
   --mirror) MIRROR="$2"; shift;; --date) DATE_TAG="$2"; shift;; --yes) ASSUME_YES=1;;
   --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer v1.2（M27）"; exit 0;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
@@ -61,7 +62,7 @@ command -v git >/dev/null || echo "提示: 未找到 git（仅本地 mirror 落�
 echo "OK: curl/python3（kit 解包走 registry API）"
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
-# K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选仓之后——仅当勾选子集含加密仓时才问。
+# K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选组之后——仅当还原范围含加密仓时才问。
 key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归一）→ 命中则 echo 密钥所在目录
   local p="${1//\\//}"
   [ -n "$p" ] || return 1
@@ -72,9 +73,9 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   return 1
 }
 KEY_FOUND=""
-# K-3/K-5：key 询问后移到选仓之后——仅勾选含加密仓时才问，交互模式必问完整路径（空输入重问）。
+# K-3/K-5：key 询问后移到选组之后——仅还原范围含加密仓时才问，交互模式必问完整路径（空输入重问）。
 # JWE 私钥（还原 ghcr 加密层）与 GitHub PAT（拉取私有包/克隆 manifest/回推）是两类不同凭证，分层处理。
-# --key-dir 给了就先探测（不询问）；交互询问推迟到 [5/6] 勾选完成且确有加密仓时。
+# --key-dir 给了就先探测（不询问）；交互询问推迟到 [5/6] 选组完成且确有加密仓时。
 if [ -n "$KEY_DIR_ARG" ]; then
   KEY_FOUND=$(key_dir_probe "$KEY_DIR_ARG" || true)
   [ -n "$KEY_FOUND" ] || { echo "错误：--key-dir 指定路径未找到 jwe.key / key.txt"; exit 1; }
@@ -142,14 +143,17 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
   fi
 fi
 # D1/T1：消费侧唯一 kit 解包实现 = kit_pull.py（registry API 流式解包，config.yaml kit.files 收录）。
-# 首次 bootstrap 鸡生蛋：kit_pull.py 尚未解出，需先经 registry API 只取 kit_pull.py 这一个引导文件；
-# 引导函数 kit_bootstrap() 仅拉单文件，不含任何全量解包/遍历逻辑——全量解包统一由 kit_pull.py 承担。
+# 首次 bootstrap 鸡生蛋：kit_pull.py 尚未解出，需先经 registry API 抽出「启动闭包」；
+# P0：kit_pull 顶层 import pool_config + pool_restore（pool_restore 再 import pool_config）。
+# 故启动闭包 = kit_pull.py + pool_config.py + pool_restore.py（三者缺一仍 ModuleNotFoundError）。
+# 引导函数 kit_bootstrap() 只抽这 3 个最小依赖文件，不含任何全量解包/遍历逻辑——全量解包统一由 kit_pull.py 承担。
 # kit 镜像 = FROM scratch + COPY ... /kit/（单层，层内路径 kit/<file>）。
-kit_bootstrap() {  # $1=image_ref  $2=dest → 0 成功（仅取 kit_pull.py）
+kit_bootstrap() {  # $1=image_ref  $2=dest → 0 成功（仅取启动闭包 3 文件）
   python3 - "$1" "$2" <<'PY' || return 1
 import io, json, os, sys, tarfile, urllib.request
 ref, dest = sys.argv[1], sys.argv[2]
 base = os.environ.get("GHCR_BASE", "https://ghcr.io")
+BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}  # P0：kit_pull 顶层 import 闭包
 # repo_path 去掉 registry host 前缀（与 kit_pull.py / pool_restore 同口径）
 repo = ref.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[-1]
 tag = ref.rsplit(":", 1)[1]
@@ -165,21 +169,26 @@ if "manifests" in man:
     cand = [m for m in man["manifests"] if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
     if len(cand) != 1: raise SystemExit("kit index 无法唯一定位平台层")
     man = fetch(base + "/v2/%s/manifests/%s" % (repo, cand[0]["digest"]), tok)
+got = set()
 for layer in man.get("layers", []):
     req = urllib.request.Request(base + "/v2/%s/blobs/%s" % (repo, layer["digest"]),
                                  headers={"Authorization": "Bearer " + tok})
     with urllib.request.urlopen(req, timeout=120) as r:
         raw = r.read()
     with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
-        m = next((x for x in tf.getmembers() if x.name.rstrip("/").endswith("/kit_pull.py")), None)
-        if m is None: continue
-        f = tf.extractfile(m)
-        if f is None: continue
-        os.makedirs(dest, exist_ok=True)
-        with open(os.path.join(dest, "kit_pull.py"), "wb") as out: out.write(f.read())
-        print("bootstrap: kit_pull.py 已就位")
-        sys.exit(0)
-raise SystemExit("kit 镜像各层均无 kit_pull.py")
+        for m in tf.getmembers():
+            name = m.name.rstrip("/").rsplit("/", 1)[-1]
+            if name not in BOOT or name in got: continue
+            f = tf.extractfile(m)
+            if f is None: continue
+            os.makedirs(dest, exist_ok=True)
+            with open(os.path.join(dest, name), "wb") as out: out.write(f.read())
+            got.add(name)
+    if got == BOOT: break
+missing = BOOT - got
+if missing:
+    raise SystemExit("bootstrap 启动闭包不全，缺: %s" % ", ".join(sorted(missing)))
+print("bootstrap: 启动闭包已就位(%s)" % ", ".join(sorted(got)))
 PY
 }
 
@@ -205,11 +214,13 @@ else
   echo "复用 $TOOLS_DIR（--force 重取）"
 fi
 
-echo "== [4/6] 仓库清单（动态，来自镜像）=="
+echo "== [4/6] 仓库清单（本地快照优先，registry 回退）=="
 # O5：复用目录可能残留上次运行的陈旧缓存清单——每次启动先清理，杜绝 stale 读取
 rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
       "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true
-# 全量清单缓存：逐组 --list（编号菜单与仓菜单共用，不二次 API）
+# T7：清单读本地快照（manifests-excel-snapshot.json 随 kit 分发），不动态逐组拉 registry。
+# 组全集仍走 registry --list-groups（1 次 API，判断哪些组实际有镜像，避免展示未发布组）。
+SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
 if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
   GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.groups.txt" 2>"$TOOLS_DIR/.groups.err" || {
     echo "组清单获取失败："; cat "$TOOLS_DIR/.groups.err"; exit 1; }
@@ -221,7 +232,17 @@ declare -A GROUP_REPOS=()
 IDX=0
 for g in "${POOL_GROUPS[@]}"; do
   IDX=$((IDX+1))
-  GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
+  # T7：优先快照派生清单；快照缺该组时回退 registry --list（离线 kit 无 API 亦可展示）。
+  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$TOOLS_DIR" python3 -c '
+import sys
+from pool_installer import snapshot_group_listing
+rows = snapshot_group_listing(sys.argv[1], sys.argv[2])
+open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows else ""))
+' "$SNAPSHOT_JSON" "$g" "$TOOLS_DIR/.list-$g.txt" 2>/dev/null && [ -s "$TOOLS_DIR/.list-$g.txt" ]; then
+    :  # 快照命中，.list-$g.txt 已写
+  else
+    GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
+  fi
   GROUP_COUNTS[$g]=$(grep -c "^  - " "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
   if [ "${GROUP_COUNTS[$g]}" = 0 ]; then
     echo "$IDX) $g（0 仓，清单获取失败）"
@@ -232,15 +253,14 @@ done
 if [ -n "$GROUP_ARG" ]; then
   IFS=, read -ra SELECTED <<< "$GROUP_ARG"; MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
 else
-  echo "0) owner——我的全部仓库（公开+私有，跨组收集）"
+  # T3：owner 并入普通编号（排在组列表末尾 = N+1），删除特殊 0；与其它组组合时由编号越界自然拦截。
+  OWNER_PICK=$(( ${#POOL_GROUPS[@]} + 1 ))
   echo "可选组（编号，可多选：空格分隔如 1 2 3）："
+  echo "  $OWNER_PICK) owner——我的全部仓库（公开+私有，跨组收集，只能单独选）"
   while :; do
     read -rp "选择组编号: " picks
-    case "$picks" in "") echo "不能为空，请重新输入（选我的仓库输 0）"; continue ;; esac
-    if [[ " $picks " == *" 0 "* && "$picks" != "0" ]]; then
-      echo "0 只能单独输入（=owner 全克隆），不能与其它组编号组合——请重新输入"; continue
-    fi
-    if [ "$picks" = 0 ]; then
+    case "$picks" in "") echo "不能为空，请重新输入"; continue ;; esac
+    if [ "$picks" = "$OWNER_PICK" ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
       echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（by-owner XML 权威清单）--"
       # Q1/T5：owner 仓名从 by-owner/<owner>.xml（快照 name 列同源）读取，绕开线上 pools-manifest
@@ -258,8 +278,7 @@ print("\n".join(parse_owner_xml(open(sys.argv[1], encoding="utf-8").read())))' "
       # 若确需 PAT（如后续回推私有仓），可在环境变量注入 GH_PAT，本流程不再交互索取。
       OWNER_LIST=""; OWNER_GROUPS=()
       for g in "${POOL_GROUPS[@]}"; do
-        # 逐组清单（不带 --owner），按 owner 纯名白名单过滤 name——组归属仍由线上清单准确给出
-        GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
+        # 复用 [4/6] 已生成的 .list-$g.txt（快照派生或 registry 回退），按 owner 纯名白名单过滤——T7：不再逐组重拉 API
         gr=""
         while IFS= read -r nm; do
           [ -n "$nm" ] || continue
@@ -290,29 +309,27 @@ print("\n".join(r) if r else "ERR:" + (e or "未知错误"))' "$picks" "$TOOLS_D
   if [ -n "${SEL_JSON:-}" ]; then  # owner 模式不经 SEL_JSON（SELECTED 已按有仓组设置）
     mapfile -t SELECTED <<< "$SEL_JSON"
     MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
-    [ "$MULTI" = 1 ] && echo "多组模式：${#SELECTED[@]} 组（每组编号挑选，回车=全选该组）" || echo "当前组: ${SELECTED[0]}"
+    [ "$MULTI" = 1 ] && echo "多组模式：${#SELECTED[@]} 组（整组还原）" || echo "当前组: ${SELECTED[0]}"
   fi
 fi
 
-_ok_sum=0; _skip_sum=0
+_ok_sum=0
 for GROUP in "${SELECTED[@]}"; do
-  echo "-- $GROUP 组仓库清单 --"
-  python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list
+  echo "-- $GROUP 组仓库清单（本地快照）--"
+  cat "$TOOLS_DIR/.list-$GROUP.txt" 2>/dev/null || echo "（无缓存清单）"
 
-  echo "== [5/6] 还原范围（Q2：交互全选该组，--repos 仅非交互生效）=="
-  # Q2/T2：交互流程彻底不做逐仓勾选——选组后整组还原；--repos 子集仅非交互模式（--yes）使用。
+  echo "== [5/6] 还原范围（T2：整组还原，installer 不暴露 --repos）=="
+  # T2：installer 一律整组还原，不暴露 --repos 子集；owner 模式例外——REPOS_ARG 为
+  # by-owner XML 白名单内部过滤结果（非用户传参），仍透传给底层 pool_restore/mirror。
   if [ -n "${OWNER_MODE:-}" ]; then
-    # owner：GROUP_REPOS 已按 by-owner XML 白名单预置（该组 owner 仓）
     REPOS_ARG="${GROUP_REPOS[$GROUP]:-}"
-  elif [ "$ASSUME_YES" = 1 ]; then
-    REPOS_ARG="$REPOS_CLI"   # 非交互：命令行 --repos 子集（可为空=全组）
   else
-    REPOS_ARG=""             # 交互：整组全选，不逐仓勾选
+    REPOS_ARG=""
   fi
-  [ -n "$REPOS_ARG" ] && echo "本组还原范围: $REPOS_ARG（✓ 生效）" || echo "本组还原范围: 全组"
+  [ -n "$REPOS_ARG" ] && echo "本组还原范围: $REPOS_ARG（owner 白名单）" || echo "本组还原范围: 全组"
   GROUP_REPOS[$GROUP]="$REPOS_ARG"   # 每组范围留档（落位透传用）
 
-  # K-3：JWE 私钥询问后移到选仓之后——仅当本组勾选子集含加密仓时才问；全 public 子集不弹 key。
+  # K-3：JWE 私钥询问后移到选组之后——仅当本组还原范围含加密仓时才问；全 public 组不弹 key。
   if [ -z "$KEY_FOUND" ]; then
     _need_key=$(GHCR_BASE="$GHCR_BASE" python3 - "$TOOLS_DIR/.list-$GROUP.txt" "$REPOS_ARG" <<'PY'
 import sys
@@ -328,11 +345,11 @@ print("1" if (not sel or any(n in names for n in sel)) else "0")
 PY
 )
     if [ "$_need_key" = 1 ]; then
-      echo "-- $GROUP 组勾选含加密仓，需要 JWE 私钥（≠ GitHub PAT，见分层说明）--"
-      # K-5：JWE 私钥只用于还原 ghcr 加密层；GitHub PAT 只在 owner 模式拉私有包/manifest 回推时另问。
-      echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=拉私有包/克隆 manifest/回推代码，二者互不可替代。"
+      echo "-- $GROUP 组还原范围含加密仓，需要 JWE 私钥（≠ GitHub PAT，见分层说明）--"
+      # K-5：JWE 私钥只用于还原 ghcr 加密层；GitHub PAT 仅在用户显式选远端 manifest 或回推代码时按环境变量读取，本脚本不交互索取。
+      echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=拉私有包/克隆远端 manifest/回推代码，二者互不可替代（本脚本不询问 PAT）。"
       if [ "$ASSUME_YES" = 1 ]; then
-        echo "非交互模式：--key-dir 未提供且勾选含加密仓——将跳过加密仓、仅还原公开仓" >&2
+        echo "非交互模式：--key-dir 未提供且还原范围含加密仓——将跳过加密仓、仅还原公开仓" >&2
       else
         while :; do
           read -rp "请输入 key 文件完整路径（JWE 私钥 jwe.key / key.txt；回车=本次不还原加密仓、仅还原公开仓）: " _kd
@@ -346,72 +363,94 @@ PY
         done
       fi
     else
-      echo "-- $GROUP 组勾选均为公开仓，无需 JWE 私钥（跳过密钥询问）--"
+      echo "-- $GROUP 组还原范围均为公开仓，无需 JWE 私钥（跳过密钥询问）--"
     fi
   fi
 
-# ===== M33：manifest 三问（列候选选编号，全交互无默认；F-53 还原产物与 manifest 对齐）=====
+# ===== C3/Q2：manifest 对齐——默认引用本地 by-owner XML，去掉无必要的裸克隆 =====
+# Q2：交互态默认直接引用 kit 内置的 by-owner/<owner>.xml 清单（还原产物与清单对齐），
+# 不再为了「列 XML/分支」裸克隆一个 manifest 仓（重且易断）。仅当用户显式选 R 才走远端克隆。
 MANIFEST_URL=""; MANIFEST_XML=""; MANIFEST_BRANCH=""
 MANIFEST_GIT="$TOOLS_DIR/.manifest-ask.git"
+_OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
+LOCAL_OWNER_XML="$TOOLS_DIR/by-owner/$_OWNER_PREFIX.xml"
 if [ "$ASSUME_YES" = 0 ]; then
   echo "== manifest 对齐（repo mirror 布局）=="
-  _OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
+  if [ -f "$LOCAL_OWNER_XML" ]; then
+    echo "  0) 使用本地清单 by-owner/$_OWNER_PREFIX.xml（kit 内置，推荐，无需联网）"
+  else
+    echo "  0) 使用本地清单（未找到 $LOCAL_OWNER_XML，将不带清单对齐）"
+  fi
+  echo "  R) 远端 manifest 仓（需联网裸克隆，仅确需远端对齐时选）"
   while :; do
-    echo "manifest 仓候选："
-    _MCANDS=(); _mi=1
-    for g in "${SELECTED[@]}"; do
-      [ -f "$TOOLS_DIR/.list-$g.txt" ] || continue
-      while IFS= read -r line; do
-        case "$line" in "  - "*manifest*)
-          nm=$(printf '%s' "$line" | sed 's/^  - \([^ ]*\).*/\1/')
-          echo "  $_mi) $nm（池内）"; _MCANDS+=("$nm"); _mi=$((_mi+1)) ;;
-        esac
-      done < "$TOOLS_DIR/.list-$g.txt"
-    done
-    echo "  M) 手动输入 GitHub URL"
-    MS=""
-    while :; do
-      read -rp "选择编号或输入 M: " MS
-      [ -n "$MS" ] && break
-      echo "不能为空，请重新输入"
-    done
-    if [ "$MS" = "M" ] || [ "$MS" = "m" ]; then
-      MU=""
-      while :; do read -rp "GitHub URL（如 https://github.com/org/manifests.git）: " MU; [ -n "$MU" ] && break; echo "不能为空"; done
-      MANIFEST_URL="$MU"
-    else
-      [[ "$MS" =~ ^[0-9]+$ ]] || { echo "无效输入「$MS」"; continue; }
-      nm=""
-      [ "$MS" -ge 1 ] && [ "$MS" -le ${#_MCANDS[@]} ] && nm="${_MCANDS[$((MS-1))]}"
-      [ -n "$nm" ] || { echo "编号越界，请重新选择"; continue; }
-      MANIFEST_URL="https://github.com/$_OWNER_PREFIX/$nm.git"
-    fi
-    # XML + 分支（现场列出可选，无凭空输入）
-    rm -rf "$MANIFEST_GIT"
-    _clone_url="$MANIFEST_URL"
-    [ -n "${GH_PAT:-}" ] && _clone_url="$(printf '%s' "$MANIFEST_URL" | sed "s#https://#https://x-access-token:$GH_PAT@#")"
-    if git clone --bare --quiet "$_clone_url" "$MANIFEST_GIT" 2>/dev/null; then
-      mapfile -t _XMLS < <(git -C "$MANIFEST_GIT" ls-tree --name-only HEAD '*.xml' 2>/dev/null)
-      if [ "${#_XMLS[@]}" -eq 0 ]; then echo "该仓无 *.xml 清单文件，请换仓"; continue; fi
-      echo "可用 XML 清单："; _xi=1; for x in "${_XMLS[@]}"; do echo "  $_xi) $x"; _xi=$((_xi+1)); done
-      while :; do
-        read -rp "选择 XML 编号: " MX
-        [ -n "$MX" ] && [[ "$MX" =~ ^[0-9]+$ ]] && [ "$MX" -ge 1 ] && [ "$MX" -le ${#_XMLS[@]} ] && { MANIFEST_XML="${_XMLS[$((MX-1))]}"; break; }
-        echo "无效编号，请重新输入"
-      done
-      mapfile -t _BRS < <(git -C "$MANIFEST_GIT" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
-      echo "可用分支："; _bi=1; for b in "${_BRS[@]}"; do echo "  $_bi) $b"; _bi=$((_bi+1)); done
-      while :; do
-        read -rp "选择分支编号: " MB
-        [ -n "$MB" ] && [[ "$MB" =~ ^[0-9]+$ ]] && [ "$MB" -ge 1 ] && [ "$MB" -le ${#_BRS[@]} ] && { MANIFEST_BRANCH="${_BRS[$((MB-1))]}"; break; }
-        echo "无效编号，请重新输入"
-      done
-      echo "manifest 对齐：$MANIFEST_URL（$MANIFEST_XML @ $MANIFEST_BRANCH）"
-      break
-    else
-      echo "manifest 仓克隆失败（URL 或权限问题）：$MANIFEST_URL —— 请重选"
-      continue
-    fi
+    read -rp "选择 [0=本地/R=远端，回车=0]: " MS
+    [ -z "$MS" ] && MS=0
+    case "$MS" in
+      0)
+        if [ -f "$LOCAL_OWNER_XML" ]; then
+          MANIFEST_XML="by-owner/$_OWNER_PREFIX.xml"   # 相对 TOOLS_DIR，仅提示用；URL 留空=本地
+          echo "manifest 对齐：使用本地 by-owner/$_OWNER_PREFIX.xml（不联网、不克隆）"
+        else
+          echo "manifest 对齐：无本地清单，产物保持池目录结构"
+        fi
+        break ;;
+      R|r)
+        # 显式远端：列候选仓 → 裸克隆 → 列 XML/分支（C3：仅此路径联网）
+        echo "manifest 仓候选："
+        _MCANDS=(); _mi=1
+        for g in "${SELECTED[@]}"; do
+          [ -f "$TOOLS_DIR/.list-$g.txt" ] || continue
+          while IFS= read -r line; do
+            case "$line" in "  - "*manifest*)
+              nm=$(printf '%s' "$line" | sed 's/^  - \([^ ]*\).*/\1/')
+              echo "  $_mi) $nm（池内）"; _MCANDS+=("$nm"); _mi=$((_mi+1)) ;;
+            esac
+          done < "$TOOLS_DIR/.list-$g.txt"
+        done
+        echo "  M) 手动输入 GitHub URL"
+        while :; do
+          read -rp "选择编号或输入 M: " MS
+          [ -n "$MS" ] && break
+          echo "不能为空，请重新输入"
+        done
+        if [ "$MS" = "M" ] || [ "$MS" = "m" ]; then
+          MU=""
+          while :; do read -rp "GitHub URL（如 https://github.com/org/manifests.git）: " MU; [ -n "$MU" ] && break; echo "不能为空"; done
+          MANIFEST_URL="$MU"
+        else
+          [[ "$MS" =~ ^[0-9]+$ ]] || { echo "无效输入「$MS」"; continue; }
+          nm=""
+          [ "$MS" -ge 1 ] && [ "$MS" -le ${#_MCANDS[@]} ] && nm="${_MCANDS[$((MS-1))]}"
+          [ -n "$nm" ] || { echo "编号越界，请重新选择"; continue; }
+          MANIFEST_URL="https://github.com/$_OWNER_PREFIX/$nm.git"
+        fi
+        rm -rf "$MANIFEST_GIT"
+        _clone_url="$MANIFEST_URL"
+        [ -n "${GH_PAT:-}" ] && _clone_url="$(printf '%s' "$MANIFEST_URL" | sed "s#https://#https://x-access-token:$GH_PAT@#")"
+        if git clone --bare --quiet "$_clone_url" "$MANIFEST_GIT" 2>/dev/null; then
+          mapfile -t _XMLS < <(git -C "$MANIFEST_GIT" ls-tree --name-only HEAD '*.xml' 2>/dev/null)
+          if [ "${#_XMLS[@]}" -eq 0 ]; then echo "该仓无 *.xml 清单文件，请换仓"; continue; fi
+          echo "可用 XML 清单："; _xi=1; for x in "${_XMLS[@]}"; do echo "  $_xi) $x"; _xi=$((_xi+1)); done
+          while :; do
+            read -rp "选择 XML 编号: " MX
+            [ -n "$MX" ] && [[ "$MX" =~ ^[0-9]+$ ]] && [ "$MX" -ge 1 ] && [ "$MX" -le ${#_XMLS[@]} ] && { MANIFEST_XML="${_XMLS[$((MX-1))]}"; break; }
+            echo "无效编号，请重新输入"
+          done
+          mapfile -t _BRS < <(git -C "$MANIFEST_GIT" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
+          echo "可用分支："; _bi=1; for b in "${_BRS[@]}"; do echo "  $_bi) $b"; _bi=$((_bi+1)); done
+          while :; do
+            read -rp "选择分支编号: " MB
+            [ -n "$MB" ] && [[ "$MB" =~ ^[0-9]+$ ]] && [ "$MB" -ge 1 ] && [ "$MB" -le ${#_BRS[@]} ] && { MANIFEST_BRANCH="${_BRS[$((MB-1))]}"; break; }
+            echo "无效编号，请重新输入"
+          done
+          echo "manifest 对齐：$MANIFEST_URL（$MANIFEST_XML @ $MANIFEST_BRANCH）"
+          break
+        else
+          echo "manifest 仓克隆失败（URL 或权限问题）：$MANIFEST_URL —— 请重选"
+          continue
+        fi ;;
+      *) echo "无效输入「$MS」，请输入 0 或 R" ;;
+    esac
   done
 else
   echo "（非交互模式：跳过 manifest 对齐问询，产物保持池目录结构）"
@@ -423,7 +462,7 @@ for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do
   [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }
 done
 [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
-# M31-06 / K-1 / K-2：下载前按勾选子集校验密钥；退出码 2=密钥不可用(终止)、3=缺 key(跳过加密仓)。
+# M31-06 / K-1 / K-2：下载前按还原范围校验密钥；退出码 2=密钥不可用(终止)、3=缺 key(跳过加密仓)。
 _CHECK_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key --decoder "$TOOLS_DIR/$CTD")
 [ -n "$REPOS_ARG" ] && _CHECK_ARGS+=(--repos "$REPOS_ARG")
 [ -n "$_KEYF" ] && _CHECK_ARGS+=(--key "$_KEYF")
@@ -441,13 +480,12 @@ RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$
 [ -n "$MANIFEST_URL" ] && RESTORE_ARGS+=(--manifest-url "$MANIFEST_URL" --manifest-xml "$MANIFEST_XML" --manifest-branch "$MANIFEST_BRANCH")
 [ -n "$_KEYF" ] && RESTORE_ARGS+=(--key "$_KEYF" --decoder "$TOOLS_DIR/$CTD")
 python3 "$TOOLS_DIR/pool_restore.py" "${RESTORE_ARGS[@]}"
-  _gok=$(python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list 2>/dev/null | grep -c ':' || true)
-  echo "[$GROUP 逐组小结] 还原产物: $TOOLS_DIR/restore/$GROUP（仓数 $_gok）"
+  # C2：逐组小结仓数读 [4/6] 已缓存的清单，不再发第三次 registry --list API。
+  _gok=${GROUP_COUNTS[$GROUP]:-0}
+  echo "[$GROUP 逐组小结] 还原产物: $TOOLS_DIR/restore/$GROUP（仓数 $_gok，读本地缓存）"
   _ok_sum=$((_ok_sum+1))
 done
 echo "== 汇总：完成 $_ok_sum/${#SELECTED[@]} 组 =="
-IFS=, read -ra GROUP_ARR <<< "${GROUP_ARG:-}"; [ ${#GROUP_ARR[@]} -gt 0 ] || GROUP_ARR=("${SELECTED[@]}")
-OUT="$TOOLS_DIR/restore/$GROUP"
 if [ "$ASSUME_YES" = 0 ]; then
   while :; do
     read -rp "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/，repo file:// 可用）? [y/n，请输入]: " yn

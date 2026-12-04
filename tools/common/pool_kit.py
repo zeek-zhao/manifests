@@ -70,7 +70,7 @@ Q1  --repo 报"位于加密层，还原需 --key"？
 A1  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
     --key <私钥> --decoder ./ctd-decoder 再执行。
 
-完整文档：manifests 仓库 docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.2.md
+完整文档：manifests 仓库 docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.3.md
 """
 
 

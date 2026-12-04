@@ -55,11 +55,13 @@ python3 tools/generate/check_md_links.py
 
 | 脚本 | 职责 | 关键命令 |
 |---|---|---|
-| `pool-installer.sh` | 交互式安装器：选组/选仓/密钥门禁/还原/mirror 落位编排 | `[--group G] [--repos R] [--key-dir D] [--mirror P] [--yes] [--list-only]` |
+| `pool-installer.sh` | 交互安装器：选组(含 owner)/密钥门禁/还原/mirror 落位编排；清单读本地快照 | `[--group G] [--key-dir D] [--mirror P] [--yes] [--list-only]`（T2：不暴露 `--repos`，整组还原） |
 | `pool_restore.py` | 拉组镜像还原仓；明文直拉 / 加密解密；增量 HEAD 对账；清单查询 | `--image I [--repo/--repos R] [--key K] [--out D] [--fresh] [--list/--list-groups/--check-key]` |
 | `pool_mirror.py` | 池内 bare 仓落位本地 mirror 并生成 repo XML；在线拉取或 `--from-restore` 零下载复用 | `--image I --meta M` 或 `--from-restore D`；`--mirror-root D [--repos R] [--flat] [--fresh]` |
 
-数据流：组镜像 → `projects/<origin>.git`（M33 新布局，与线上 manifest 语义 path 一致）→ 本地 mirror + `pool-manifest.xml`（repo `file://` 可用）。缺 key 时按勾选子集降级：跳过加密仓、公开仓照常还原；`--check-key` 退出码 `0`=通过/全 public 跳过、`2`=密钥不可用、`3`=缺 key 降级。
+> Q3/T2：`pool_restore.py --repo/--repos` 与 `pool_mirror.py --repos` 保留供 CI 与脚本直调；仅 `pool-installer.sh` 不向终端用户暴露仓级子集参数。
+
+数据流：组镜像 → `projects/<origin>.git`（M33 新布局，与线上 manifest 语义 path 一致）→ 本地 mirror + `pool-manifest.xml`（repo `file://` 可用）。缺 key 时按还原范围降级：跳过加密仓、公开仓照常还原；`--check-key` 退出码 `0`=通过/全 public 跳过、`2`=密钥不可用、`3`=缺 key 降级。
 
 ## 5. 共享模块边界
 

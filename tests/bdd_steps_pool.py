@@ -1323,7 +1323,8 @@ def step_then_gerr(ctx, frag):
 @step("then", r"脚本含多组模式每组默认全选与逐组小结")
 def step_then_multigroup(ctx):
     s = ctx["script"]
-    for want in ("多组模式", "回车=全选该组", "逐组小结"):
+    # T2/T3：多组整组还原（无逐仓勾选）；逐组小结读本地缓存
+    for want in ("多组模式", "整组还原", "逐组小结", "读本地缓存"):
         assert want in s, "缺多组模式要素: %s" % want
 
 @step("given", r"已就绪组缓存文件 内容为 (.+)")
@@ -1608,15 +1609,21 @@ def then_m33_pick_err(ctx):
 @step("then", r"选定后回显已选清单确认生效")
 def then_m33_pick_echo(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    # Q2：交互不再逐仓勾选，改为显示"本组还原范围"；--repos 仅非交互生效
-    assert "还原范围" in s and "生效" in s, "还原范围回显缺失"
-    assert "REPOS_CLI" in s, "--repos 非交互子集口径缺失"
+    # T2：installer 整组还原、不暴露 --repos；owner 白名单为内部透传（REPOS_ARG）
+    assert "还原范围" in s, "还原范围回显缺失"
+    assert "REPOS_CLI" not in s, "T2：--repos CLI 子集变量 REPOS_CLI 必须删除"
+    assert "owner 白名单" in s, "owner 白名单还原范围口径缺失"
 
 
 @step("then", r"组输入含 0 且非单独 0 时拦截提示（0 只能单独输入即 owner 全克隆）")
 def then_m33_zero_guard(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    assert "只能单独输入" in s, "0 复合输入拦截缺失"
+    py = (_ROOT / "tools" / "common" / "pool_installer.py").read_text(encoding="utf-8")
+    # T3：owner 并入普通编号（OWNER_PICK=N+1），删除特殊 0 与"只能单独输入"拦截
+    assert "OWNER_PICK" in s, "T3：owner 普通编号 OWNER_PICK 缺失"
+    assert "只能单独输入" not in s, "T3：特殊 0 拦截文案应删除"
+    assert "parse_group_selection" in py and "0 只能单独输入" not in py, \
+        "T3：parse_group_selection 特殊 0 分支应删除"
 
 
 @step("then", r"owner 模式逐组列出仓清单供编号勾选（回车=该组全选）")
@@ -1954,7 +1961,6 @@ def then_matrix_exact(ctx, matrix_json, tag):
 @step("then", r'matrix 含仓库配置文件全部组 且 tag 为当日 UTC')
 def then_matrix_from_file(ctx):
     import datetime
-    import os
     want = pool_config.groups()  # config.yaml lists.groups（唯一权威源）
     assert ctx["cm"]["matrix"] == {"group": want}, "matrix 未覆盖配置文件全部组"
     assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
@@ -2124,18 +2130,30 @@ def then_installer_no_docker_fallback(ctx):
     # D1：消费侧彻底无 docker——前置依赖不含 docker，且无任何 docker 命令分支
     assert "for c in curl python3" in sh, "前置依赖已去掉 docker 硬依赖"
     assert "kit_pull_registry" not in sh, "T1：内联全量解包 heredoc 必须删除（双份实现已消除）"
-    assert "kit_bootstrap" in sh, "T1：bootstrap 仅取 kit_pull.py 单文件（最小引导）"
+    assert "kit_bootstrap" in sh, "T1：bootstrap 引导函数存在"
+    # P0：bootstrap 必须抽启动闭包 3 文件（kit_pull→pool_config+pool_restore→pool_config），否则全新目录 ModuleNotFoundError
+    assert 'BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}' in sh, \
+        "P0：bootstrap 启动闭包须含 kit_pull.py/pool_config.py/pool_restore.py"
     assert 'python3 "$TOOLS_DIR/kit_pull.py"' in sh, "T1：全量解包统一调用 kit_pull.py"
     assert "HAS_DOCKER" not in sh and "docker pull" not in sh and "docker create" not in sh, \
         "消费侧不得残留任何 docker 命令分支"
     assert "/v2/%s/manifests/" in sh, "registry API 直连 OCI registry"
+    # T7：清单读本地快照（SNAPSHOT_JSON + snapshot_group_listing），不再逐组 registry --list
+    assert "SNAPSHOT_JSON=" in sh and "snapshot_group_listing" in sh, "T7：installer 清单须读本地快照"
+    # C3/Q2：manifest 对齐默认本地 by-owner XML，裸克隆仅在显式 R 分支
+    assert "LOCAL_OWNER_XML=" in sh, "C3：manifest 对齐须有本地 by-owner XML 默认路径"
     # kit_pull.py 独立工具存在、可编译，且已纳入 kit 分发清单（单一实现）
     kp = Path(root) / "tools" / "consume" / "kit_pull.py"
     assert kp.is_file(), "kit_pull.py 工具缺失"
     ksrc = kp.read_text(encoding="utf-8")
     assert "hashlib.sha256" in ksrc, "T1：kit_pull.py 需有 layer digest 预校验"
+    assert "read_bytes()" not in ksrc, "C1：digest 校验禁整层 read_bytes（须分块流式读）"
+    assert "for chunk in iter" in ksrc, "C1：digest 校验须分块流式读"
     cfg = (Path(root) / "config" / "config.yaml").read_text(encoding="utf-8")
     assert "kit_pull.py" in cfg, "kit_pull.py 未纳入 config.yaml kit.files"
+    for extra in ("pool_config.py", "pool_restore.py", "pool_manifest.py", "pool_registry.py",
+                  "pool_lfs.py", "manifests-excel-snapshot.json"):
+        assert extra in cfg, "P1/P2：%s 未纳入 config.yaml kit.files" % extra
     r = subprocess.run([sys.executable, "-m", "py_compile", str(kp)], cwd=root, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
@@ -2197,3 +2215,70 @@ def then_verify_images_ok(ctx, grp):
 @step("then", r'镜像门禁拦截意外缺失组 "([^"]+)"')
 def then_verify_images_fail(ctx, grp):
     assert grp in ctx["_img_missing"], "应拦截 %s，实际缺失列表: %s" % (grp, ctx["_img_missing"])
+
+
+# ---------- M38：本轮复核整改（P0 启动闭包 / T7 快照清单 / T2 删 --repos / C3 去裸克隆）----------
+@step("given", r"本地快照夹具含 smoke 组公开仓与加密仓")
+def given_snapshot_fixture_m38(ctx):
+    import json
+    import tempfile
+    from pathlib import Path
+    data = {"repositories": [
+        {"name": "zeek-zhao/pub.git", "groups": ["smoke"], "purpose": "公开样例", "仓库属性": "public"},
+        {"name": "zeek-zhao/sec.git", "groups": ["smoke"], "purpose": "加密样例", "仓库属性": "private"},
+        {"name": "zeek-zhao/other.git", "groups": ["tools"], "purpose": "他组", "仓库属性": "public"},
+    ]}
+    td = tempfile.mkdtemp(prefix="m38-snap-")
+    p = Path(td) / "manifests-excel-snapshot.json"
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    ctx["_m38_snap"] = str(p)
+
+
+@step("when", r"从快照派生 smoke 组清单")
+def when_snapshot_listing_m38(ctx):
+    import sys
+    sys.path[:0] = [str(_ROOT / "tools" / "common")]
+    from pool_installer import snapshot_group_listing
+    ctx["_m38_rows"] = snapshot_group_listing(ctx["_m38_snap"], "smoke")
+
+
+@step("then", r"快照清单格式与 --list 兼容且按加密列区分")
+def then_snapshot_listing_m38(ctx):
+    rows = ctx["_m38_rows"]
+    assert len(rows) == 2, rows
+    joined = "\n".join(rows)
+    assert "  - pub / 公开样例 / 明文" in joined, joined
+    assert "  - sec / 加密样例 / 加密" in joined, joined
+    assert "other" not in joined, "跨组仓泄漏: %s" % joined
+
+
+@step("when", r"审视本轮复核整改后的安装器与配置")
+def when_review_m38(ctx):
+    ctx["_m38_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    ctx["_m38_cfg"] = (_ROOT / "config" / "config.yaml").read_text(encoding="utf-8")
+
+
+@step("then", r"bootstrap 抽启动闭包三文件且 digest 流式且无第三次 API")
+def then_m38_code(ctx):
+    sh = ctx["_m38_sh"]
+    assert 'BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}' in sh, "P0 启动闭包缺失"
+    assert "SNAPSHOT_JSON=" in sh and "snapshot_group_listing" in sh, "T7 快照清单缺失"
+    assert "读本地缓存" in sh, "C2 第三次 API 未去除"
+    assert "REPOS_CLI" not in sh, "T2 --repos CLI 残留"
+    assert "OWNER_PICK" in sh, "T3 owner 普通编号缺失"
+
+
+@step("then", r"manifest 对齐默认本地清单且仅显式 R 才克隆")
+def then_m38_manifest(ctx):
+    sh = ctx["_m38_sh"]
+    assert "LOCAL_OWNER_XML=" in sh, "C3 本地清单默认路径缺失"
+    assert "R|r)" in sh, "C3 显式远端克隆分支缺失"
+    assert "回车=0" in sh, "C3 回车默认本地清单缺失"
+
+
+@step("then", r"kit.files 单一来源覆盖快照与四个 common 模块")
+def then_m38_kitfiles(ctx):
+    cfg = ctx["_m38_cfg"]
+    for name in ("pool_config.py", "pool_manifest.py", "pool_registry.py", "pool_lfs.py",
+                 "manifests-excel-snapshot.json"):
+        assert name in cfg, "kit.files 缺 %s" % name
