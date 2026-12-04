@@ -8,7 +8,7 @@
   场景: 全部 GUIDE 文档版本三处一致
     当 盘点治理文档版本
     那么 每份 GUIDE 文件名版本 头部版本 变更末行版本 三处一致
-    而且 报告含文件 GUIDE-20261204-005-encrypted-restore-quick 版本 v1.1
+    而且 报告含文件 GUIDE-20261204-005-encrypted-restore-quick 版本 v1.2
 
   @SC-M21-02
   场景: 版本守护能抓出三值互异的坏样本

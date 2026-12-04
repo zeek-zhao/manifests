@@ -55,7 +55,8 @@ projects/<origin>.git + 本地 mirror + repo XML
 | `tools/generate/` | Excel → XLSX/快照/XML + 门禁 | generate_manifests、validate、catalog_to_markdown、check_*、ci_matrix | 独立，产出被 build 消费 |
 | `tools/sync/` | GitHub REST → Excel | sync_self_repos、autofill_repos、stats_report | 依赖 generate 的 load_from_excel |
 | `tools/build/` | 快照 → ghcr 镜像 | pool_build、pool_cleanup、pool_kit | 复用 consume 的下载函数（短期跨链，见 §6） |
-| `tools/consume/` | 镜像 → 本地代码 | pool_restore、pool_mirror、pool_scan、pool-installer.sh | 自包含，可被 kit 扁平分发 |
+| `tools/consume/` | 镜像 → 本地代码 | pool_restore、pool_mirror、pool-installer.sh、kit_pull.py | 自包含，可被 kit 扁平分发 |
+| `tools/build/` | 快照 → 组池镜像 | pool_build、pool_scan、pool_cleanup | 构建期门禁与镜像编排 |
 | `tools/common/` | 共享库 | pool_config、pool_manifest、pool_registry、pool_lfs、pool_installer、_bootstrap | 被各链 import，无反向依赖 |
 
 **import 口径**：脚本一律裸名 import（`from pool_config import ...`），由每个脚本顶部的 bootstrap 注入 tools 根与各 chain 子目录到 `sys.path`。这样仓库内（多目录）与 kit 内（扁平目录）两种布局都能工作——kit 分发要求脚本同目录裸名运行，是硬约束。
@@ -83,5 +84,5 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 
 ## 7. 相关文档
 
-- [M1 repo 下载同步](../../00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) / [M2 加密还原](../../00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.1.md) / [M3 Excel 维护](../../00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) / [M4 配置手册](../../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)
+- [M1 repo 下载同步](../../00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) / [M2 加密还原](../../00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.2.md) / [M3 Excel 维护](../../00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) / [M4 配置手册](../../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)
 - [跨脚本工具链手册](../../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) / [架构参考 REF-002](../../60-reference/REF-20261128-002-architecture-v1.0.md)

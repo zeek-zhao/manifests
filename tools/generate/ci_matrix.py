@@ -78,6 +78,26 @@ def verify_groups(snapshot_path=None):
     return counts, empty
 
 
+def verify_images(published_csv=None):
+    """O6 校验兜底：每组须「有镜像」或「显式 unpublished」。
+
+    published_csv: 线上已发布组（逗号分隔；由 CI 从 registry tags/list 产出后经
+    PUBLISHED_GROUPS env 传入）。本地无网络时可省略——此时只校验声明完整性。
+    返回 (已发布, 已知待发布, 意外缺失) 三组列表。
+    """
+    groups = _yaml_groups()
+    try:
+        import yaml
+        cfg = yaml.safe_load((ROOT / "config" / "config.yaml").read_text(encoding="utf-8")) or {}
+        unpublished = set(cfg.get("lists", {}).get("unpublished_groups") or [])
+    except Exception:
+        unpublished = set()
+    published = {g.strip() for g in (published_csv or "").split(",") if g.strip()}
+    known_unpub = sorted(set(groups) & unpublished)
+    missing = sorted(set(groups) - published - unpublished)
+    return sorted(published & set(groups)), known_unpub, missing
+
+
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "plan"
     if cmd == "plan":
@@ -94,7 +114,17 @@ def main() -> int:
             return 3
         print("GROUPS_VERIFY_OK：%d 组均登记有仓" % len(counts))
         return 0
-    print("用法: ci_matrix.py plan | verify-groups", file=sys.stderr)
+    if cmd == "verify-images":
+        pub, unpub, missing = verify_images(os.environ.get("PUBLISHED_GROUPS"))
+        print("IMAGES_PUBLISHED=" + ",".join(pub))
+        print("IMAGES_UNPUBLISHED=" + ",".join(unpub))
+        if missing:
+            print("IMAGES_MISSING=" + ",".join(missing), file=sys.stderr)
+            print("校验失败：以下组既无镜像、也未显式声明 unpublished（O6 兜底）: %s" % ",".join(missing), file=sys.stderr)
+            return 4
+        print("IMAGES_VERIFY_OK：%d 组已发布 / %d 组已知待发布，无意外缺失" % (len(pub), len(unpub)))
+        return 0
+    print("用法: ci_matrix.py plan | verify-groups | verify-images", file=sys.stderr)
     return 2
 
 

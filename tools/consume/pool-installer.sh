@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # pool-installer.sh — 镜像池独立安装器（零仓库克隆；TSK-20261129-022）
-# 依赖：bash + curl + python3（落位另需 git）；消费侧彻底无 docker，kit 解包统一走
-# kit_pull.py（registry HTTP API）。用法：
+# 依赖：bash + curl + python3（落位另需 git）；kit 解包统一走 kit_pull.py（registry HTTP API）。用法：
 #   pool-installer.sh [--list-only] [--group <g>] [--repos <a,b>] [--key-dir <dir>] [--mirror <prefix>]
 #                     [--date <YYYYMMDD>] [--yes] [--force] [--version]
 set -euo pipefail
@@ -10,25 +9,31 @@ JWE_KEY="${JWE_KEY:-}"
 POOL_KEY_DIR="${POOL_KEY_DIR:-}"
 KEY_DIR_ARG="${KEY_DIR_ARG:-}"
 
-# 代理候选（C-2 单一来源：优先读 config/config.yaml 经 pool_config.proxy_candidates()；
-# kit 脱离仓库运行时回退内嵌默认，ghcr.nju.edu.cn 为用户指定必选）
+# O2/C-2：镜像名与代理候选唯一来源 = pool_config（config.yaml 权威，env 覆写只在此处）。
+# kit 脱离仓库运行时 pool_config.py 与脚本同目录（扁平），仓库内运行时在 tools/；两种布局都注入。
+_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 MIRROR_CANDIDATES=()
-while IFS= read -r _line; do
-  [ -n "$_line" ] && MIRROR_CANDIDATES+=("$_line")
-done < <(python3 - 2>/dev/null <<'PY' || true
-import sys, os
-sys.path.insert(0, "tools")
+IMAGE=""
+while IFS=$'\t' read -r _k _v; do
+  case "$_k" in
+    IMAGE) IMAGE="$_v" ;;
+    PROXY) MIRROR_CANDIDATES+=("$_v") ;;
+  esac
+done < <(python3 - "$_SELF_DIR" 2>/dev/null <<'PY' || true
+import sys
+sys.path.insert(0, sys.argv[1])       # kit 扁平布局：pool_config.py 与 installer 同目录
+sys.path.insert(0, "tools")           # 仓库内布局：tools/common/pool_config.py
 try:
-    from pool_config import proxy_candidates
+    from pool_config import IMAGE_REPO, proxy_candidates
+    print("IMAGE\t%s" % IMAGE_REPO)
     for host, desc in proxy_candidates():
-        print("%s:%s" % (host, desc))
+        print("PROXY\t%s:%s" % (host, desc))
 except Exception:
     sys.exit(1)
 PY
 )
-if [ "${#MIRROR_CANDIDATES[@]}" -eq 0 ]; then
-  MIRROR_CANDIDATES=("ghcr.nju.edu.cn:南京大学镜像站（默认推荐）" "docker.m.daocloud.io:DaoCloud 镜像站" "ghfast.top:GhFast 加速" "docker.1ms.run:1MS 镜像站")
-fi
+# pool_config 内置默认（无 config.yaml 亦返回），此处仅兜底 python 完全不可用的极端情形。
+[ -n "$IMAGE" ] || IMAGE="ghcr.io/${POOL_OWNER:-zeek-zhao}/manifests"
 # M32：POOL_PROXIES 环境变量追加自定义代理（逗号分隔 host:描述 或仅 host）
 if [ -n "${POOL_PROXIES:-}" ]; then
   while IFS= read -r _px; do
@@ -37,24 +42,23 @@ if [ -n "${POOL_PROXIES:-}" ]; then
     MIRROR_CANDIDATES+=("$_px")
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
-IMAGE="ghcr.io/zeek-zhao/manifests"
-MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" REPOS_ARG="" TOOLS_DIR="./pool-tools"
+MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" REPOS_ARG="" REPOS_CLI="" TOOLS_DIR="./pool-tools"
 PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
 
 while [ $# -gt 0 ]; do case "$1" in
-  --list-only) LIST_ONLY=1;; --group) GROUP_ARG="$2"; shift;; --repos) REPOS_ARG="$2"; shift;;
+  --list-only) LIST_ONLY=1;; --group) GROUP_ARG="$2"; shift;; --repos) REPOS_ARG="$2"; REPOS_CLI="$2"; shift;;
   --mirror) MIRROR="$2"; shift;; --date) DATE_TAG="$2"; shift;; --yes) ASSUME_YES=1;;
   --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer v1.2（M27）"; exit 0;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
 
 echo "== [1/6] 环境自检 =="
-# D1：消费侧彻底无 docker——kit 解包统一走 kit_pull.py（registry HTTP API），curl/python3 必需。
+# kit 解包统一走 kit_pull.py（registry HTTP API），curl/python3 必需。
 # git 仅落位裸仓需要，缺时提示但不阻断早期流程。
 for c in curl python3; do
   command -v "$c" >/dev/null || { echo "缺少依赖: $c（必需）"; exit 1; }
 done
 command -v git >/dev/null || echo "提示: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"
-echo "OK: curl/python3（消费侧无 docker，kit 解包走 registry API）"
+echo "OK: curl/python3（kit 解包走 registry API）"
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
 # K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选仓之后——仅当勾选子集含加密仓时才问。
@@ -102,14 +106,14 @@ else
   echo "当前镜像源: $MIRROR（registry API 经 GHCR_BASE 走代理）"
 fi
 fi
-# D1：消费侧无 docker——kit 与还原链统一走 registry API；GHCR_BASE 为唯一代理注入点。
+# kit 与还原链统一走 registry API；GHCR_BASE 为唯一代理注入点。
 # 选择代理时设 GHCR_BASE=https://<mirror>（直连为默认，可选代理走镜像站）。
 export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
 if [ -n "$MIRROR" ] && [ "${GHCR_BASE}" = "https://ghcr.io" ]; then
   export GHCR_BASE="https://$MIRROR"
 fi
-# kit 镜像短名（owner 前缀由 kit_pull.py 经 IMAGE_REPO 补全）
-PULL_REF="ghcr.io/zeek-zhao/manifests"
+# kit 镜像短名（O2：从 pool_config.IMAGE_REPO 派生，不再写死 owner/host）
+PULL_REF="$IMAGE"
 
 echo "== [3/6] 拉取工具包并解出 =="
 # kit 默认拉固定 tag :kit（CI sync 最新稳定版）；--date 仅作用于池镜像 tag（M31：默认最新功能）
@@ -137,59 +141,54 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
     echo "警告: 复用目录 checksums 校验未通过（跨机拷贝差异请忽略）；如异常可用 --force 重取"
   fi
 fi
-# D1：消费侧唯一 kit 解包路径——registry HTTP API 直拉 OCI 层（无需 docker 守护进程）。
-# 内嵌自包含 urllib 实现用于首次 bootstrap（此时 kit_pull.py 尚未解出）；
-# 解出后同目录 kit_pull.py 提供等价的独立工具（config.yaml kit.files 收录）。
+# D1/T1：消费侧唯一 kit 解包实现 = kit_pull.py（registry API 流式解包，config.yaml kit.files 收录）。
+# 首次 bootstrap 鸡生蛋：kit_pull.py 尚未解出，需先经 registry API 只取 kit_pull.py 这一个引导文件；
+# 引导函数 kit_bootstrap() 仅拉单文件，不含任何全量解包/遍历逻辑——全量解包统一由 kit_pull.py 承担。
 # kit 镜像 = FROM scratch + COPY ... /kit/（单层，层内路径 kit/<file>）。
-kit_pull_registry() {  # $1=image_ref  $2=dest → 0 成功
+kit_bootstrap() {  # $1=image_ref  $2=dest → 0 成功（仅取 kit_pull.py）
   python3 - "$1" "$2" <<'PY' || return 1
-import base64, io, json, sys, tarfile, urllib.request
+import io, json, os, sys, tarfile, urllib.request
 ref, dest = sys.argv[1], sys.argv[2]
-# D4：owner 前缀可由 POOL_OWNER env 覆写（默认 zeek-zhao），不再写死
-owner = __import__("os").environ.get("POOL_OWNER", "zeek-zhao")
-ref = ref if "/" in ref.rsplit(":", 1)[0] else "ghcr.io/" + owner + "/" + ref
-repo, tag = ref.rsplit(":", 1)[0].replace("https://", ""), ref.rsplit(":", 1)[1]
-base = __import__("os").environ.get("GHCR_BASE", "https://ghcr.io")
+base = os.environ.get("GHCR_BASE", "https://ghcr.io")
+# repo_path 去掉 registry host 前缀（与 kit_pull.py / pool_restore 同口径）
+repo = ref.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[-1]
+tag = ref.rsplit(":", 1)[1]
 accept = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
           "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
 def fetch(url, tok=None):
     req = urllib.request.Request(url, headers={"Accept": accept})
     if tok: req.add_header("Authorization", "Bearer " + tok)
     with urllib.request.urlopen(req, timeout=60) as r: return json.load(r)
-def blob(url, tok):
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
-    with urllib.request.urlopen(req, timeout=120) as r: return r.read()
 tok = fetch(base + "/token?service=ghcr.io&scope=repository:%s:pull" % repo)["token"]
 man = fetch(base + "/v2/%s/manifests/%s" % (repo, tag), tok)
 if "manifests" in man:
     cand = [m for m in man["manifests"] if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
     if len(cand) != 1: raise SystemExit("kit index 无法唯一定位平台层")
     man = fetch(base + "/v2/%s/manifests/%s" % (repo, cand[0]["digest"]), tok)
-import os
-os.makedirs(dest, exist_ok=True)
-count = 0
 for layer in man.get("layers", []):
-    raw = blob(base + "/v2/%s/blobs/%s" % (repo, layer["digest"]), tok)
+    req = urllib.request.Request(base + "/v2/%s/blobs/%s" % (repo, layer["digest"]),
+                                 headers={"Authorization": "Bearer " + tok})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        raw = r.read()
     with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
-        for m in tf.getmembers():
-            p = m.name.split("/")
-            if len(p) < 2 or p[0] not in ("kit", "."): continue
-            f = tf.extractfile(m)
-            if f is None: continue
-            rel = "/".join(p[1:])
-            target = os.path.join(dest, rel)
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "wb") as out: out.write(f.read())
-            count += 1
-print("registry-API 解包 %d 文件 -> %s" % (count, dest))
+        m = next((x for x in tf.getmembers() if x.name.rstrip("/").endswith("/kit_pull.py")), None)
+        if m is None: continue
+        f = tf.extractfile(m)
+        if f is None: continue
+        os.makedirs(dest, exist_ok=True)
+        with open(os.path.join(dest, "kit_pull.py"), "wb") as out: out.write(f.read())
+        print("bootstrap: kit_pull.py 已就位")
+        sys.exit(0)
+raise SystemExit("kit 镜像各层均无 kit_pull.py")
 PY
 }
 
 if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
   mkdir -p "$TOOLS_DIR"
   while :; do
-    # D1：消费侧无 docker——唯一路径 registry API 解 kit 层
-    if kit_pull_registry "$IMG_REF" "$TOOLS_DIR"; then break; fi
+    # T1：bootstrap 只取 kit_pull.py（最小引导），全量解包统一走 kit_pull.py（流式 + 单一实现）
+    if kit_bootstrap "$IMG_REF" "$TOOLS_DIR" && \
+       python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR"; then break; fi
     [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包重取失败即退出"; exit 1; }
     read -rp "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
     case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
@@ -207,6 +206,9 @@ else
 fi
 
 echo "== [4/6] 仓库清单（动态，来自镜像）=="
+# O5：复用目录可能残留上次运行的陈旧缓存清单——每次启动先清理，杜绝 stale 读取
+rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
+      "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true
 # 全量清单缓存：逐组 --list（编号菜单与仓菜单共用，不二次 API）
 if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
   GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.groups.txt" 2>"$TOOLS_DIR/.groups.err" || {
@@ -240,42 +242,42 @@ else
     fi
     if [ "$picks" = 0 ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
-      echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
-      # M32/K-5：GitHub PAT 只用于拉私有包/克隆 manifest/回推——与解加密层的 JWE 私钥不同，分层说明。
-      # （ghcr 匿名 token 拉私有包 403）——未注入 GH_PAT 时交互必问（屏蔽回显）
-      # §4：GH_PAT 变量名由 config.yaml credentials.ghcr_env 声明，脚本侧沿用该约定（shell 不解析 YAML）。
-      if [ -z "${GH_PAT:-}" ]; then
-        echo "【凭证二 / GitHub PAT】仅用于拉私有包、克隆 manifest 仓与回推代码；与解加密层的 JWE 私钥(jwe.key)不同、不可互换。"
-        printf "请输入 GitHub PAT（访问私有仓必需；回车=仅还原公开仓）: "
-        read -rs GH_PAT_INPUT
-        echo
-        if [ -n "$GH_PAT_INPUT" ]; then
-          export GH_PAT="$GH_PAT_INPUT"
-        else
-          echo "（未提供 PAT：私有仓将被跳过或失败，仅公开仓可还原）"
-        fi
+      echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（by-owner XML 权威清单）--"
+      # Q1/T5：owner 仓名从 by-owner/<owner>.xml（快照 name 列同源）读取，绕开线上 pools-manifest
+      # origin 字段缺失导致的漏匹配（实测 36 vs 62）。XML 随 kit 分发；缺失即提示更新 kit，不留兼容层。
+      OWNER_XML="$TOOLS_DIR/by-owner/$OWNER_PREFIX.xml"
+      if [ ! -f "$OWNER_XML" ]; then
+        echo "错误：owner 权威清单缺失 $OWNER_XML —— 请用最新 kit 重解包（--force）后重试" >&2
+        continue
       fi
-      OWNER_LIST=""; OWNER_PLAN=""; OWNER_GROUPS=()
+      OWNER_NAMES=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
+from pool_installer import parse_owner_xml
+print("\n".join(parse_owner_xml(open(sys.argv[1], encoding="utf-8").read())))' "$OWNER_XML")
+      [ -n "$OWNER_NAMES" ] || { echo "错误：owner XML 未解析出任何仓名（$OWNER_XML）" >&2; continue; }
+      # T4：owner 模式不再强制问 PAT——公开仓匿名可拉；私有仓加密层只需 JWE 私钥，PAT 仅回推时才需要。
+      # 若确需 PAT（如后续回推私有仓），可在环境变量注入 GH_PAT，本流程不再交互索取。
+      OWNER_LIST=""; OWNER_GROUPS=()
       for g in "${POOL_GROUPS[@]}"; do
-        GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list --owner "$OWNER_PREFIX" > "$TOOLS_DIR/.list-owner-$g.txt" 2>/dev/null || true
-        grep '^  - ' "$TOOLS_DIR/.list-owner-$g.txt" > "$TOOLS_DIR/.list-owner-rows-$g.txt" || true
+        # 逐组清单（不带 --owner），按 owner 纯名白名单过滤 name——组归属仍由线上清单准确给出
+        GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
         gr=""
-        while IFS= read -r line; do
-          nm=$(echo "$line" | sed 's/^  - \([^ ]*\).*/\1/')
+        while IFS= read -r nm; do
           [ -n "$nm" ] || continue
+          echo "$OWNER_NAMES" | grep -Fxq "$nm" || continue
           OWNER_LIST="$OWNER_LIST $nm"; gr="$gr,$nm"
-        done < "$TOOLS_DIR/.list-owner-rows-$g.txt"
+        done < <(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
+from pool_installer import parse_listing
+print("\n".join(parse_listing(open(sys.argv[1], encoding="utf-8").read())))' "$TOOLS_DIR/.list-$g.txt")
         if [ -n "$gr" ]; then
-          gr="${gr#,}"
-          OWNER_PLAN="$OWNER_PLAN;$g:$gr"
-          OWNER_GROUPS+=("$g")
+          OWNER_GROUPS+=("$g"); GROUP_REPOS[$g]="${gr#,}"
         fi
       done
-      [ -n "$(echo "$OWNER_LIST" | tr -d ' ')" ] || { echo "owner 名下无池内仓库"; continue; }
+      [ -n "$(echo "$OWNER_LIST" | tr -d ' ')" ] || { echo "owner 名下无池内仓库（XML 有仓但池镜像未覆盖）"; continue; }
       REPOS_ARG=$(echo "$OWNER_LIST" | tr ' ' '\n' | sed '/^$/d' | paste -sd, -)
-      echo "owner 模式已选 ${#OWNER_GROUPS[@]} 组共 $(echo "$OWNER_LIST" | wc -w) 仓: $REPOS_ARG"
-      SELECTED=("${OWNER_GROUPS[@]}"); MULTI=1 OWNER_MODE=1  # owner=跨组分段还原（每段只还原该组名下仓）
-      echo "（可在下一步逐组勾选调整要还原的仓；直接回车=全选该组）"
+      echo "owner 模式（Q1）：by-owner XML 白名单 $(echo "$OWNER_NAMES" | wc -l) 仓，池内命中 ${#OWNER_GROUPS[@]} 组 $(echo "$OWNER_LIST" | wc -w) 仓"
+      echo "命中仓: $REPOS_ARG"
+      SELECTED=("${OWNER_GROUPS[@]}"); MULTI=1 OWNER_MODE=1  # owner=跨组分段还原（每段只还原该组 owner 仓）
+      # Q2/T2：交互流程不做逐仓勾选——每组直接全选该组 owner 仓（GROUP_REPOS 已按白名单预置）
       break
     fi
     SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
@@ -297,55 +299,18 @@ for GROUP in "${SELECTED[@]}"; do
   echo "-- $GROUP 组仓库清单 --"
   python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --list
 
-  echo "== [5/6] 勾选仓库（编号，空格分隔；直接回车=全选）=="
-  REPOS_ARG=""
+  echo "== [5/6] 还原范围（Q2：交互全选该组，--repos 仅非交互生效）=="
+  # Q2/T2：交互流程彻底不做逐仓勾选——选组后整组还原；--repos 子集仅非交互模式（--yes）使用。
   if [ -n "${OWNER_MODE:-}" ]; then
-    echo "owner 勾选：$GROUP 组（编号挑选，直接回车=全选该组）"
-  elif [ "$MULTI" = 1 ]; then
-    echo "多组模式：$GROUP 组（编号挑选，直接回车=全选该组）"
-    if [ "$ASSUME_YES" = 1 ]; then
-      REPOS_ARG=""
-    else
-      n=1
-      while IFS= read -r line; do [[ "$line" == "  - "* ]] || continue; echo "  $n) $(printf '%s' "$line" | sed 's/^  - //')"; n=$((n+1)); done < "$TOOLS_DIR/.list-$GROUP.txt"
-      while :; do
-        read -rp "勾选编号（空格分隔；直接回车=全选该组）: " SEL
-        [ -z "$SEL" ] && { REPOS_ARG=""; break; }
-        REPOS_ARG=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
-from pool_installer import parse_selection
-from pool_installer import parse_listing
-names = []
-names.extend(parse_listing(open(sys.argv[1], encoding="utf-8").read()))
-try:
-    r, e = parse_selection(" ".join(sys.argv[2:]), names, default_all=True)
-    print(",".join(r) if r else "ERR:" + (e or "未知错误"))
-except ValueError:
-    print("ERR:请输入数字编号（空格分隔），或直接回车=全选")' "$TOOLS_DIR/.list-$GROUP.txt" $SEL)
-        case "$REPOS_ARG" in ERR:*) echo "${REPOS_ARG#ERR:}"; continue ;; esac
-        [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG（✓ 生效）" && break
-      done
-    fi
-  elif [ -z "$REPOS_ARG" ] && [ "$ASSUME_YES" = 0 ]; then
-    n=1
-    while IFS= read -r line; do [[ "$line" == "  - "* ]] || continue; echo "  $n) $(printf '%s' "$line" | sed 's/^  - //')"; n=$((n+1)); done < "$TOOLS_DIR/.list-$GROUP.txt"
-    while :; do
-      read -rp "勾选编号（如 1 3 5；回车=全选）: " SEL
-      [ -z "$SEL" ] && { REPOS_ARG=""; break; }
-      REPOS_ARG=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
-from pool_installer import parse_selection
-from pool_installer import parse_listing
-names = []
-names.extend(parse_listing(open(sys.argv[1], encoding="utf-8").read()))
-try:
-    r, e = parse_selection(" ".join(sys.argv[2:]), names, default_all=True)
-    print(",".join(r) if r else "ERR:" + (e or "未知错误"))
-except ValueError:
-    print("ERR:请输入数字编号（空格分隔），或直接回车=全选")' "$TOOLS_DIR/.list-$GROUP.txt" $SEL)
-      case "$REPOS_ARG" in ERR:*) echo "${REPOS_ARG#ERR:}"; continue ;; esac
-      [ -n "$REPOS_ARG" ] && echo "已选: $REPOS_ARG（✓ 生效）" && break
-    done
+    # owner：GROUP_REPOS 已按 by-owner XML 白名单预置（该组 owner 仓）
+    REPOS_ARG="${GROUP_REPOS[$GROUP]:-}"
+  elif [ "$ASSUME_YES" = 1 ]; then
+    REPOS_ARG="$REPOS_CLI"   # 非交互：命令行 --repos 子集（可为空=全组）
+  else
+    REPOS_ARG=""             # 交互：整组全选，不逐仓勾选
   fi
-  GROUP_REPOS[$GROUP]="$REPOS_ARG"   # 每组勾选清单留档（落位透传用）
+  [ -n "$REPOS_ARG" ] && echo "本组还原范围: $REPOS_ARG（✓ 生效）" || echo "本组还原范围: 全组"
+  GROUP_REPOS[$GROUP]="$REPOS_ARG"   # 每组范围留档（落位透传用）
 
   # K-3：JWE 私钥询问后移到选仓之后——仅当本组勾选子集含加密仓时才问；全 public 子集不弹 key。
   if [ -z "$KEY_FOUND" ]; then
@@ -509,6 +474,7 @@ if [ "${yn:-n}" = y ]; then
   echo "  git clone file://$MIRROR_ROOT_ABS/<仓>.git"
   echo "落位为移动语义：还原目录 projects/ 已移空，裸仓仅保留 $MIRROR_ROOT_ABS 一份（单份拷贝）"
   echo "mirror 更新: 重新运行本安装器即可（拉取新日期 tag 后原子覆盖 $MIRROR_ROOT_ABS）"
-  echo "本地仓回推远端: cd <仓> && git remote set-url origin https://github.com/zeek-zhao/<仓>.git（凭据按 GitHub 惯例）后 git push"
+  _push_owner="${POOL_OWNER:-$(echo "$IMAGE" | cut -d/ -f2)}"
+  echo "本地仓回推远端: cd <仓> && git remote set-url origin https://github.com/$_push_owner/<仓>.git（凭据按 GitHub 惯例）后 git push"
 fi
 if [ "${yn:-n}" = y ]; then echo "完成。落位产物: $MIRROR_ROOT_ABS/（清单 mirror-manifest.txt）；还原清单: $TOOLS_DIR/restore/<组>/pools-manifest.json"; else echo "完成。还原产物: $TOOLS_DIR/restore/<组>/（未落位，可重跑选 y）"; fi

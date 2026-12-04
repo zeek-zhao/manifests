@@ -75,9 +75,11 @@ jobs:
       - name: 组装 kit 并校验
         run: |
           set -euxo pipefail
-          mkdir -p kit
+          mkdir -p kit/by-owner
           cp tools/consume/pool_restore.py tools/consume/pool_mirror.py tools/common/pool_installer.py tools/consume/pool-installer.sh tools/consume/kit_pull.py tools/common/pool_manifest.py tools/common/pool_registry.py tools/common/pool_config.py tools/common/pool_lfs.py kit/
           cp /tmp/imgcrypt-out/ctd-decoder kit/
+          # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发，供 installer owner 模式读取
+          test -f "manifests/generated/by-owner/${POOL_OWNER}.xml" && cp "manifests/generated/by-owner/${POOL_OWNER}.xml" "kit/by-owner/${POOL_OWNER}.xml" || echo "警告: 未找到 by-owner/${POOL_OWNER}.xml，owner 模式将回退线上清单"
       - name: 生成 README（可用镜像清单 = ghcr 实时查询）
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
@@ -131,7 +133,7 @@ jobs:
                   summary[g] = {"repos": -1, "private": 0, "note": str(exc)[:60]}
           open("kit/README.txt", "w", encoding="utf-8").write(render_readme(summary))
           PY
-          (cd kit && sha256sum pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt > checksums.txt)
+          (cd kit && sha256sum pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt by-owner/*.xml > checksums.txt 2>/dev/null || sha256sum pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt > checksums.txt)
           (cd kit && sha256sum -c checksums.txt)
           ls -la kit/
 
@@ -141,6 +143,7 @@ jobs:
           cat > kit/Dockerfile <<'DOCKERFILE'
           FROM scratch
           COPY pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh kit_pull.py pool_manifest.py pool_registry.py pool_config.py pool_lfs.py ctd-decoder README.txt checksums.txt /kit/
+          COPY by-owner /kit/by-owner
           DOCKERFILE
           REG_HOST="${GHCR_BASE#https://}"
           KIT_REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME"

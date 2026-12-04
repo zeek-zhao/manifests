@@ -25,7 +25,7 @@ HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线�
 ======================================================
 前提：python3.10+（纯标准库）；还原 private 仓库需 JWE 私钥（管理员离线分发）。
 
-一、解包本套件（消费侧无 docker，registry HTTP API）
+一、解包本套件（registry HTTP API）
   # 用随套件分发的 kit_pull.py 经 registry API 拉取并解包（curl/python3 即可）
   python3 kit_pull.py {image_repo}:kit ./pool-kit
   cd pool-kit && sha256sum -c checksums.txt
@@ -66,16 +66,11 @@ HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线�
   #   还原后按 lfs-manifest.json 对账回填：python3 pool_restore.py --lfs …
 
 FAQ：
-Q1  组镜像含加密层，为何不能直接 docker pull 解包？
-A1  组镜像的 private 层经 imgcrypt JWE 加密，docker daemon 无法解包属安全机制正常工作。
-    消费侧一律走本套件 pool_restore.py / pool_mirror.py（ghcr HTTP API 直拉层 blob
-    本地解密，不依赖 docker）；:kit 套件也经 registry API 解包，消费侧全程无需 docker。
-
-Q2  --repo 报"位于加密层，还原需 --key"？
-A2  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
+Q1  --repo 报"位于加密层，还原需 --key"？
+A1  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
     --key <私钥> --decoder ./ctd-decoder 再执行。
 
-完整文档：manifests 仓库 docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.1.md
+完整文档：manifests 仓库 docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.2.md
 """
 
 

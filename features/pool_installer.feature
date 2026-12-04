@@ -300,3 +300,14 @@
   场景: HEAD commit 对账
     当 审视构建与还原工具脚本
     那么 构建清单 entry 记录 commit 且还原后 git rev-parse HEAD 与之对账（不一致报缺）
+
+  @SC-M37-01
+  场景: owner 仓名白名单从 by-owner XML 解析
+    假如 by-owner XML 夹具含项目 zeek-zhao/DBoS-Desktop.git 与 zeek-zhao/manifests.git
+    当 解析 owner XML 白名单
+    那么 owner 白名单含 DBoS-Desktop 与 manifests 且不含 owner 前缀
+
+  @SC-M37-02
+  场景: owner 流程按 Q1 Q2 T4 收敛
+    当 审视安装器脚本与 kit 分发配置
+    那么 owner 读 by-owner XML 且交互不做逐仓勾选且不强制问 PAT

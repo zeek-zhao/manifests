@@ -121,10 +121,25 @@ def lfs_repos():
     return [str(x) for x in _g("lists", "lfs_repos", [])]
 
 
+# O2：离线 kit 场景（无 config.yaml）的代理兜底仅此一处定义，installer 不再内联第二份数组。
+_DEFAULT_PROXIES = [
+    ("ghcr.nju.edu.cn", "南京大学镜像站（默认推荐）"),
+    ("docker.m.daocloud.io", "DaoCloud 镜像站"),
+    ("ghfast.top", "GhFast 加速"),
+    ("docker.1ms.run", "1MS 镜像站"),
+]
+
+
 def proxy_candidates():
-    """代理候选（原 pool-mirrors.txt + installer 数组，C-2 单一来源）→ [(host, desc)]。"""
+    """代理候选（原 pool-mirrors.txt + installer 数组，C-2 单一来源）→ [(host, desc)]。
+
+    config.yaml 未随 kit 分发时回退内置默认（env 覆写仍只在 pool_config）。
+    """
+    items = _g("lists", "proxy_candidates", None)
+    if not items:
+        return list(_DEFAULT_PROXIES)
     out = []
-    for item in _g("lists", "proxy_candidates", []) or []:
+    for item in items:
         if isinstance(item, dict):
             out.append((str(item.get("host", "")), str(item.get("desc", ""))))
         elif isinstance(item, str):

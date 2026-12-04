@@ -986,11 +986,10 @@ def when_check_e2e_wf(ctx):
 @step("then", r"端到端覆盖有 docker 与无 docker 两条全链")
 def then_e2e_two_paths(ctx):
     wf = ctx["e2ewf"]
-    # D5：matrix 两条（present/absent），各跑一遍 installer 全链
-    assert 'docker: ["present", "absent"]' in wf, "缺两条 docker 环境 matrix"
-    assert "matrix.docker == 'absent'" in wf and "matrix.docker == 'present'" in wf, "缺两条路径分支"
+    # Q3：删掉 docker present 行，只留无 docker 基准——消费链不证明 docker 依赖
+    assert "docker:" not in wf and "matrix.docker" not in wf, "Q3：仍残留 docker matrix"
+    assert "docker" not in wf.lower(), "Q4：e2e 仍出现 docker 字样"
     assert "kit_pull.py" in wf, "kit 解包未走 registry API（kit_pull.py）"
-    # D1：消费侧无 docker 命令
     for bad in ("docker pull", "docker create", "docker cp"):
         assert bad not in wf, "消费链残留 %s" % bad
     assert "pool_restore.py" in wf and "pool_mirror.py" in wf, "全链缺还原/落位"
@@ -1358,7 +1357,8 @@ def then_group_menu_fail_visible(ctx):
 @step("then", r"安装器含六步标题提示（仓库清单、勾选仓库、还原与落位）")
 def then_six_step_titles(ctx):
     src = ctx["script"]
-    for kw in ("仓库清单", "勾选仓库", "还原与落位"):
+    # Q2/T2：交互流程不再逐仓勾选——[5/6] 标题由"勾选仓库"改为"还原范围"
+    for kw in ("仓库清单", "还原范围", "还原与落位"):
         assert kw in src, "缺提示语: %s" % kw
 
 
@@ -1430,7 +1430,9 @@ def then_build_origin(ctx):
 @step("then", r"owner 模式按组归属分段还原（收集时记录组内仓列表）")
 def then_owner_cross_restore(ctx):
     s = ctx["script"]
-    assert 'SELECTED=("${OWNER_GROUPS[@]}")' in s and "owner 勾选" in s, "owner 跨组还原缺失"
+    # Q1：owner 仓名白名单来自 by-owner XML；跨组分段还原仍保留
+    assert 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
+    assert "by-owner" in s and "parse_owner_xml" in s, "Q1：owner 未读 by-owner XML 权威清单"
     assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
     assert "密钥校验未通过" in s and "exit 1" in s, "check-key 失败必须终止（不得跳过继续下载）"
 
@@ -1567,7 +1569,10 @@ def then_m32_menu_counts(ctx):
 @step("then", r"owner 模式含私有仓且未注入 GH_PAT 时交互必问（read -s 屏蔽回显）")
 def then_m32_pat(ctx):
     src = Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8")
-    assert "read -rs" in src or "read -s" in src, "PAT 屏蔽输入缺失"
+    # T4：owner 模式不再强制问 PAT——公开仓匿名可拉，私有仓加密层只需 JWE 私钥；
+    # PAT 仅回推时需用，可经环境变量注入，交互流程不再索取。
+    assert "请输入 GitHub PAT" not in src, "T4：owner 模式仍交互索取 PAT"
+    assert "GH_PAT" in src, "GH_PAT 环境变量注入口径仍在（仅回推用）"
 
 
 @step("then", r"存在每日 e2e 冒烟工作流（smoke 组密钥校验到还原对账全流程）")
@@ -1603,7 +1608,9 @@ def then_m33_pick_err(ctx):
 @step("then", r"选定后回显已选清单确认生效")
 def then_m33_pick_echo(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    assert "已选" in s and "生效" in s, "勾选回显确认缺失"
+    # Q2：交互不再逐仓勾选，改为显示"本组还原范围"；--repos 仅非交互生效
+    assert "还原范围" in s and "生效" in s, "还原范围回显缺失"
+    assert "REPOS_CLI" in s, "--repos 非交互子集口径缺失"
 
 
 @step("then", r"组输入含 0 且非单独 0 时拦截提示（0 只能单独输入即 owner 全克隆）")
@@ -1615,9 +1622,10 @@ def then_m33_zero_guard(ctx):
 @step("then", r"owner 模式逐组列出仓清单供编号勾选（回车=该组全选）")
 def then_m33_owner_pick(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    assert "回车=全选" in s, "勾选全选语义缺失"
-    assert "OWNER" in s and "逐组" in s, "owner 逐组勾选缺失"
-    assert "owner 勾选" in s, "owner 模式勾选问询缺失（仍预选全部）"
+    # Q2/T5：owner 模式按 by-owner XML 白名单逐组预置，交互不做逐仓勾选
+    assert "OWNER" in s and "逐组" in s, "owner 跨组收集缺失"
+    assert "by-owner" in s and "OWNER_NAMES" in s, "owner 白名单过滤缺失"
+    assert "交互流程不做逐仓勾选" in s, "Q2：owner 交互仍逐仓勾选"
 
 
 @step("then", r"manifest 对齐采用三问列候选（仓候选含手动 URL、XML 文件列表、分支列表）")
@@ -2115,14 +2123,77 @@ def then_installer_no_docker_fallback(ctx):
     sh = (Path(root) / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     # D1：消费侧彻底无 docker——前置依赖不含 docker，且无任何 docker 命令分支
     assert "for c in curl python3" in sh, "前置依赖已去掉 docker 硬依赖"
-    assert "kit_pull_registry" in sh, "必须有 registry-API 解 kit 函数"
+    assert "kit_pull_registry" not in sh, "T1：内联全量解包 heredoc 必须删除（双份实现已消除）"
+    assert "kit_bootstrap" in sh, "T1：bootstrap 仅取 kit_pull.py 单文件（最小引导）"
+    assert 'python3 "$TOOLS_DIR/kit_pull.py"' in sh, "T1：全量解包统一调用 kit_pull.py"
     assert "HAS_DOCKER" not in sh and "docker pull" not in sh and "docker create" not in sh, \
         "消费侧不得残留任何 docker 命令分支"
     assert "/v2/%s/manifests/" in sh, "registry API 直连 OCI registry"
     # kit_pull.py 独立工具存在、可编译，且已纳入 kit 分发清单（单一实现）
     kp = Path(root) / "tools" / "consume" / "kit_pull.py"
     assert kp.is_file(), "kit_pull.py 工具缺失"
+    ksrc = kp.read_text(encoding="utf-8")
+    assert "hashlib.sha256" in ksrc, "T1：kit_pull.py 需有 layer digest 预校验"
     cfg = (Path(root) / "config" / "config.yaml").read_text(encoding="utf-8")
     assert "kit_pull.py" in cfg, "kit_pull.py 未纳入 config.yaml kit.files"
     r = subprocess.run([sys.executable, "-m", "py_compile", str(kp)], cwd=root, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+# ---------- M37：owner by-owner XML 权威清单（Q1/T5）+ 交互收敛（Q2/T4） ----------
+@step("given", r"by-owner XML 夹具含项目 zeek-zhao/DBoS-Desktop.git 与 zeek-zhao/manifests.git")
+def given_owner_xml_fixture(ctx):
+    ctx["_owner_xml"] = (
+        '<?xml version="1.0"?><manifest>'
+        '<project path="p1" name="zeek-zhao/DBoS-Desktop.git" groups="qt,github"/>'
+        '<project path="p2" name="zeek-zhao/manifests.git" groups="tools,github"/>'
+        '</manifest>'
+    )
+
+
+@step("when", r"解析 owner XML 白名单")
+def when_parse_owner_xml(ctx):
+    from pool_installer import parse_owner_xml
+    ctx["_owner_names"] = parse_owner_xml(ctx["_owner_xml"])
+
+
+@step("then", r"owner 白名单含 DBoS-Desktop 与 manifests 且不含 owner 前缀")
+def then_owner_names(ctx):
+    names = ctx["_owner_names"]
+    assert "DBoS-Desktop" in names and "manifests" in names, names
+    assert all("/" not in n and not n.endswith(".git") for n in names), names
+
+
+@step("when", r"审视安装器脚本与 kit 分发配置")
+def when_review_owner_flow(ctx):
+    ctx["_owner_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    ctx["_owner_cfg"] = (_ROOT / "config" / "config.yaml").read_text(encoding="utf-8")
+    ctx["_owner_wf"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"owner 读 by-owner XML 且交互不做逐仓勾选且不强制问 PAT")
+def then_owner_converged(ctx):
+    sh, cfg, wf = ctx["_owner_sh"], ctx["_owner_cfg"], ctx["_owner_wf"]
+    assert "parse_owner_xml" in sh and "by-owner" in sh, "Q1：owner 未读 by-owner XML"
+    assert "交互流程不做逐仓勾选" in sh, "Q2：交互仍逐仓勾选"
+    assert "请输入 GitHub PAT" not in sh, "T4：owner 仍强制问 PAT"
+    assert "owner_xml" in cfg, "config.yaml 缺 owner_xml 声明"
+    assert "by-owner" in wf, "consumer-kit 未分发 by-owner XML"
+
+
+# ---------- O6：镜像发布门禁（每组有镜像或显式 unpublished）----------
+@step("when", r'校验镜像发布覆盖 已发布组 "([^"]*)"')
+def when_verify_images(ctx, published_csv):
+    from ci_matrix import verify_images
+    ctx["_img_pub"], ctx["_img_unpub"], ctx["_img_missing"] = verify_images(published_csv)
+
+
+@step("then", r'镜像门禁通过 且未发布组含 "([^"]+)" 且无意外缺失')
+def then_verify_images_ok(ctx, grp):
+    assert grp in ctx["_img_unpub"], "已知待发布组缺 %s: %s" % (grp, ctx["_img_unpub"])
+    assert ctx["_img_missing"] == [], "存在意外缺失组: %s" % ctx["_img_missing"]
+
+
+@step("then", r'镜像门禁拦截意外缺失组 "([^"]+)"')
+def then_verify_images_fail(ctx, grp):
+    assert grp in ctx["_img_missing"], "应拦截 %s，实际缺失列表: %s" % (grp, ctx["_img_missing"])

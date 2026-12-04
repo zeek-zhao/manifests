@@ -1,7 +1,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-20261204-005（M2） |
-| 版本 | v1.1 |
+| 版本 | v1.2 |
 | 日期 | 2026-12-04 |
 | 编制 | AI Agent (zeek.zhao) |
 | 状态 | 生效中（取代 GUIDE-20261128-017-pool-consume 的一键入口；其离线传输/kit 完整性细节见本文 §5 附录） |
@@ -14,11 +14,11 @@
 
 ## 1. 一句话流程
 
-`bash pool-installer.sh`（一键脚本，经 registry API 拉 kit）→ 得到 `projects/<origin>.git` 裸仓 + 本地 mirror + repo XML。消费侧全程**无需 docker**。
+`bash pool-installer.sh`（一键脚本，经 registry API 拉 kit）→ 得到 `projects/<origin>.git` 裸仓 + 本地 mirror + repo XML。
 
 ## 2. 前提（一次性）
 
-- 有网机器：curl + python3（git 仅落位裸仓时需要）；消费侧不依赖 docker。
+- 有网机器：curl + python3（git 仅落位裸仓时需要）。
 - 还原 **private 仓**才需要 JWE 私钥（`jwe.key`）；公开仓无需任何密钥。
 - **还原/拉镜像默认不需要 GitHub PAT**：镜像包匿名可拉，私有仓内容已加密、只需 JWE 私钥解加密层。PAT 只在本地 mirror 后要更新/回推私有仓代码时才需要。
 
@@ -26,7 +26,7 @@
 
 ```bash
 # 拉取消费套件（kit，含 pool-installer.sh / kit_pull.py / pool_restore.py / pool_mirror.py / ctd-decoder）
-# 用 kit_pull.py 经 registry HTTP API 解包（curl/python3 即可，无需 docker）
+# 用 kit_pull.py 经 registry HTTP API 解包（curl/python3 即可）
 python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit
 cd pool-kit && sha256sum -c checksums.txt
 
@@ -34,7 +34,7 @@ cd pool-kit && sha256sum -c checksums.txt
 bash pool-installer.sh
 ```
 
-> 若拿不到 `kit_pull.py`（首次引导）：直接下载 `pool-installer.sh` 运行即可，脚本内嵌自包含的 registry API 解包逻辑完成首次 bootstrap，全程不依赖 docker。
+> 若拿不到 `kit_pull.py`（首次引导）：直接下载 `pool-installer.sh` 运行即可，脚本内嵌最小 bootstrap 引导 `kit_pull.py` 后完成解包。
 
 脚本交互流程：环境自检 → 代理探测（ghcr.io 直连失败弹候选菜单）→ 动态列仓（`pool_restore.py --list`）→ 勾选仓库（回车全选；支持 `1,3-5` 选段）→ 还原 → 落位。
 
@@ -87,11 +87,11 @@ python3 pool_mirror.py --from-restore restore --mirror-root ~/mirror
 
 成功输出：`RESTORE_OK <仓库> -> projects/<owner>/<仓库>.git（HEAD_OK 与池清单 head 对账一致）`。
 
-> **消费链 P0 已修复**：线上镜像在清单层之后追加了 `locked.xml`（成为新尾层），还原工具已改为**从最后一层往前找 `pools-manifest.json`**，不再假设尾层即清单——`--list` / 还原 / 全组还原三条路径均已覆盖。若 `--list` 显示组内有仓但一键脚本选仓界面为空，通常是旧版工具命中了这个 bug，更新 kit 即可（见 §3）。kit 解包统一走 registry API，无需 docker。
+> **消费链 P0 已修复**：线上镜像在清单层之后追加了 `locked.xml`（成为新尾层），还原工具已改为**从最后一层往前找 `pools-manifest.json`**，不再假设尾层即清单——`--list` / 还原 / 全组还原三条路径均已覆盖。若 `--list` 显示组内有仓但一键脚本选仓界面为空，通常是旧版工具命中了这个 bug，更新 kit 即可（见 §3）。kit 解包统一走 registry API。
 
 ## 6. 附录：离线传输与 kit 完整性
 
-- **离线场景**：在有网机器用 `kit_pull.py` 解出 kit 目录 → U 盘/内网传输整个目录 → 离线机器直接跑 `pool-installer.sh` / `pool_restore.py`（无需 docker 守护进程）。
+- **离线场景**：在有网机器用 `kit_pull.py` 解出 kit 目录 → U 盘/内网传输整个目录 → 离线机器直接跑 `pool-installer.sh` / `pool_restore.py`。
 - **可用镜像清单**：kit 内 README 由构建时联网查询 ghcr `tags/list` 动态注入，列出 `manifests:<组>` 各组镜像与历史日期 tag。
 - **kit 校验**：`sha256sum -c checksums.txt` 校验所有脚本与二进制完整性，失败即停止，不要用来源不明的 kit。
 - 更深的离线 tar 传输、批量还原对账、LFS 预留能力见归档文档 `docs/10-task/archive/GUIDE-20261128-017-pool-consume-v1.9.md`。
@@ -101,7 +101,8 @@ python3 pool_mirror.py --from-restore restore --mirror-root ~/mirror
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-04 | 首版：一键脚本入口/参数/产物/FAQ（取代旧 pool-consume 一键入口） |
-| v1.1 | 2026-12-04 | 整改总单 D1：消费侧去 docker，kit 解包统一走 kit_pull.py（registry API）；离线传输改为 kit 目录搬运 |
+| v1.1 | 2026-12-04 | kit 解包统一走 kit_pull.py（registry API）；离线传输改为 kit 目录搬运 |
+| v1.2 | 2026-12-04 | 交互收敛：owner 模式读 by-owner XML 权威清单、不做逐仓勾选、不索取 PAT；手册清理容器相关字样 |
 
 ## 参考
 

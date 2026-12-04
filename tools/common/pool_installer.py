@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """pool_installer.py — 独立交付安装器纯逻辑库（TSK-20261129-022）。
 
-bash 壳（pool-installer.sh）负责环境自检/registry API 解 kit/交互菜单（消费侧无 docker）；
+bash 壳（pool-installer.sh）负责环境自检/registry API 解 kit/交互菜单；
 本模块提供可测试的纯函数：代理列表解析与 URL 改写、展示清单组装、
 勾选解析（含默认全选）、密钥提示文案。全部标准库，无网络调用。
 """
@@ -111,6 +111,31 @@ def key_notice(selected, encrypted_names):
             "分发渠道=管理者的备份仓库（地址由管理者提供），取得后存放 ./pool-tools/jwe.key（权限 600）。\n"
             "【凭证二 / GitHub PAT】仅用于拉私有包、克隆 manifest 仓与回推代码，与 JWE 私钥不同、不可互换；"
             "公开仓两者都不需要。" % "、".join(enc))
+
+
+def parse_owner_xml(xml_text):
+    """Q1/T5：从 by-owner/<owner>.xml 提取仓纯名白名单（去 .git 后缀）。
+
+    XML 来自快照 name 列（owner/repo.git），是 owner 仓名的权威源；owner 模式据此
+    过滤逐组 --list，绕开线上 pools-manifest origin 字段缺失导致的 36 vs 62 漏匹配。
+    纯函数、标准库，便于 BDD 覆盖。
+    """
+    import xml.etree.ElementTree as ET
+    out = []
+    try:
+        root = ET.fromstring(xml_text or "")
+    except ET.ParseError:
+        return out
+    for proj in root.iter("project"):
+        name = (proj.get("name") or "").strip()
+        if "/" not in name:
+            continue
+        pure = name.rsplit("/", 1)[1]
+        if pure.endswith(".git"):
+            pure = pure[:-4]
+        if pure:
+            out.append(pure)
+    return out
 
 
 def parse_listing(text):

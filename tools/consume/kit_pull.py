@@ -1,8 +1,7 @@
-"""kit_pull —— 消费侧经 registry API 拉取 kit 镜像并解包（D1：唯一解包路径，无 docker）。
+"""kit_pull —— 消费侧经 registry API 拉取 kit 镜像并解包（唯一解包路径）。
 
 kit 镜像构建自 consumer-kit.yml：`FROM scratch` + `COPY ... /kit/`（单层，层内路径 `kit/<file>`）。
-本工具复用 pool_restore 的 token/manifest/blob 网络函数，把 /kit/ 内容解到目标目录，
-不依赖 docker 守护进程（构建侧的 docker build/push 与此无关）。
+本工具复用 pool_restore 的 token/manifest/blob 网络函数，把 /kit/ 内容解到目标目录。
 
 用法：
     python3 kit_pull.py <image-ref> <dest-dir>
@@ -10,6 +9,7 @@ kit 镜像构建自 consumer-kit.yml：`FROM scratch` + `COPY ... /kit/`（单�
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -44,7 +44,8 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
         # D4：短名补全走 IMAGE_REPO 的 owner 前缀，不再写死 ghcr.io/zeek-zhao/
         _owner_repo = IMAGE_REPO.rsplit("/", 1)[0]  # ghcr.io/<owner>
         image_ref = _owner_repo + "/" + image_ref
-    repo_path = image_ref.rsplit(":", 1)[0].replace("https://", "")
+    # T1：去掉 registry host 前缀，repo_path 必须是 owner/manifests（registry API scope 不含 host）
+    repo_path = image_ref.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[-1]
     ref = image_ref.rsplit(":", 1)[1]
 
     tok, _mode = ghcr_token(repo_path)
@@ -64,6 +65,12 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
         for i, layer in enumerate(man.get("layers", [])):
             blob = Path(td) / ("layer%d.tar" % i)
             http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, blob)
+            # T1/Q5：digest 预校验——流式下载后比对 OCI layer 声明的 sha256，损坏即拒收
+            # （防镜像站缓存污染 / 传输截断把坏层解进 kit）；格式 sha256:<hex>。
+            declared = str(layer.get("digest", "")).split(":", 1)[-1]
+            actual = hashlib.sha256(blob.read_bytes()).hexdigest()
+            if declared and actual != declared:
+                raise RuntimeError("kit 层 %d digest 校验失败（声明 %s / 实际 %s）" % (i, declared[:16], actual[:16]))
             with tarfile.open(blob) as tf:
                 for m in tf.getmembers():
                     # 层内路径 kit/<file>（COPY ... /kit/）→ 剥掉首段目录

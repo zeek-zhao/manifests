@@ -56,6 +56,15 @@ lists:
     - smoke
     - tools
     - vue
+  # O6：已知尚未发布镜像的组（显式登记，避免"配置有组却无镜像"静默）。
+  # 根因：stage_fetch 曾对 gitee/gitlab 误注入 GitHub PAT 导致 clone 失败（D3 已修按平台注入）。
+  # 发布后从本列表移除；verify-images 门禁据此区分"已知待发布"与"意外缺失"。
+  unpublished_groups:
+    - esp
+    - log
+    - openharmony
+    - raspberrypi
+    - rk
   big_repos:                        # 原 config/pool-big-whitelist.txt（组:owner/repo.git）
     - robot:ApolloAuto/apollo.git
     # - qt:feiyangqingyun/qtkaifajingyun.git   # 上游 git 后端受限，暂不登记
@@ -104,3 +113,6 @@ kit:
     - ctd-decoder
     - README.txt
     - checksums.txt
+  # Q1/T5：owner 仓名权威源——by-owner XML（与快照 name 列同源，绕开线上 origin 字段缺失导致的
+  # 36 vs 62 漏匹配）。构建期按 POOL_OWNER 复制对应文件到 kit/by-owner/<owner>.xml。
+  owner_xml: "manifests/generated/by-owner/{owner}.xml"

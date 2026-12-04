@@ -13,14 +13,14 @@ jobs:
   drill:
     runs-on: ubuntu-latest
     env:
-      # D4：owner / registry / 镜像名由 vars 注入（消费侧巡检无 docker）
+      # D4：owner / registry / 镜像名由 vars 注入（消费侧巡检经 registry API）
       POOL_OWNER: ${{ vars.GHCR_OWNER || github.repository_owner }}
       GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
       IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
     steps:
       - name: 检出（取 kit_pull.py 工具）
         uses: actions/checkout@v4
-      - name: 拉取消费套件（kit，经 registry API，无 docker）
+      - name: 拉取消费套件（kit，经 registry API）
         run: |
           REG_HOST="${GHCR_BASE#https://}"
           python3 tools/consume/kit_pull.py "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:kit" /tmp/kit

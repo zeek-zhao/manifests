@@ -41,8 +41,8 @@ on:
       - ".github/workflows/group-pool.yml"
       - "config/config.yaml"
       - "tools/build/pool_build.py"
+      - "tools/build/pool_scan.py"
       - "tools/consume/pool_restore.py"
-      - "tools/consume/pool_scan.py"
       - "tools/build/pool-tools/**"
 
 permissions:
@@ -90,6 +90,32 @@ jobs:
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
         run: python3 tools/generate/ci_matrix.py verify-groups
 
+      - name: O6 校验兜底（每组有镜像或显式 unpublished）
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          # 线上已发布组：registry tags/list（匿名优先，失败则跳过——本地/无网络时只校验声明完整性）
+          PUBLISHED="$(python3 - <<'PY' || true
+          import json, os, urllib.request
+          owner = os.environ.get("POOL_OWNER", "zeek-zhao")
+          repo = "%s/manifests" % owner
+          try:
+              tok = json.load(urllib.request.urlopen(
+                  "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo, timeout=20))["token"]
+              tags = json.load(urllib.request.urlopen(urllib.request.Request(
+                  "https://ghcr.io/v2/%s/tags/list" % repo,
+                  headers={"Authorization": "Bearer " + tok}), timeout=20)).get("tags", [])
+              print(",".join(sorted(set(tags))))
+          except Exception as e:
+              import sys; print("WARN: registry tags/list 失败，跳过镜像校验: %s" % e, file=sys.stderr)
+          PY
+          )"
+          if [ -n "$PUBLISHED" ]; then
+            PUBLISHED_GROUPS="$PUBLISHED" python3 tools/generate/ci_matrix.py verify-images
+          else
+            echo "::warning::线上镜像清单不可用，O6 镜像校验跳过（verify-groups 仍生效）"
+          fi
+
   pool:
     needs: plan
     runs-on: ubuntu-latest
@@ -129,7 +155,7 @@ jobs:
 
       - name: 门禁扫描（pool_scan：ctx 审计 + manifest 一致性 + 敏感文件名）
         run: |
-          python3 tools/consume/pool_scan.py \
+          python3 tools/build/pool_scan.py \
             --ctx "out/pool/$GROUP" --snapshot config/data/manifests-excel-snapshot.json
 
       - name: 安装 imgcrypt ctr-enc（v2.0.3 编译）与 containerd 静态运行时

@@ -34,6 +34,6 @@
     那么 group-pool 含 "actions/cache" 且 consumer-kit 含 "actions/cache"
 
   @SC-M22-06
-  场景: D5 两条 installer 全链 E2E（有 docker / 无 docker）
+  场景: 单条 installer 全链 E2E（无容器依赖基准）
     当 审视端到端 workflow 文本
     那么 端到端覆盖有 docker 与无 docker 两条全链
