@@ -23,3 +23,9 @@ jobs:
         run: pre-commit run --all-files
       - name: md 内链校验（P2-1）
         run: python3 tools/check_md_links.py
+      - name: unittest BDD（N9）
+        run: python3 -m unittest discover -s tests
+        env:
+          PYTHONPATH: tools
+      - name: unittest 生成器单测（N9：tools/tests 进主门禁）
+        run: python3 -m unittest discover -s tools/tests

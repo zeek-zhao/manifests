@@ -13,9 +13,9 @@ repo sync -j30
 
 全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。
 
-- 消费入口：`docs/00-guide/GUIDE-20261128-017-pool-consume-v1.8.md`（离线消费/还原/落位全流程）
+- 消费入口：`docs/00-guide/GUIDE-20261128-017-pool-consume-v1.9.md`（离线消费/还原/落位全流程）
 - 一键套件：`docker pull ghcr.io/zeek-zhao/manifests:kit`（含 pool_restore/pool_mirror/ctd-decoder，解包即用）
-- 生产运维：`docs/00-guide/GUIDE-20261129-001-image-pool-operations-v1.4.md`（密钥全生命周期/触发/巡检）
+- 生产运维：`docs/00-guide/GUIDE-20261129-001-image-pool-operations-v1.5.md`（密钥全生命周期/触发/巡检）
 
 ## 目录说明
 

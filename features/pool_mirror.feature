@@ -168,3 +168,10 @@
     并且 语义快照行 {"name": "zeek-zhao/ros_21_tutorials.git", "groups": ["robot"], "size": 20}
     当 以语义快照行加载组 "robot"
     那么 池内 name 全唯一且共 2 条含 "huchunxu__ros_21_tutorials" 与 "zeek-zhao__ros_21_tutorials"
+
+  @SC-M35-12
+场景: SC-M35-12 pool_cleanup CLI 下沉（TSK-034 N4：workflow 内联 python 清零）
+    当 运行 pool_cleanup --help
+    那么 输出包含子命令 history 与 after-build
+    当 运行 pool_cleanup history --help
+    那么 输出包含 --execute 与 缺省 dry-run

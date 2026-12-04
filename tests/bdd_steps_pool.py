@@ -1924,3 +1924,34 @@ def then_sem_names_unique(ctx, n, a, b):
     names = [e["name"] for e in ctx["lg"]]
     assert len(names) == int(n) and len(names) == len(set(names)), names
     assert a in names and b in names, names
+
+
+# ---- SC-M35-12：pool_cleanup CLI（TSK-034 N4 下沉） ----
+@step("when", r'运行 pool_cleanup --help')
+def when_cleanup_help(ctx):
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ctx["clean_help"] = subprocess.run([sys.executable, "tools/pool_cleanup.py", "--help"],
+                                       cwd=root, capture_output=True, text=True).stdout
+
+
+@step("then", r'输出包含子命令 history 与 after-build')
+def then_cleanup_subs(ctx):
+    assert "history" in ctx["clean_help"] and "after-build" in ctx["clean_help"], ctx["clean_help"]
+
+
+@step("when", r'运行 pool_cleanup history --help')
+def when_cleanup_hist_help(ctx):
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ctx["clean_hist"] = subprocess.run([sys.executable, "tools/pool_cleanup.py", "history", "--help"],
+                                       cwd=root, capture_output=True, text=True).stdout
+
+
+@step("then", r'输出包含 --execute 与 缺省 dry-run')
+def then_cleanup_dryrun(ctx):
+    assert "--execute" in ctx["clean_hist"] and "缺省 dry-run" in ctx["clean_hist"], ctx["clean_hist"]

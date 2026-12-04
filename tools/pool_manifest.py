@@ -18,6 +18,8 @@ project dict 契约（两侧一致）：
 
 from typing import Iterable, List
 
+from pool_config import OWNER
+
 XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>'
 
 
@@ -68,7 +70,7 @@ def render_manifest(projects: Iterable[dict], headers: Iterable[str] = (),
     return "\n".join(lines) + "\n"
 
 
-REMOTE_FETCH = "https://github.com/zeek-zhao"
+REMOTE_FETCH = "https://github.com/" + OWNER
 
 
 def build_locked_xml(pools_man):

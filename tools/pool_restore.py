@@ -31,7 +31,7 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 
-from pool_config import GHCR_BASE, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC
+from pool_config import GHCR_BASE, OWNER, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC
 
 # F-48：urlopen timeout 只管连接建立，body 读取可无限挂死（openharmony 大 blob 实证 20min 零进度）——
 # 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
@@ -87,7 +87,7 @@ def ghcr_token(image_repo):
         return _registry_token(url)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403) and os.environ.get("GH_PAT"):
-            basic = base64.b64encode(("zeek-zhao:%s" % os.environ["GH_PAT"]).encode()).decode()
+            basic = base64.b64encode((OWNER + ":%s" % os.environ["GH_PAT"]).encode()).decode()
             req = urllib.request.Request(url, headers={"Authorization": "Basic %s" % basic})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.load(resp)["token"], "pat"
@@ -201,7 +201,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
 
     def _full(img):
         """短名归一（M21/L5）：`manifests:smoke` → `ghcr.io/zeek-zhao/manifests:smoke`。"""
-        return img if "/" in img.rsplit(":", 1)[0] else "ghcr.io/zeek-zhao/" + img
+        return img if "/" in img.rsplit(":", 1)[0] else "ghcr.io/" + OWNER + "/" + img
 
     image, meta = _full(image), _full(meta)
     repo_path = image.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
@@ -348,7 +348,7 @@ def main(argv=None):
         return
     if args.check_key:
         # 密钥可用性校验（M31-06）：试解该组首个加密层，不落盘还原内容
-        tok, _m = ghcr_token("zeek-zhao/manifests")
+        tok, _m = ghcr_token(OWNER + "/manifests")
         enc = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or [] if e.get("encrypted")]
         if not enc:
             print("KEY_VERIFY_SKIP: 该组无加密仓，无需密钥")
@@ -373,7 +373,7 @@ def main(argv=None):
         return
     if repos is None:
         # 全组还原（M23 installer 全选语义）：清单来自组镜像尾层，逐仓执行；加密缺 key 汇总跳过
-        tok, _m = ghcr_token("zeek-zhao/manifests")
+        tok, _m = ghcr_token(OWNER + "/manifests")
         repos = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or []]
         if not repos:
             p.error("全组还原失败：pools-manifest 清单为空")
@@ -487,7 +487,7 @@ def _meta_entries(image, meta_image, token):
     def _norm(x):
         x = x or image
         if "/" not in x.rsplit(":", 1)[0]:
-            x = "ghcr.io/zeek-zhao/" + x
+            x = "ghcr.io/" + OWNER + "/" + x
         return x.replace("https://", "")
 
     # pools-manifest 恒位于「组镜像」尾层（pools/<组>/pools-manifest.json）；meta 镜像只有解密 payload
@@ -515,7 +515,7 @@ def _meta_entries(image, meta_image, token):
 
 def list_groups():
     """tags/list 经 GHCR_BASE（realm 通道）解析组名全集（M23：installer 动态组菜单）。"""
-    repo_path = "zeek-zhao/manifests"
+    repo_path = OWNER + "/manifests"
     tok, _mode = ghcr_token(repo_path)
     data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
     tagset = set(data.get("tags", []))
@@ -535,7 +535,7 @@ def _list_manifest(image, owner=None):
     """--list：拉组镜像尾层 pools-manifest.json 打印组/仓/用途（不还原）。"""
     import json as _json
     import urllib.request as _rq
-    full = image if "/" in image.rsplit(":", 1)[0] else "ghcr.io/zeek-zhao/" + image
+    full = image if "/" in image.rsplit(":", 1)[0] else "ghcr.io/" + OWNER + "/" + image
     repo_path = full.rsplit(":", 1)[0].replace("https://", "")
     ref = full.rsplit(":", 1)[1]
     tok_q = GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % repo_path
