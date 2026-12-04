@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """pool_installer.py — 独立交付安装器纯逻辑库（TSK-20261129-022）。
 
-bash 壳（pool-installer.sh）负责环境自检/docker 拉取解包/交互菜单；
+bash 壳（pool-installer.sh）负责环境自检/registry API 解 kit/交互菜单（消费侧无 docker）；
 本模块提供可测试的纯函数：代理列表解析与 URL 改写、展示清单组装、
 勾选解析（含默认全选）、密钥提示文案。全部标准库，无网络调用。
 """
@@ -18,7 +18,13 @@ for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
-DEFAULT_MIRROR_FIRST = "ghcr.nju.edu.cn"  # 用户指定必选项（南京大学）
+# D4：默认镜像站从 config.yaml lists.proxy_candidates() 派生（单一来源），不再写死。
+try:
+    import pool_config as _pc
+    _PCS = _pc.proxy_candidates()
+    DEFAULT_MIRROR_FIRST = _PCS[0][0] if _PCS else "ghcr.nju.edu.cn"
+except Exception:  # 离线 kit 场景无 config.yaml 时回退
+    DEFAULT_MIRROR_FIRST = "ghcr.nju.edu.cn"
 
 
 def parse_mirrors(text):
@@ -34,7 +40,7 @@ def parse_mirrors(text):
 
 
 def rewrite_image(mirror, image_ref):
-    """docker pull 地址改写：ghcr.io/owner/name:tag → mirror/owner/name:tag。"""
+    """镜像引用地址改写：ghcr.io/owner/name:tag → mirror/owner/name:tag（registry API/collect 复用）。"""
     if not mirror:
         return image_ref
     return image_ref.replace("ghcr.io/", mirror + "/", 1)

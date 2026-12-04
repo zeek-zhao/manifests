@@ -34,3 +34,18 @@
 假如 红线输入 JSON {"rows":{"0":["0","d1","amd64","1.0"]},"repos":[{"name":"a","layer_index":0,"encrypted":true}]}
 当 执行红线自检
 那么 红线拦截且信息含 "红线拦截"
+
+@SC-M16-04
+场景: SC-M16-04 跨平台凭证注入（根治 5 组从未产出）
+# github 平台注入 GitHub PAT；gitee/gitlab 公开仓匿名 clone，避免 GitHub token 被对端拒绝
+当 按平台 "github" 注入克隆凭证 URL "https://github.com/zeek-zhao/a.git" token "PAT_X"
+那么 注入后 URL 含 "x-access-token:PAT_X@"
+当 按平台 "gitee" 注入克隆凭证 URL "https://gitee.com/weidongshan/esp32.git" token "PAT_X"
+那么 注入后 URL 不含 "x-access-token"
+当 按平台 "gitlab" 注入克隆凭证 URL "https://gitlab.com/firefly-linux/kernel.git" token "PAT_X"
+那么 注入后 URL 不含 "x-access-token"
+
+@SC-M16-05
+场景: SC-M16-05 配置组在快照均登记有仓（D3 校验兜底）
+当 校验配置组在快照均登记有仓
+那么 校验无空组 且组 "rk" 至少 7 仓

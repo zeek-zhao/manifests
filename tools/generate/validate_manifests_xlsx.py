@@ -36,8 +36,9 @@ from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
 from openpyxl.worksheet.datavalidation import DataValidation  # noqa: E402
 
 PROJECT_ROOT = _ROOT
-DEFAULT_XLSX = PROJECT_ROOT / "catalogs" / "manifests.xlsx"
-DEFAULT_SNAPSHOT = PROJECT_ROOT / "catalogs" / "manifests-excel-snapshot.json"
+# D2：路径以 config.yaml 为权威源（经 gm 注入），不再硬编码 catalogs/。
+DEFAULT_XLSX = gm.DEFAULT_XLSX
+DEFAULT_SNAPSHOT = gm.DEFAULT_SNAPSHOT
 MAX_COL_WIDTH = 28          # 兼容保留（TSK-015 分级后未直接使用）
 MAX_WRAP_WIDTH = 26         # 长文本列（wrap）上限（TSK-015 D-4）
 MAX_PLAIN_WIDTH = 18        # 普通列上限（TSK-015 D-4）

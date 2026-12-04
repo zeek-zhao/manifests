@@ -1,6 +1,6 @@
 name: excel-validate
 
-# DSN §11: manual entry point. Validates & normalizes catalogs/manifests.xlsx,
+# DSN §11: manual entry point. Validates & normalizes config/data/manifests.xlsx,
 # publishes the result on a throwaway excel/update-* branch. The branch is
 # NEVER merged or deleted by CI - the user pulls it, edits the Excel by hand,
 # pushes, merges back into the base branch and deletes the branch.
@@ -56,7 +56,7 @@ jobs:
           if git diff --quiet; then
             echo "Workbook already normalized; nothing to commit."
           else
-            git add catalogs/manifests.xlsx
+            git add config/data/manifests.xlsx
             git commit -m "chore(excel): validate & normalize workbook"
           fi
 
@@ -71,7 +71,7 @@ jobs:
             echo "Update branch: \`${{ steps.branch.outputs.branch }}\`"
             echo ""
             echo "1. \`git fetch && git checkout ${{ steps.branch.outputs.branch }}\`"
-            echo "2. Edit \`catalogs/manifests.xlsx\` by hand and push to the branch."
+            echo "2. Edit \`config/data/manifests.xlsx\` by hand and push to the branch."
             echo "3. Merge the branch back into \`${{ github.event.inputs.base_branch }}\`, then delete it."
             echo "4. Trigger **excel-sync** to refresh self-repo facts and regenerate manifests."
           } >> "$GITHUB_STEP_SUMMARY"

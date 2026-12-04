@@ -12,7 +12,7 @@
 
 `manifests` 解决一个核心问题：**把分散在 GitHub/Gitee/GitLab/yoctoproject 的多仓库代码，按统一清单组织并可靠分发到使用者机器**。
 
-- 事实源：`catalogs/manifests.xlsx`（人工维护的仓库属性、分组、可见性）。
+- 事实源：`config/data/manifests.xlsx`（人工维护的仓库属性、分组、可见性）。
 - 产出：标准 repo XML 清单 + ghcr 加密镜像池两条分发路径。
 - 数据基线（2026-12-04）：132 仓（public 90 / private 42）；平台 github 111 / gitee 9 / gitlab 8 / yoctoproject 4；自有仓（zeek-zhao/ 前缀）63 个。
 
@@ -32,10 +32,10 @@ Excel → 生成 → manifests XML ─ repo init/sync → 本地代码树
 ## 3. 数据流
 
 ```
-catalogs/manifests.xlsx（事实源）
+config/data/manifests.xlsx（事实源）
    │ generate（tools/generate/）
    ▼
-manifests/*.xml + docs/catalog.md + catalogs/manifests-excel-snapshot.json
+manifests/*.xml + docs/catalog.md + config/data/manifests-excel-snapshot.json
    │ 门禁：generate --check / validate / snapshot-sync / md-links
    │ build（tools/build/）：fetch→build→encrypt→push→meta
    ▼
@@ -83,5 +83,5 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 
 ## 7. 相关文档
 
-- [M1 repo 下载同步](../../00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) / [M2 加密还原](../../00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.0.md) / [M3 Excel 维护](../../00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) / [M4 配置手册](../../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)
+- [M1 repo 下载同步](../../00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) / [M2 加密还原](../../00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.1.md) / [M3 Excel 维护](../../00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) / [M4 配置手册](../../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)
 - [跨脚本工具链手册](../../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) / [架构参考 REF-002](../../60-reference/REF-20261128-002-architecture-v1.0.md)

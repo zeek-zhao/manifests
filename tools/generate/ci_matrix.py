@@ -57,15 +57,45 @@ def plan(groups_env, tag_env):
     return {"group": parse_groups(groups)}, tag
 
 
+def verify_groups(snapshot_path=None):
+    """D3 校验兜底：config.yaml lists.groups 每组在快照中须登记 ≥1 仓。
+
+    防止「组在 CI 矩阵里、却因快照零仓从未产出」静默发生（esp/log/openharmony/
+    raspberrypi/rk 历史问题）。返回 (每组建数 dict, 空组列表)。
+    """
+    groups = _yaml_groups()
+    snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
+    data = json.loads(Path(snap).read_text(encoding="utf-8"))
+    counts = {g: 0 for g in groups}
+    for r in data.get("repositories", []):
+        gs = r.get("groups") or []
+        if isinstance(gs, str):
+            gs = [x.strip() for x in gs.split(",") if x.strip()]
+        for g in gs:
+            if g in counts:
+                counts[g] += 1
+    empty = [g for g, n in counts.items() if n == 0]
+    return counts, empty
+
+
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "plan"
-    if cmd != "plan":
-        print("用法: ci_matrix.py plan（读取环境变量 GROUPS / TAG_IN）", file=sys.stderr)
-        return 2
-    matrix, tag = plan(os.environ.get("GROUPS"), os.environ.get("TAG_IN"))
-    print("matrix=" + json.dumps(matrix, ensure_ascii=False))
-    print("tag=" + tag)
-    return 0
+    if cmd == "plan":
+        matrix, tag = plan(os.environ.get("GROUPS"), os.environ.get("TAG_IN"))
+        print("matrix=" + json.dumps(matrix, ensure_ascii=False))
+        print("tag=" + tag)
+        return 0
+    if cmd == "verify-groups":
+        counts, empty = verify_groups()
+        print("GROUPS_REPO_COUNTS=" + json.dumps(counts, ensure_ascii=False))
+        if empty:
+            print("GROUPS_EMPTY=" + ",".join(empty), file=sys.stderr)
+            print("校验失败：以下组在快照中零仓、将从不产出（D3 兜底）: %s" % ",".join(empty), file=sys.stderr)
+            return 3
+        print("GROUPS_VERIFY_OK：%d 组均登记有仓" % len(counts))
+        return 0
+    print("用法: ci_matrix.py plan | verify-groups", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

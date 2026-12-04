@@ -30,7 +30,7 @@ python3 tools/generate/check_md_links.py
 | `check_snapshot_sync.py` | 快照与工作簿仓名集合/条数一致性门禁 | `[--snapshot F]` |
 | `check_md_links.py` | 校验 README 与 docs 内链路径存在 | 无参 |
 
-数据流：`catalogs/manifests.xlsx`（单一事实来源）→ `manifests/*.xml` + `docs/catalog.md`，快照 `catalogs/manifests-excel-snapshot.json` 与工作簿经门禁对齐。
+数据流：`config/data/manifests.xlsx`（单一事实来源）→ `manifests/*.xml` + `docs/catalog.md`，快照 `config/data/manifests-excel-snapshot.json` 与工作簿经门禁对齐。
 
 ## 2. GitHub 事实同步链
 
@@ -49,7 +49,7 @@ python3 tools/generate/check_md_links.py
 | `pool_cleanup.py` | ghcr 历史版本 / 构建后清理 CLI（dry-run 缺省） | `history / after-build` 子命令 |
 | `ci_matrix.py` | CI 组矩阵与 tag 生成（读 GROUPS / config.yaml） | `plan` |
 
-数据流：`catalogs/manifests-excel-snapshot.json` + `config/config.yaml` → 每组 OCI 镜像（`manifests:<组>` / `:<组>-meta` / `:<组>-<仓>-big`）。private 层经 `ctr-enc`（imgcrypt JWE）定向加密，公钥 `keys/jwe.pub`（可入库），私钥绝不入库。
+数据流：`config/data/manifests-excel-snapshot.json` + `config/config.yaml` → 每组 OCI 镜像（`manifests:<组>` / `:<组>-meta` / `:<组>-<仓>-big`）。private 层经 `ctr-enc`（imgcrypt JWE）定向加密，公钥 `config/keys/jwe.pub`（可入库），私钥绝不入库（占位说明见 `config/keys/jwe.key.placeholder`）。
 
 ## 4. 消费链（组镜像 → 本地 mirror）
 

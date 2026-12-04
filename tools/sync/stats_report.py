@@ -44,9 +44,9 @@ from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_manifests as gm  # noqa: E402  (load_from_excel reuse)
-from pool_config import cred_api_token  # noqa: E402  (§4 凭证单点收口)
+from pool_config import cred_api_token, WORKBOOK  # noqa: E402  (§4 凭证单点收口 / D2 路径权威源)
 
-DEFAULT_XLSX = Path("catalogs/manifests.xlsx")
+DEFAULT_XLSX = Path(WORKBOOK)  # D2：路径以 config.yaml 为权威源（原 catalogs/manifests.xlsx）
 SHEET = "动态统计"
 DATA_START = 3
 HEADERS = ["name", "platform", "标签分类", "仓库属性", "stars", "forks", "size_MB", "pushed_at"]

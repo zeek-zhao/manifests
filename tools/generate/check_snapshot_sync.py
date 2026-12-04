@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """快照-工作簿一致性校验（TSK-033 MS-2，报告 P1-1 BAT3）。
 
-比对 catalogs/manifests-excel-snapshot.json 与当前工作簿导出口径：
+比对 config/data/manifests-excel-snapshot.json 与当前工作簿导出口径：
 条数一致且仓名集合相等；漂移时打印差集并返回非零码。
 用法：python3 tools/check_snapshot_sync.py [--snapshot <路径>]
 接入：.pre-commit-config.yaml（snapshot-sync-check 钩子）与 ci.yml。
@@ -30,8 +30,9 @@ def _names(data):
 
 
 def main(argv=None):
+    from pool_config import SNAPSHOT as _SNAPSHOT  # D2：路径以 config.yaml 为权威源
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--snapshot", default="catalogs/manifests-excel-snapshot.json")
+    ap.add_argument("--snapshot", default=_SNAPSHOT)
     args = ap.parse_args(argv)
     root = _ROOT
     snap = json.loads((root / args.snapshot).read_text(encoding="utf-8"))

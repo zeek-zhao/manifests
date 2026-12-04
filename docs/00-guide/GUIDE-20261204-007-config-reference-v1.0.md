@@ -57,12 +57,12 @@
 
 | 键 | 默认 | 用途 |
 |---|---|---|
-| `workbook` | `catalogs/manifests.xlsx` | Excel 事实源 |
-| `snapshot` | `catalogs/manifests-excel-snapshot.json` | 机器可读快照 |
+| `workbook` | `config/data/manifests.xlsx` | Excel 事实源 |
+| `snapshot` | `config/data/manifests-excel-snapshot.json` | 机器可读快照 |
 | `manifest_root` | `manifests` | 生成的 repo 清单根目录 |
 | `build_ctx` | `out/pool` | 构建上下文目录 |
-| `jwe_public_key` | `keys/jwe.pub` | 公钥（可入库，构建侧加密用） |
-| `jwe_private_key` | `keys/jwe.key` | 私钥**路径占位**（仅约定，内容绝不入库） |
+| `jwe_public_key` | `config/keys/jwe.pub` | 公钥（可入库，构建侧加密用） |
+| `jwe_private_key` | `config/keys/jwe.key` | 私钥**路径占位**（仅约定，内容绝不入库；占位说明见 `config/keys/jwe.key.placeholder`） |
 | `decoder` | `ctd-decoder` | JWE 解密静态二进制 |
 | `containerd_socket` | `/run/pool/containerd.sock` | containerd socket |
 | `ctr_enc` | `ctr-enc` | JWE 加密工具 |
@@ -82,8 +82,8 @@
 
 ## 2. 密钥与公钥路径约定
 
-- **公钥**（`keys/jwe.pub`）：可入库，构建侧 `ctr-enc` 定向加密 private 层时用。
-- **私钥**（`jwe.key` / `key.txt`）：**绝不入库**。由用户通过 `--key-dir` / `--key` 参数传入，只读引用、不复制；权限 600。
+- **公钥**（`config/keys/jwe.pub`）：可入库，构建侧 `ctr-enc` 定向加密 private 层时用。
+- **私钥**（`jwe.key` / `key.txt`）：**绝不入库**。由用户通过 `--key-dir` / `--key` 参数传入，只读引用、不复制；权限 600。`config/keys/jwe.key.placeholder` 仅为占位说明文件，不含私钥内容。
 - YAML 的 `paths.jwe_private_key` 只是路径占位声明（与公钥对称），**不参与运行时读取**——实际路径一律以参数为准，避免双份配置漂移。
 
 ## 3. env 覆写速查
@@ -96,7 +96,7 @@
 | `GH_PAT` | credentials.ghcr_env | 构建推送/packages 清理/私有更新兜底 |
 | `GH_TOKEN` / `GITHUB_TOKEN` | credentials.github_api_env | REST API 脚本 |
 
-**凭证口径**：还原/拉镜像默认不需要任何 PAT（详见 [M2 §2](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md) 与 [README 凭证口径表](../../README.md)）。
+**凭证口径**：还原/拉镜像默认不需要任何 PAT（详见 [M2 §2](GUIDE-20261204-005-encrypted-restore-quick-v1.1.md) 与 [README 凭证口径表](../../README.md)）。
 
 ## 参考
 

@@ -10,7 +10,7 @@
 
 面向**只走标准 `repo` 流程**的使用者：用 `repo init/sync` 按清单维度下载代码。若你的机器能正常访问 GitHub 且不需要镜像池加密还原，从这本开始即可。
 
-> 离线/受限网络、需要一键脚本还原加密镜像的读者，请看 [M2 加密镜像一键还原手册](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。
+> 离线/受限网络、需要一键脚本还原加密镜像的读者，请看 [M2 加密镜像一键还原手册](GUIDE-20261204-005-encrypted-restore-quick-v1.1.md)。
 > 需要改 Excel、重新生成清单的维护者，请看 [M3 Excel 维护与 manifest 自动更新](GUIDE-20261204-006-excel-manifest-update-v1.0.md)。
 
 ## 1. 前提准备
@@ -34,7 +34,7 @@ git config --global user.email "your-email@example.com"
 
 ## 2. 清单维度（选你要的 URL）
 
-所有清单由 `tools/generate/generate_manifests.py` 从 `catalogs/manifests.xlsx` 生成，位于 `manifests/` 下。按维度选一个 `repo init -m` 参数：
+所有清单由 `tools/generate/generate_manifests.py` 从 `config/data/manifests.xlsx` 生成，位于 `manifests/` 下。按维度选一个 `repo init -m` 参数：
 
 | 维度 | 清单文件 | 适用场景 |
 |---|---|---|
@@ -78,15 +78,15 @@ repo diffmanifests old.xml new.xml      # 比较两份清单
 repo forall -c 'git status'             # 对所有仓执行命令
 ```
 
-进阶：本地 mirror 后可用 `file://` 清单离线同步（见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md) 的落位产物）。
+进阶：本地 mirror 后可用 `file://` 清单离线同步（见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.1.md) 的落位产物）。
 
 ## 5. FAQ
 
 - **`repo sync` 报认证错误**：HTTPS 模式确认 `~/.netrc` token 有效、权限 600；清理旧凭证 `git credential-cache exit && rm -f ~/.git-credentials` 后重试。
 - **只想下自己的代码**：用 `manifests/generated/by-owner/zeek-zhao.xml`（自有仓维度），不必拉全量。
 - **某仓拉取失败**：先 `repo sync -c --force-sync <project>`；仍失败查该仓 platform/权限，私有仓需 HTTPS 凭证。
-- **大仓（>500MB，如 ApolloAuto/apollo）**：不进标准组池，走独立浅仓镜像，见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。
-- **离线/受限网络**：标准 `repo` 流程走不通时，改用**镜像池**加密分发——由 `pool_restore.py` 还原、`pool_mirror.py` 落位后仍可用 repo 同步，详见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。
+- **大仓（>500MB，如 ApolloAuto/apollo）**：不进标准组池，走独立浅仓镜像，见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.1.md)。
+- **离线/受限网络**：标准 `repo` 流程走不通时，改用**镜像池**加密分发——由 `pool_restore.py` 还原、`pool_mirror.py` 落位后仍可用 repo 同步，详见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.1.md)。
 - **清单是生成物**：要增删仓库/改维度，改 Excel 后按 [M3](GUIDE-20261204-006-excel-manifest-update-v1.0.md) 重新生成，不要手改 `manifests/*.xml`。
 
 ## 参考

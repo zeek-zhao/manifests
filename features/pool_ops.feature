@@ -32,3 +32,8 @@
   场景: CI 编译缓存就位
     当 审视构建 workflow 缓存配置
     那么 group-pool 含 "actions/cache" 且 consumer-kit 含 "actions/cache"
+
+  @SC-M22-06
+  场景: D5 两条 installer 全链 E2E（有 docker / 无 docker）
+    当 审视端到端 workflow 文本
+    那么 端到端覆盖有 docker 与无 docker 两条全链

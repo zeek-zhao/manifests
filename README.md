@@ -1,6 +1,6 @@
 # manifests
 
-`manifests` 是**多仓库代码分发工程**：以 `catalogs/manifests.xlsx` 为单一事实来源，生成标准 repo XML 清单，并提供两条消费路径——
+`manifests` 是**多仓库代码分发工程**：以 `config/data/manifests.xlsx` 为单一事实来源，生成标准 repo XML 清单，并提供两条消费路径——
 
 1. **标准 repo 路径**：直接 `repo init/sync` 拉清单里的仓库（联网、按维度选清单）。
 2. **镜像池路径**：把仓库组打包成 ghcr 加密镜像，离线/受限网络下一键脚本还原 + 本地落位后仍可用 repo 同步。
@@ -12,11 +12,11 @@
 | 手册 | 受众 | 解决什么 |
 |---|---|---|
 | [M1 常规 repo 下载与同步](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) | 标准 repo 用户 | 清单维度选择、init/sync、常用命令、FAQ |
-| [M2 加密镜像一键还原（简版）](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.0.md) | 离线/受限网络用户 | 一键脚本、参数、产物；不展开加密原理 |
+| [M2 加密镜像一键还原（简版）](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.1.md) | 离线/受限网络用户 | 一键脚本、参数、产物；不展开加密原理 |
 | [M3 Excel 维护与 manifest 自动更新](docs/00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) | 管理者/维护者 | 改表→重新生成→快照门禁；自有仓（狗肉库）筛选 |
 | [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md) | 配置者/二次开发者 | config.yaml 逐项字典、env 覆写、密钥路径约定 |
 
-> 另有 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)（脚本级细节）与 [生产运维手册](docs/00-guide/GUIDE-20261204-008-key-lifecycle-v1.6.md)（密钥全生命周期/触发/巡检）。
+> 另有 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)（脚本级细节）与 [生产运维手册](docs/00-guide/GUIDE-20261204-008-key-lifecycle-v1.7.md)（密钥全生命周期/触发/巡检）。
 
 ## 快速使用
 
@@ -28,14 +28,14 @@ repo sync -j30
 
 ## 镜像池（ghcr 公开分发）
 
-全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`docker pull ghcr.io/zeek-zhao/manifests:kit`（含 pool_restore/pool_mirror/ctd-decoder，解包即用）。详见 [M2](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。
+全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit`（消费侧经 registry API 解包，无需 docker；含 pool_restore/pool_mirror/kit_pull/ctd-decoder）。详见 [M2](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.1.md)。
 
 ## 目录说明
 
-- `catalogs/`：仓库配置数据源，`manifests.xlsx` 单一事实来源；`manifests-excel-snapshot.json` 为机器可读快照（随 Excel 同步更新）
+- `config/`：工程配置单一入口——`config.yaml`（运行时唯一权威配置源：registry/owner/并发/退避/阈值/清单/路径/凭证变量名）；`data/`（`manifests.xlsx` 单一事实来源 + `manifests-excel-snapshot.json` 机器可读快照）；`keys/`（`jwe.pub` 构建侧公钥 + `jwe.key.placeholder` 私钥占位说明，私钥内容绝不入库）
 - `manifests/generated/`：生成后的 repo XML 清单（`by-platform/`、`by-owner/`、`by-language/`、`by-topic/` 四维；可见性用 `repo sync -g visibility-public/visibility-private` 派生，不再单列 by-visibility 文件）；`manifests/examples/` 为最小示例；共享 `_remotes.xml`/`_base.xml`
 - `tools/`：按五条链分层——`generate/`（生成校验）/ `sync/`（GitHub 事实同步）/ `build/`（镜像构建）/ `consume/`（还原落位）/ `common/`（共享库）/ `tests/`（单测）；统一配置经 `common/pool_config.py`
-- `config/config.yaml`：运行时唯一权威配置源（registry/owner/并发/退避/阈值/清单/路径/凭证变量名）
+- `manifests/`：生成物根目录（repo XML 清单）
 - `docs/`：ISO 文档分类（`00-guide` 手册 / `10-task` 任务书含 `archive/` 归档 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`
 
 ## 生成与校验
@@ -84,7 +84,7 @@ pre-commit run --all-files
 - pre-commit-hooks：check-xml、check-json、行尾与空白规范
 - pretty-format-json：统一 JSON 格式（2 空格，保持原 key 顺序，中文直出不转义）
 - 本地钩子 generate-manifests-excel-check：Excel 数据源生成一致性检查
-- 本地钩子 validate-manifests-xlsx：catalogs/manifests.xlsx 结构与规则校验
+- 本地钩子 validate-manifests-xlsx：config/data/manifests.xlsx 结构与规则校验
 - 本地钩子 catalog-markdown-check：docs/catalog.md 与 Excel 数据一致
 
 首次安装与启用：

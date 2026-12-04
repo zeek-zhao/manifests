@@ -1,9 +1,9 @@
-# GUIDE-20261204-008-key-lifecycle-v1.6
+# GUIDE-20261204-008-key-lifecycle-v1.7
 
 | 文档属性 | 内容 |
 |---|---|
-| 编号 | GUIDE-20261204-008-key-lifecycle-v1.6 |
-| 版本 | v1.6（2026-12-04）：更名 key-lifecycle，场景 A/B/C 迁至 M3/M2 手册，本文聚焦密钥生命周期与运维排障。原 v1.5：GitHub 凭证变量说明节（TSK-034 N8）/ locked.xml 双层锁留档（N7）；v1.4：密钥备份与恢复演练（H1）；v1.2：git-mirror 布局与 pool_mirror（M15） |
+| 编号 | GUIDE-20261204-008-key-lifecycle-v1.7 |
+| 版本 | v1.7（2026-12-04）：整改总单 D1/D2——密钥/数据路径迁入 config/、解码器提取改走 kit_pull.py（无 docker）。原 v1.6：更名 key-lifecycle，场景 A/B/C 迁至 M3/M2 手册，聚焦密钥生命周期与运维排障；v1.5：GitHub 凭证变量说明节（TSK-034 N8）/ locked.xml 双层锁留档（N7）；v1.4：密钥备份与恢复演练（H1）；v1.2：git-mirror 布局与 pool_mirror（M15） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 仓库组镜像池全流程（使用者 / 管理者操作手册；分支 image-pool-ghcr） |
@@ -14,9 +14,9 @@
 
 | 环节 | 命令 / 操作 | 预期结果 |
 |---|---|---|
-| 生成 | `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /home/jenkins/zeek_work/.secrets/jwe.key && openssl pkey -in .secrets/jwe.key -pubout -out keys/jwe.pub` | 私钥 PKCS8（600）；公钥 SPKI（可公开入库） |
+| 生成 | `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /home/jenkins/zeek_work/.secrets/jwe.key && openssl pkey -in .secrets/jwe.key -pubout -out config/keys/jwe.pub` | 私钥 PKCS8（600）；公钥 SPKI（可公开入库） |
 | 存放 | 私钥仅存工作区 `.secrets/`（权限 600）；提交前 `git status` 确认 `.secrets` 不在跟踪 | `ls -l .secrets/jwe.key` = `-rw-------` |
-| 公钥入库 | `git add keys/jwe.pub && git commit -m "feat(pool): JWE 公钥入册" && git push` | CI 加密只读仓库内公钥，私钥永不进 CI/secret |
+| 公钥入库 | `git add config/keys/jwe.pub && git commit -m "feat(pool): JWE 公钥入册" && git push` | CI 加密只读仓库内公钥，私钥永不进 CI/secret |
 | 分发 | 带外渠道（加密压缩+另通道告知口令）交授权消费者；台账记录分发对象/日期 | 消费者 `.secrets/jwe.key`（600）与公钥配对可用（对账一致即验证） |
 | 验证配对 | 消费者对任意 private 仓跑还原（consume 手册步骤 5） | `RESTORE_OK … sha256 … 对账一致` |
 | 轮换 | ①生成新对（新文件名 jwe-v2.key/jwe-v2.pub）②公钥替换入库+推 CI 重建组镜像（新 tag 层用新钥）③新旧私钥并存窗口：旧 tag 用旧钥解、新 tag 用新钥解④通知消费者换钥⑤旧私钥冷存归档后销毁 | 新 tag 解密用新钥通过；旧钥从工作区移除（`.secrets/jwe.key.old` 归档或删除） |
@@ -42,9 +42,8 @@ mkdir -p /tmp/key-bak && cp /home/jenkins/zeek_work/.secrets/jwe.key /tmp/key-ba
 chmod 600 /tmp/key-bak/jwe.key
 sha256sum /home/jenkins/zeek_work/.secrets/jwe.key /tmp/key-bak/jwe.key   # 预期：两行哈希一致
 
-# 2. 提取消费侧解码器（kit 镜像自带，无需编译）
-docker create --name kitch ghcr.io/zeek-zhao/manifests:kit true
-docker cp kitch:/kit/ctd-decoder /tmp/ctd-decoder && docker rm kitch
+# 2. 提取消费侧解码器（kit 镜像自带，无需编译；经 registry API 解包，无需 docker）
+python3 tools/consume/kit_pull.py ghcr.io/zeek-zhao/manifests:kit /tmp/kit && cp /tmp/kit/ctd-decoder /tmp/ctd-decoder
 
 # 3. 用备份副本还原一仓（--meta 为载荷镜像 tag，必填——演练实测抓出）（预期输出含「对账一致」）
 python3 tools/pool_restore.py --image manifests:smoke --meta manifests:smoke-meta --repo vue-sample \
@@ -59,12 +58,12 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 
 - workflow：`.github/workflows/consumer-kit.yml`（push 到自身/pool_restore.py 触发；dispatch 可手动）。
 - 产物：`ghcr.io/zeek-zhao/manifests:kit`（pool_restore.py+ctd-decoder 静态二进制+README+checksums.txt；构建后回拉校验 KIT_VERIFY_OK）。
-- 更新语义：`tools/pool_restore.py` 每次变更合入即自动重建 latest；消费者 `docker pull` 新 latest 即升级（checksums 变化属预期）。
+- 更新语义：`tools/consume/pool_restore.py` 每次变更合入即自动重建 latest；消费者重跑 `kit_pull.py` 拉新 kit 即升级（checksums 变化属预期）。
 - 冒烟组 `smoke`（6 仓 ≤10MB，2 public+4 private）专为消费链路演练而设：`config/config.yaml` 的 `lists.groups` 含 smoke，每次改动还原工具后建议跑一轮全流程（consume 手册 §0.1）。
 
 ## 0. 体系总览
 
-> **说明（v1.6）**：原「场景 A 修改清单 / 场景 B 触发同步 / 场景 C 产物还原」已分别迁至 [M3 Excel 维护与 manifest 自动更新](GUIDE-20261204-006-excel-manifest-update-v1.0.md) 与 [M2 加密镜像一键还原](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)；本文聚焦**密钥全生命周期、kit 维护与运维排障**（key-lifecycle）。
+> **说明（v1.7）**：原「场景 A 修改清单 / 场景 B 触发同步 / 场景 C 产物还原」已分别迁至 [M3 Excel 维护与 manifest 自动更新](GUIDE-20261204-006-excel-manifest-update-v1.0.md) 与 [M2 加密镜像一键还原](GUIDE-20261204-005-encrypted-restore-quick-v1.1.md)；本文聚焦**密钥全生命周期、kit 维护与运维排障**（key-lifecycle）。
 
 **一句话**：`manifests` 仓库（Excel 清单=事实源）驱动 GitHub Actions（`group-pool.yml`）把仓库按 topic 组打包成公开 OCI 镜像推到 ghcr.io；public 仓库层明文、private 仓库层 JWE 加密；持私钥者在本地一键解密还原。
 
@@ -86,16 +85,16 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 
 ```bash
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .secrets/jwe-pool.key     # PKCS#8 私钥
-openssl pkey -in .secrets/jwe-pool.key -pubout -out keys/jwe.pub                            # SPKI 公钥
+openssl pkey -in .secrets/jwe-pool.key -pubout -out config/keys/jwe.pub                            # SPKI 公钥
 chmod 600 .secrets/jwe-pool.key
 ```
-当前密钥对已生成并在用：公钥入库 `keys/jwe.pub`，私钥仅存本机 `.secrets/`。
+当前密钥对已生成并在用：公钥入库 `config/keys/jwe.pub`，私钥仅存本机 `.secrets/`。
 
 ### D2 存放
 
 | 密钥 | 存放位置 | 谁持有 |
 |---|---|---|
-| JWE 公钥 | 仓库 `keys/jwe.pub`（公开无妨） | 所有人 |
+| JWE 公钥 | 仓库 `config/keys/jwe.pub`（公开无妨） | 所有人 |
 | JWE 私钥 | `.secrets/`（600），**不入库、不进日志/聊天/CI** | OWNER 与获授权使用者 |
 | GH_PAT | GitHub 仓库 **Secrets**（`MIRROR_SCAN_TOKEN` 同源管理；绝不可放 Variables——public 仓库 Variables 任何人可读） | GitHub 平台 |
 
@@ -106,7 +105,7 @@ chmod 600 .secrets/jwe-pool.key
 
 ### D4 轮换（私钥疑似泄漏或定期）
 
-1. **【手动】** 按新 D1 生成新密钥对；新公钥替换 `keys/jwe.pub` 提交（push 会自动触发全组重建）。
+1. **【手动】** 按新 D1 生成新密钥对；新公钥替换 `config/keys/jwe.pub` 提交（push 会自动触发全组重建）。
 2. **【自动】** CI 用新公钥重新加密推送，新 tag 即新密钥产物。
 3. **【手动】** 通知全部持有者换发新私钥；旧镜像 tag（旧密钥加密）删除；旧私钥销毁记 LOG。
 - 成本提示：轮换=全量重推（三组约数分钟）+全部持有者换钥；无泄漏场景建议年度轮换。
@@ -122,7 +121,7 @@ chmod 600 .secrets/jwe-pool.key
 | 加密对象 | **镜像内的 private 仓库层**（粒度=每仓一层；判定依据=快照「仓库属性」列） |
 | 技术体系 | OCI 镜像层加密（containerd imgcrypt v2.0.3 / ocicrypt） |
 | 算法 | 信封加密：内容层 AES-256-GCM/CTR，层密钥经 **JWE（RSA-OAEP-256，RSA-2048）** 封装给公钥持有者；加密层 mediaType 带 `+encrypted` 后缀，密钥参数存于层 annotation `org.opencontainers.image.enc.keys.jwe` |
-| 工具 | 加密 `ctr-enc images encrypt --layer <n> --recipient jwe:keys/jwe.pub`；解密 `ctd-decoder`（payload 走 fd3，由 `tools/pool-tools/genpayload-ci` 生成） |
+| 工具 | 加密 `ctr-enc images encrypt --layer <n> --recipient jwe:config/keys/jwe.pub`；解密 `ctd-decoder`（payload 走 fd3，由 `tools/pool-tools/genpayload-ci` 生成） |
 | 密钥来源 | 构建 CI **只用公钥**（私钥永不上 CI）；消费侧用管理员分发的私钥 |
 | 红线 | private 层未加密即拒绝推送（CI 红线自检）；明文 ctx 不出构建机；clone 即删 |
 
@@ -147,7 +146,7 @@ chmod 600 .secrets/jwe-pool.key
 
 ## 7. 场景 G：两仓联动机制（manifests ↔ ghcr）
 
-**关联链**：`catalogs/manifests.xlsx`（事实源）→excel-sync→`catalogs/manifests-excel-snapshot.json`（机器可读清单，含仓库属性/groups）→`config/config.yaml` 的 `lists.groups`（选组）→`group-pool.yml` run→**ghcr 包** `manifests`（tag=<类型>-<YYYYMMDD> 日期版 + <类型> 固定 tag 随最新同步；回滚=拉旧日期 tag）。
+**关联链**：`config/data/manifests.xlsx`（事实源）→excel-sync→`config/data/manifests-excel-snapshot.json`（机器可读清单，含仓库属性/groups）→`config/config.yaml` 的 `lists.groups`（选组）→`group-pool.yml` run→**ghcr 包** `manifests`（tag=<类型>-<YYYYMMDD> 日期版 + <类型> 固定 tag 随最新同步；回滚=拉旧日期 tag）。
 
 **同步语义**：每次 run 对该组**全量重建**（取各仓当次 HEAD 快照），非增量；清单变更在下次 run 生效。
 
@@ -194,3 +193,4 @@ chmod 600 .secrets/jwe-pool.key
 | v1.4 | 2026-11-29 | 密钥备份与恢复演练小节（审计 H1）；变更表漂移修正（本表补记 v1.2/v1.3） |
 | v1.5 | 2026-12-04 | GitHub 凭证变量说明节（TSK-034 N8：GH_PAT vs GH_TOKEN/GITHUB_TOKEN）；locked.xml 双层锁留档（N7）；文件名同步递增至 v1.5（本轮归一） |
 | v1.6 | 2026-12-04 | 更名 key-lifecycle：场景 A/B/C 迁至 M3/M2 手册，本文聚焦密钥生命周期与运维排障 |
+| v1.7 | 2026-12-04 | 整改总单 D1/D2：公钥/数据路径迁入 config/（config/keys、config/data），解码器提取与 kit 解包改走 kit_pull.py（消费侧无 docker） |

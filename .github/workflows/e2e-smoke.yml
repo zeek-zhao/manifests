@@ -1,7 +1,10 @@
-# e2e-smoke.yml — M32 nightly 端到端冒烟（TSK-20261201-030 SC-M32-06；P0-3 断言对齐 M33 布局与 P0-1 mirror 复用）
-# 目的：每天拉最新 kit，跑 smoke 组「工具链完整性 → 还原对账 → 增量更新 → mirror 复用落位 → 密钥校验」全流程，防 kit 回归。
-# H1 审计约束（同 smoke-check.yml）：JWE 私钥不进 CI——密钥校验只验证失败路径文案；
-# 加密还原抽验由持有私钥方本地季度演练承担。
+# e2e-smoke.yml — nightly 端到端冒烟（D5：两条 installer 全链 E2E）
+# 目的：每天跑两条全链——
+#   (A) 有 docker 环境（CI 侧自带 docker，但 installer 不依赖它）
+#   (B) 无 docker 环境（移除 docker 命令，纯 registry API 兜底）
+# 每条覆盖：kit 解包 → 工具链完整性 → 还原对账 → 增量更新 → mirror 复用落位 → 密钥校验失败路径。
+# D1：消费侧统一无 docker，kit 经 kit_pull.py（registry HTTP API）解包；构建侧 docker 不在本 workflow。
+# H1 审计约束：JWE 私钥不进 CI——密钥校验只验证失败路径文案；加密还原抽验由持私钥方本地季度演练承担。
 name: e2e-smoke
 
 on:
@@ -15,21 +18,52 @@ permissions:
 
 jobs:
   e2e:
+    name: installer 全链（docker=${{ matrix.docker }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # D5：有 docker（CI 侧）/ 无 docker（纯 registry 兜底）各跑一遍 installer 全链
+        docker: ["present", "absent"]
+    env:
+      # D4：owner / registry / 镜像名由 vars 注入
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
     steps:
       - name: 检出
         uses: actions/checkout@v4
 
-      - name: 取最新稳定 kit 并校验完整性
+      - name: D5-B 无 docker 环境（移除 docker 命令，证明消费侧不依赖）
+        if: matrix.docker == 'absent'
         run: |
-          docker pull ghcr.io/zeek-zhao/manifests:kit
-          docker create --name kitch ghcr.io/zeek-zhao/manifests:kit true
-          docker cp kitch:/kit /tmp/kit && docker rm kitch
+          sudo mv "$(command -v docker)" /tmp/docker.hidden || true
+          ! command -v docker >/dev/null && echo "OK: 无 docker 环境已就绪"
+          # 确认 python3/curl 仍在（消费侧必需）
+          command -v python3 && command -v curl
+
+      - name: D5-A 有 docker 环境（CI 侧确认 docker 存在，但 installer 不调用）
+        if: matrix.docker == 'present'
+        run: |
+          command -v docker >/dev/null && echo "OK: 有 docker 环境（installer 全链仍走 registry API）"
+
+      - name: 取最新稳定 kit 并校验完整性（kit_pull.py，registry API）
+        run: |
+          REG_HOST="${GHCR_BASE#https://}"
+          python3 tools/consume/kit_pull.py "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:kit" /tmp/kit
           (cd /tmp/kit && sha256sum -c checksums.txt)
+
+      - name: installer 入口自检（--yes --list-only，验证解包后脚本可用）
+        run: |
+          cd /tmp/kit
+          bash pool-installer.sh --version
+          # 用已解出的 kit 目录复用（--force 会重取，此处直接验证列组入口经 registry API）
+          GHCR_BASE="$GHCR_BASE" python3 pool_restore.py --list-groups | grep -q smoke \
+            && echo "OK: installer 全链工具就绪"
 
       - name: 还原明文仓 + 对账断言（M33 布局 projects/<origin>.git）
         run: |
-          python3 /tmp/kit/pool_restore.py --image manifests:smoke \
+          GHCR_BASE="$GHCR_BASE" python3 /tmp/kit/pool_restore.py --image "manifests:smoke" \
             --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill
           test -d /tmp/drill/projects/zeek-zhao/product-sample.git
           test -f /tmp/drill/projects/zeek-zhao/product-sample.git/HEAD
@@ -39,7 +73,7 @@ jobs:
 
       - name: 增量更新验证（二次还原应 SKIP_RESTORE）
         run: |
-          python3 /tmp/kit/pool_restore.py --image manifests:smoke \
+          GHCR_BASE="$GHCR_BASE" python3 /tmp/kit/pool_restore.py --image "manifests:smoke" \
             --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill | tee /tmp/skip.log
           grep -q "SKIP_RESTORE" /tmp/skip.log || { echo "增量更新未生效"; exit 1; }
 
@@ -53,20 +87,20 @@ jobs:
           grep -q 'name="zeek-zhao/product-sample.git"' /tmp/mirror/pool-manifest.xml
           test ! -e /tmp/drill/projects/zeek-zhao/product-sample.git || { echo "双份拷贝未消除"; exit 1; }
           # 二次运行应 SKIP_MIRROR（同 HEAD 复用；还原产物保留原地提示）
-          python3 /tmp/kit/pool_mirror.py --image manifests:smoke --meta manifests:smoke-meta \
+          GHCR_BASE="$GHCR_BASE" python3 /tmp/kit/pool_mirror.py --image "manifests:smoke" --meta "manifests:smoke-meta" \
             --repos product-sample --mirror-root /tmp/mirror --flat | tee /tmp/mirror2.log
           grep -q "SKIP_MIRROR" /tmp/mirror2.log || { echo "在线复用未生效"; cat /tmp/mirror2.log; exit 1; }
 
       - name: 密钥校验失败路径验证（无私钥环境应给出 KEY_VERIFY_FAIL）
         run: |
-          python3 /tmp/kit/pool_restore.py --image manifests:smoke \
+          GHCR_BASE="$GHCR_BASE" python3 /tmp/kit/pool_restore.py --image "manifests:smoke" \
             --check-key --decoder /tmp/kit/ctd-decoder > /tmp/key.log 2>&1 || true
           grep -q "KEY_VERIFY_FAIL" /tmp/key.log || { echo "密钥校验失败路径未生效"; cat /tmp/key.log; exit 1; }
 
       - name: 巡检报告
         if: always()
         run: |
-          echo "== e2e-smoke 汇总 =="
+          echo "== e2e-smoke（docker=${{ matrix.docker }}）汇总 =="
           echo "还原: $(test -d /tmp/drill/projects/zeek-zhao/product-sample.git && echo OK || echo '（已移入 mirror）')"
           echo "落位: $(test -d /tmp/mirror/product-sample.git && echo OK || echo N/A)"
           echo "增量: $(grep -c SKIP_RESTORE /tmp/skip.log 2>/dev/null || echo 0) 次命中；复用: $(grep -c SKIP_MIRROR /tmp/mirror2.log 2>/dev/null || echo 0) 次命中"

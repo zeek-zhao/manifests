@@ -71,14 +71,15 @@ lists:
       desc: 1MS 镜像站
 
 paths:
-  workbook: catalogs/manifests.xlsx
-  snapshot: catalogs/manifests-excel-snapshot.json
+  workbook: config/data/manifests.xlsx
+  snapshot: config/data/manifests-excel-snapshot.json
   manifest_root: manifests
   build_ctx: out/pool
-  jwe_public_key: keys/jwe.pub      # 公钥可入库（构建侧加密用）
+  jwe_public_key: config/keys/jwe.pub   # 公钥可入库（构建侧加密用）
   # 私钥路径占位（R6/C3：与公钥对称声明约定；实际路径由 --key-dir/--key 参数传入）。
-  # 红线：私钥内容（jwe.key/key.txt）绝不入库，本项仅路径约定，不参与运行时读取。
-  jwe_private_key: keys/jwe.key
+  # 红线：私钥内容（jwe.key/key.txt）绝不入库；config/keys/jwe.key.placeholder 仅占位说明。
+  # 本项仅路径约定，不参与运行时读取。
+  jwe_private_key: config/keys/jwe.key
   decoder: ctd-decoder              # JWE 解密静态二进制
   containerd_socket: /run/pool/containerd.sock
   ctr_enc: ctr-enc
@@ -99,6 +100,7 @@ kit:
     - pool_mirror.py
     - pool_installer.py
     - pool-installer.sh
+    - kit_pull.py                  # D1：消费侧唯一 kit 解包工具（registry API，无 docker）
     - ctd-decoder
     - README.txt
     - checksums.txt

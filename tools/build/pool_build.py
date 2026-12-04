@@ -102,6 +102,22 @@ def repo_url(entry):
     return "https://%s/%s" % (host, raw), raw
 
 
+def clone_url_with_auth(url, platform, tok):
+    """D3 修复：按平台注入凭证，根治「5 组从未产出」。
+
+    原实现无条件把 GitHub PAT 以 `x-access-token:<tok>@` 注入所有 URL，但 gitee.com /
+    gitlab.com / yoctoproject.org 不认 GitHub token → clone 401 失败 → 降级跳过 →
+    esp/openharmony/raspberrypi(gitee) 与 rk(gitlab) 整组拉空、从未产出。
+    这 5 组全部为 public 仓，正确做法是：仅 github 平台注入 PAT（拉私有/提额），
+    其余平台公开仓匿名 clone。
+    """
+    if not tok:
+        return url
+    if host_of(platform) == "github.com":
+        return url.replace("https://", "https://x-access-token:%s@" % tok)
+    return url
+
+
 
 def load_group(snapshot_path, group, big_mb):
     """读快照取组内条目；返回 (池内条目, 超大条目)。encrypted = 仓库属性==private。"""
@@ -167,7 +183,9 @@ def stage_fetch(args, entries):
         work = Path(tempfile.mkdtemp(prefix="pool-clone-", dir=str(ctx)))
         try:
             bare = work / "r.git"
-            auth = url.replace("https://", "https://x-access-token:%s@" % tok)
+            # D3 修复：仅 github 平台注入 GitHub PAT；gitee/gitlab 公开仓匿名 clone，
+            # 避免 GitHub token 被对端拒绝导致整组拉空（esp/log/openharmony/raspberrypi/rk）。
+            auth = clone_url_with_auth(url, ent.get("platform"), tok)
             # GIT_LFS_SKIP_SMUDGE：LFS 指针随池分发（与普通 clone 语义一致，大文件内容不含）；
             # HTTP/1.1：大仓库 HTTP2 framing 层易断流。
             # mirror clone 的 fetch 路径不走 smudge，SKIP_SMUDGE 不够——必须直接禁用
@@ -555,11 +573,16 @@ if __name__ == "__main__":
 
 # ---- M18 ghcr 日期 tag 自动清理（保留策略落地）--------------------------
 
+def _manifest_repo_path():
+    """registry API 的 repo 路径参数（owner/manifests，无 host）；D4 单一来源 IMAGE_REPO。"""
+    return IMAGE_REPO.split("/", 1)[1]  # ghcr.io/<owner>/manifests → <owner>/manifests
+
+
 def _ghcr_api_token(pat, repo):
     """交换带 push scope 的 registry token（DELETE manifest 需要）。"""
     basic = base64.b64encode((OWNER + ":%s" % pat).encode()).decode()
     req = urllib.request.Request(
-        "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull,push" % repo,
+        "%s/token?service=ghcr.io&scope=repository:%s:pull,push" % (GHCR_BASE, repo),
         headers={"Authorization": "Basic %s" % basic})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)["token"]
@@ -589,11 +612,12 @@ def extra_stale_tags(all_tags, keep=3):
     return stale
 
 
-def prune_stale_tags(group, keep=3, pat=None, repo=OWNER + "/manifests"):
+def prune_stale_tags(group, keep=3, pat=None, repo=None):
     """列 manifests 包 tags，删除该组超出最近 keep 个日期的 tag（固定 tag 不动）。"""
+    repo = repo or _manifest_repo_path()  # D4：owner/manifests 单一来源 IMAGE_REPO
     tok = _ghcr_api_token(pat or gh_pat(), repo)
     req = urllib.request.Request(
-        "https://ghcr.io/v2/%s/tags/list" % repo,
+        "%s/v2/%s/tags/list" % (GHCR_BASE, repo),
         headers={"Authorization": "Bearer %s" % tok})
     with urllib.request.urlopen(req, timeout=30) as resp:
         all_tags = json.load(resp).get("tags", [])
@@ -605,7 +629,7 @@ def prune_stale_tags(group, keep=3, pat=None, repo=OWNER + "/manifests"):
     for tag in stale:
         try:
             head = urllib.request.Request(
-                "https://ghcr.io/v2/%s/manifests/%s" % (repo, tag),
+                "%s/v2/%s/manifests/%s" % (GHCR_BASE, repo, tag),
                 headers={"Authorization": "Bearer %s" % tok,
                          "Accept": "application/vnd.oci.image.manifest.v1+json, "
                                    "application/vnd.oci.image.index.v1+json"})
@@ -614,7 +638,7 @@ def prune_stale_tags(group, keep=3, pat=None, repo=OWNER + "/manifests"):
             if not digest:
                 continue
             dele = urllib.request.Request(
-                "https://ghcr.io/v2/%s/manifests/%s" % (repo, digest),
+                "%s/v2/%s/manifests/%s" % (GHCR_BASE, repo, digest),
                 headers={"Authorization": "Bearer %s" % tok}, method="DELETE")
             urllib.request.urlopen(dele, timeout=30)
             deleted.append(tag)
@@ -714,10 +738,10 @@ def cleanup_after_build(group, keep=3):
     prune_stale_tags(group, keep=keep)
     import json as _json
     import urllib.request as _rq
-    repo = OWNER + "/manifests"
-    tok_q = _rq.urlopen("https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo)
+    repo = _manifest_repo_path()  # D4：owner/manifests 单一来源 IMAGE_REPO
+    tok_q = _rq.urlopen("%s/token?service=ghcr.io&scope=repository:%s:pull" % (GHCR_BASE, repo))
     tok = _json.loads(tok_q.read())["token"]
-    req = _rq.Request("https://ghcr.io/v2/%s/tags/list" % repo,
+    req = _rq.Request("%s/v2/%s/tags/list" % (GHCR_BASE, repo),
                       headers={"Authorization": "Bearer " + tok})
     tags = _json.loads(_rq.urlopen(req).read().decode()).get("tags", [])
     print("EXTRA_PRUNE", extra_stale_tags(tags, keep=keep))

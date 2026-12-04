@@ -63,13 +63,13 @@ BACKOFF_SECONDS = tuple(_g("retry", "backoff_seconds", (5, 15, 45, 90, 120)))  #
 GOPROXY = _g("build", "goproxy", "https://proxy.golang.org,direct")  # go run 代理（env GOPROXY 可覆写）
 
 # --- 路径（C-1：集中出处）---
-WORKBOOK = _g("paths", "workbook", "catalogs/manifests.xlsx")
-SNAPSHOT = _g("paths", "snapshot", "catalogs/manifests-excel-snapshot.json")
+WORKBOOK = _g("paths", "workbook", "config/data/manifests.xlsx")
+SNAPSHOT = _g("paths", "snapshot", "config/data/manifests-excel-snapshot.json")
 MANIFEST_ROOT = _g("paths", "manifest_root", "manifests")
 BUILD_CTX = _g("paths", "build_ctx", "out/pool")
-JWE_PUBLIC_KEY = _g("paths", "jwe_public_key", "keys/jwe.pub")
+JWE_PUBLIC_KEY = _g("paths", "jwe_public_key", "config/keys/jwe.pub")
 # R6/C3：私钥路径占位声明（与公钥对称）；仅约定用途，运行时实际路径由 --key-dir/--key 传入，不读取本值。
-JWE_PRIVATE_KEY_HINT = _g("paths", "jwe_private_key", "keys/jwe.key")
+JWE_PRIVATE_KEY_HINT = _g("paths", "jwe_private_key", "config/keys/jwe.key")
 DECODER = _g("paths", "decoder", "ctd-decoder")
 CONTAINERD_SOCKET = _g("paths", "containerd_socket", "/run/pool/containerd.sock")
 CTR_ENC = _g("paths", "ctr_enc", "ctr-enc")

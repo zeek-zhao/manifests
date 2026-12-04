@@ -74,6 +74,35 @@ def then_url(ctx, expect):
     assert ctx["url"] == expect, "repo_url=%s 期望 %s" % (ctx["url"], expect)
 
 
+# ---------- D3：跨平台凭证注入（根治 5 组从未产出）----------
+@step("when", r'按平台 "([^"]+)" 注入克隆凭证 URL "([^"]+)" token "([^"]+)"')
+def when_auth_clone(ctx, platform, url, tok):
+    ctx["auth_url"] = pool_build.clone_url_with_auth(url, platform, tok)
+
+
+@step("then", r'注入后 URL 含 "([^"]+)"')
+def then_auth_contains(ctx, needle):
+    assert needle in ctx["auth_url"], "注入后 URL 缺 %s：%s" % (needle, ctx["auth_url"])
+
+
+@step("then", r'注入后 URL 不含 "([^"]+)"')
+def then_auth_not_contains(ctx, needle):
+    assert needle not in ctx["auth_url"], "注入后 URL 不应含 %s：%s" % (needle, ctx["auth_url"])
+
+
+@step("when", r'校验配置组在快照均登记有仓')
+def when_verify_groups(ctx):
+    from ci_matrix import verify_groups
+    ctx["group_counts"], ctx["empty_groups"] = verify_groups()
+
+
+@step("then", r'校验无空组 且组 "([^"]+)" 至少 (\d+) 仓')
+def then_verify_groups_ok(ctx, group, minimum):
+    assert ctx["empty_groups"] == [], "存在零仓组: %s" % ctx["empty_groups"]
+    assert ctx["group_counts"].get(group, 0) >= int(minimum), \
+        "组 %s 仓数=%s < %s" % (group, ctx["group_counts"].get(group), minimum)
+
+
 @step("given", r'快照含仓库 "([^"]+)" 属组 "([^"]+)" 大小 ([\d.]+) 私有')
 def given_snap_priv(ctx, name, group, size):
     ctx.setdefault("snap", []).append(
@@ -488,7 +517,8 @@ def then_gp_no_run(ctx):
 @step("then", r"consumer-kit 构建并推送 manifests:kit 固定 tag")
 def then_ck_kit(ctx):
     ck = _M17["wf"]["ck"]
-    assert "/manifests:kit" in ck and "docker push" in ck
+    # D4：镜像名由 vars.IMAGE_NAME 注入（KIT_REF=.../$IMAGE_NAME:kit），构建侧 docker push 保留
+    assert ("IMAGE_NAME" in ck and "docker push" in ck) or ("/manifests:kit" in ck and "docker push" in ck)
 
 
 @step("when", r"检查还原主流程临时目录管理")
@@ -945,6 +975,25 @@ def when_check_smokewf(ctx):
 @step("then", r"巡检 workflow 含 (.+) 且含 (.+) 且含 (.+)")
 def then_smokewf(ctx, a, b, c):
     assert a.strip('"\'') in ctx["smokewf"] and b.strip('"\'') in ctx["smokewf"] and c.strip('"\'') in ctx["smokewf"], (a, b, c)
+
+
+# ---------- D5：两条 installer 全链 E2E（有 docker / 无 docker）----------
+@step("when", r"审视端到端 workflow 文本")
+def when_check_e2e_wf(ctx):
+    ctx["e2ewf"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"端到端覆盖有 docker 与无 docker 两条全链")
+def then_e2e_two_paths(ctx):
+    wf = ctx["e2ewf"]
+    # D5：matrix 两条（present/absent），各跑一遍 installer 全链
+    assert 'docker: ["present", "absent"]' in wf, "缺两条 docker 环境 matrix"
+    assert "matrix.docker == 'absent'" in wf and "matrix.docker == 'present'" in wf, "缺两条路径分支"
+    assert "kit_pull.py" in wf, "kit 解包未走 registry API（kit_pull.py）"
+    # D1：消费侧无 docker 命令
+    for bad in ("docker pull", "docker create", "docker cp"):
+        assert bad not in wf, "消费链残留 %s" % bad
+    assert "pool_restore.py" in wf and "pool_mirror.py" in wf, "全链缺还原/落位"
 
 
 @step("when", r"审视根 README 文本")
@@ -2064,13 +2113,16 @@ def then_installer_no_docker_fallback(ctx):
     import sys
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sh = (Path(root) / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    # docker 不再是必需（前置检查不含 docker 的 exit 1）
+    # D1：消费侧彻底无 docker——前置依赖不含 docker，且无任何 docker 命令分支
     assert "for c in curl python3" in sh, "前置依赖已去掉 docker 硬依赖"
-    assert "kit_pull_registry" in sh, "必须有 registry-API 解 kit 兜底函数"
-    assert 'HAS_DOCKER' in sh and 'if [ "$HAS_DOCKER" = 1 ]' in sh, "按 docker 有无分支"
-    assert "ghcr.io/zeek-zhao/" in sh and "/v2/%s/manifests/" in sh, "兜底直连 OCI registry"
-    # kit_pull.py 独立工具存在且可编译
+    assert "kit_pull_registry" in sh, "必须有 registry-API 解 kit 函数"
+    assert "HAS_DOCKER" not in sh and "docker pull" not in sh and "docker create" not in sh, \
+        "消费侧不得残留任何 docker 命令分支"
+    assert "/v2/%s/manifests/" in sh, "registry API 直连 OCI registry"
+    # kit_pull.py 独立工具存在、可编译，且已纳入 kit 分发清单（单一实现）
     kp = Path(root) / "tools" / "consume" / "kit_pull.py"
-    assert kp.is_file(), "kit_pull.py 兜底工具缺失"
+    assert kp.is_file(), "kit_pull.py 工具缺失"
+    cfg = (Path(root) / "config" / "config.yaml").read_text(encoding="utf-8")
+    assert "kit_pull.py" in cfg, "kit_pull.py 未纳入 config.yaml kit.files"
     r = subprocess.run([sys.executable, "-m", "py_compile", str(kp)], cwd=root, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr

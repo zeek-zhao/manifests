@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # pool-installer.sh — 镜像池独立安装器（零仓库克隆；TSK-20261129-022）
-# 依赖：bash + curl + docker（落位另需 git）。用法：
+# 依赖：bash + curl + python3（落位另需 git）；消费侧彻底无 docker，kit 解包统一走
+# kit_pull.py（registry HTTP API）。用法：
 #   pool-installer.sh [--list-only] [--group <g>] [--repos <a,b>] [--key-dir <dir>] [--mirror <prefix>]
 #                     [--date <YYYYMMDD>] [--yes] [--force] [--version]
 set -euo pipefail
@@ -47,14 +48,13 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
 
 echo "== [1/6] 环境自检 =="
-# P2：docker 改为可选——无 docker 时解 kit 走 registry-API 兜底（kit_pull.py），不再硬依赖。
-# curl/git/python3 必需（git 仅落位裸仓需要，缺时提示但不阻断早期流程）。
+# D1：消费侧彻底无 docker——kit 解包统一走 kit_pull.py（registry HTTP API），curl/python3 必需。
+# git 仅落位裸仓需要，缺时提示但不阻断早期流程。
 for c in curl python3; do
   command -v "$c" >/dev/null || { echo "缺少依赖: $c（必需）"; exit 1; }
 done
 command -v git >/dev/null || echo "提示: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"
-if command -v docker >/dev/null; then echo "OK: docker/curl/python3（git=$([ -x "$(command -v git 2>/dev/null)" ] && echo 有 || echo 无)）"; else echo "OK: curl/python3（无 docker，解 kit 将走 registry-API 兜底）"; fi
-HAS_DOCKER=0; command -v docker >/dev/null && HAS_DOCKER=1
+echo "OK: curl/python3（消费侧无 docker，kit 解包走 registry API）"
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
 # K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选仓之后——仅当勾选子集含加密仓时才问。
@@ -80,7 +80,7 @@ echo "== [2/6] 代理配置 =="
 probe() { local c; c=$(curl -sm 8 -o /dev/null -w "%{http_code}" "${1:-https://ghcr.io}/v2/" 2>/dev/null); [ "$c" = 200 ] || [ "$c" = 401 ]; }
 echo "可选连接方式："
 echo "  0) 直连 ghcr.io（推荐）"
-i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（仅 docker pull）"; i=$((i+1)); done
+i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（registry API 前缀）"; i=$((i+1)); done
 if probe ""; then echo "  （探测: ghcr.io 直连可用）"; else echo "  （探测: ghcr.io 直连失败，建议选代理）"; fi
 # K-3：非交互模式必须给 --group；--key-dir 可选（全 public 组无需 JWE 私钥，缺 key 只跳过加密仓）。
 [ "$ASSUME_YES" = 1 ] && [ -z "$GROUP_ARG" ] && { echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1; }
@@ -99,13 +99,17 @@ if [ "$pick" = 0 ]; then
   echo "当前模式: 直连 ghcr.io"
 else
   MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"
-  echo "当前镜像源: $MIRROR（docker pull 走代理；API 还原链仍直连 ghcr.io）"
+  echo "当前镜像源: $MIRROR（registry API 经 GHCR_BASE 走代理）"
 fi
 fi
-# docker pull 走 mirror 前缀（kit 无加密层，mirror 可用）；API 还原链始终直连 ghcr.io
-# （实测：ghcr 代理站对 owner 路径的 API 直拉为"尽力而为"，直连为首选；如需强制 API 代理：export GHCR_BASE=https://<mirror>）
+# D1：消费侧无 docker——kit 与还原链统一走 registry API；GHCR_BASE 为唯一代理注入点。
+# 选择代理时设 GHCR_BASE=https://<mirror>（直连为默认，可选代理走镜像站）。
 export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
-PULL_REF="${MIRROR:+$MIRROR/}ghcr.io/zeek-zhao/manifests"
+if [ -n "$MIRROR" ] && [ "${GHCR_BASE}" = "https://ghcr.io" ]; then
+  export GHCR_BASE="https://$MIRROR"
+fi
+# kit 镜像短名（owner 前缀由 kit_pull.py 经 IMAGE_REPO 补全）
+PULL_REF="ghcr.io/zeek-zhao/manifests"
 
 echo "== [3/6] 拉取工具包并解出 =="
 # kit 默认拉固定 tag :kit（CI sync 最新稳定版）；--date 仅作用于池镜像 tag（M31：默认最新功能）
@@ -133,13 +137,17 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
     echo "警告: 复用目录 checksums 校验未通过（跨机拷贝差异请忽略）；如异常可用 --force 重取"
   fi
 fi
-# P2：registry-API 解 kit 兜底（无 docker 时用 urllib 直接拉 OCI 层，无需 docker 守护进程）。
-# kit 镜像 = FROM scratch + COPY ... /kit/（单层，层内路径 kit/<file>）；self-contained，不依赖 pool_restore。
+# D1：消费侧唯一 kit 解包路径——registry HTTP API 直拉 OCI 层（无需 docker 守护进程）。
+# 内嵌自包含 urllib 实现用于首次 bootstrap（此时 kit_pull.py 尚未解出）；
+# 解出后同目录 kit_pull.py 提供等价的独立工具（config.yaml kit.files 收录）。
+# kit 镜像 = FROM scratch + COPY ... /kit/（单层，层内路径 kit/<file>）。
 kit_pull_registry() {  # $1=image_ref  $2=dest → 0 成功
   python3 - "$1" "$2" <<'PY' || return 1
 import base64, io, json, sys, tarfile, urllib.request
 ref, dest = sys.argv[1], sys.argv[2]
-ref = ref if "/" in ref.rsplit(":", 1)[0] else "ghcr.io/zeek-zhao/" + ref
+# D4：owner 前缀可由 POOL_OWNER env 覆写（默认 zeek-zhao），不再写死
+owner = __import__("os").environ.get("POOL_OWNER", "zeek-zhao")
+ref = ref if "/" in ref.rsplit(":", 1)[0] else "ghcr.io/" + owner + "/" + ref
 repo, tag = ref.rsplit(":", 1)[0].replace("https://", ""), ref.rsplit(":", 1)[1]
 base = __import__("os").environ.get("GHCR_BASE", "https://ghcr.io")
 accept = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
@@ -180,18 +188,8 @@ PY
 if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
   mkdir -p "$TOOLS_DIR"
   while :; do
-    if [ "$HAS_DOCKER" = 1 ]; then
-      docker pull -q "$IMG_REF" || echo "（远端拉取失败，尝试使用本地已有镜像）"
-      if docker create --name pool-installer-tmp "$IMG_REF" true >/dev/null 2>&1 \
-         && docker cp pool-installer-tmp:/kit/. "$TOOLS_DIR/" \
-         && docker rm pool-installer-tmp >/dev/null; then
-        break
-      fi
-      docker rm -f pool-installer-tmp >/dev/null 2>&1 || true
-    else
-      # 无 docker：registry-API 兜底直拉 kit 层
-      if kit_pull_registry "$IMG_REF" "$TOOLS_DIR"; then break; fi
-    fi
+    # D1：消费侧无 docker——唯一路径 registry API 解 kit 层
+    if kit_pull_registry "$IMG_REF" "$TOOLS_DIR"; then break; fi
     [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包重取失败即退出"; exit 1; }
     read -rp "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
     case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac

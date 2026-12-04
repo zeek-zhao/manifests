@@ -109,7 +109,7 @@ def scan(args):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--ctx", required=True, help="构建目录（out/pool/<group>）")
-    p.add_argument("--snapshot", default="catalogs/manifests-excel-snapshot.json")
+    p.add_argument("--snapshot", default="config/data/manifests-excel-snapshot.json")
     args = p.parse_args(argv)
     sys.exit(scan(args))
 

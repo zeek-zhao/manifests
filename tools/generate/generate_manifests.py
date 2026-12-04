@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - excel mode is optional
 
 
 PROJECT_ROOT = _ROOT
-CATALOGS_DIR = PROJECT_ROOT / "catalogs"  # --catalogs-dir 默认值（C4：MANIFEST_ROOT/DEFAULT_XLSX/DEFAULT_SNAPSHOT/SNAPSHOT_NAME 旧定义已删，统一由下方 config 注入）
+CATALOGS_DIR = PROJECT_ROOT / "config" / "data"  # --catalogs-dir 默认值（D2：数据迁入 config/data；旧 catalogs/ 已删除）
 DEFAULT_PROTOCOL = "https"
 
 # 审计 P0-2/D3：project 渲染下沉共享层 pool_manifest.py（构建/还原两侧单一实现）
@@ -503,11 +503,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--check", action="store_true")
     parser.add_argument(
         "--excel", action="store_true",
-        help="read catalogs/manifests.xlsx instead of JSON catalogs",
+        help="read config/data/manifests.xlsx instead of JSON catalogs",
     )
     parser.add_argument(
         "--xlsx", type=Path, default=DEFAULT_XLSX,
-        help="Excel workbook path for --excel mode (default: catalogs/manifests.xlsx)",
+        help="Excel workbook path for --excel mode (default: config/data/manifests.xlsx)",
     )
     parser.add_argument(
         "--export-json", nargs="?", const=str(DEFAULT_SNAPSHOT), default=None,

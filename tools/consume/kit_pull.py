@@ -1,8 +1,8 @@
-"""kit_pull —— 无 docker 环境下经 registry API 拉取 kit 镜像并解包（P2 兜底）。
+"""kit_pull —— 消费侧经 registry API 拉取 kit 镜像并解包（D1：唯一解包路径，无 docker）。
 
 kit 镜像构建自 consumer-kit.yml：`FROM scratch` + `COPY ... /kit/`（单层，层内路径 `kit/<file>`）。
 本工具复用 pool_restore 的 token/manifest/blob 网络函数，把 /kit/ 内容解到目标目录，
-等价于 `docker create + docker cp kit:/kit/. <dir>`。
+不依赖 docker 守护进程（构建侧的 docker build/push 与此无关）。
 
 用法：
     python3 kit_pull.py <image-ref> <dest-dir>
@@ -27,6 +27,7 @@ for _d in (_TR, *[p for p in _TR.iterdir() if p.is_dir()]):
     if str(_d) not in _bs.path:
         _bs.path.insert(0, str(_d))
 
+from pool_config import IMAGE_REPO  # noqa: E402  (D4：owner/镜像名单一来源)
 from pool_restore import GHCR_BASE, ghcr_token, http_json, http_blob  # noqa: E402
 
 _ACCEPT = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
@@ -40,7 +41,9 @@ def _manifest(repo_path, ref, tok):
 def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
     """从 kit 镜像解包 /kit/ 内容到 dest，返回解出的文件名列表。"""
     if "/" not in image_ref.rsplit(":", 1)[0]:
-        image_ref = "ghcr.io/zeek-zhao/" + image_ref
+        # D4：短名补全走 IMAGE_REPO 的 owner 前缀，不再写死 ghcr.io/zeek-zhao/
+        _owner_repo = IMAGE_REPO.rsplit("/", 1)[0]  # ghcr.io/<owner>
+        image_ref = _owner_repo + "/" + image_ref
     repo_path = image_ref.rsplit(":", 1)[0].replace("https://", "")
     ref = image_ref.rsplit(":", 1)[1]
 

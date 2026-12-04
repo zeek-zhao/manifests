@@ -8,7 +8,7 @@
   场景: 全部 GUIDE 文档版本三处一致
     当 盘点治理文档版本
     那么 每份 GUIDE 文件名版本 头部版本 变更末行版本 三处一致
-    而且 报告含文件 GUIDE-20261204-005-encrypted-restore-quick 版本 v1.0
+    而且 报告含文件 GUIDE-20261204-005-encrypted-restore-quick 版本 v1.1
 
   @SC-M21-02
   场景: 版本守护能抓出三值互异的坏样本
@@ -44,7 +44,7 @@
   @SC-M21-07
   场景: excel-sync 自动触发与 kit 自动刷新齐全
     当 审视 excel-sync 与 kit 触发配置
-    那么 excel-sync 含 "catalogs/manifests.xlsx" 与 "schedule:" 且 kit 含 "workflow_run" 与 "[pool]"
+    那么 excel-sync 含 "config/data/manifests.xlsx" 与 "schedule:" 且 kit 含 "workflow_run" 与 "[pool]"
 
   @SC-M21-08
   场景: 组构建成功自动刷新 kit

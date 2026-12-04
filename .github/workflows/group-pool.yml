@@ -87,6 +87,9 @@ jobs:
           # P2-7：原内联 python 下沉为 tools/generate/ci_matrix.py
           python3 tools/generate/ci_matrix.py plan >> "$GITHUB_OUTPUT"
 
+      - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
+        run: python3 tools/generate/ci_matrix.py verify-groups
+
   pool:
     needs: plan
     runs-on: ubuntu-latest
@@ -97,6 +100,11 @@ jobs:
       GH_PAT: ${{ secrets.GH_PAT }}
       GROUP: ${{ matrix.group }}
       TAG: ${{ needs.plan.outputs.tag }}
+      # D4：owner / registry / 镜像名由 vars 注入，workflow 内不再有第二份环境口径。
+      # vars 未配置时回退默认值，保证仓库开箱可跑；Python 侧经 POOL_OWNER/GHCR_BASE 读同一口径。
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
     steps:
       - name: 检出
         uses: actions/checkout@v4
@@ -122,7 +130,7 @@ jobs:
       - name: 门禁扫描（pool_scan：ctx 审计 + manifest 一致性 + 敏感文件名）
         run: |
           python3 tools/consume/pool_scan.py \
-            --ctx "out/pool/$GROUP" --snapshot catalogs/manifests-excel-snapshot.json
+            --ctx "out/pool/$GROUP" --snapshot config/data/manifests-excel-snapshot.json
 
       - name: 安装 imgcrypt ctr-enc（v2.0.3 编译）与 containerd 静态运行时
         if: steps.imgcrypt-cache.outputs.cache-hit != 'true'
@@ -153,7 +161,7 @@ jobs:
           cat /tmp/pool-containerd.log || true
           /tmp/imgcrypt-out/ctr-enc -a /tmp/pool-containerd.sock --namespace pool version
 
-      - name: 定向加密 private 层（JWE；公钥 keys/jwe.pub）
+      - name: 定向加密 private 层（JWE；公钥 config/keys/jwe.pub）
         run: |
           python3 tools/build/pool_build.py --stage encrypt --group "$GROUP" --tag "$TAG" --ctx out/pool \
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock
@@ -171,7 +179,8 @@ jobs:
           mkdir -p /tmp/imgcrypt-src/cmd/genpayload-ci
           cp tools/build/pool-tools/genpayload/main.go /tmp/imgcrypt-src/cmd/genpayload-ci/genpayload_ci.go
           export GENPAYLOAD_DIR=/tmp/imgcrypt-src/cmd/genpayload-ci
-          echo "${{ secrets.GH_PAT }}" | docker login ghcr.io -u zeek-zhao --password-stdin
+          REG_HOST="${GHCR_BASE#https://}"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
           python3 tools/build/pool_build.py --stage meta --group "$GROUP" --tag "$TAG" --ctx out/pool
 
       - name: 清理（D3：明文 ctx 不出构建机；构建缓存 prune）
@@ -180,11 +189,12 @@ jobs:
           python3 tools/build/pool_cleanup.py after-build --group "$GROUP"
           rm -rf out/pool
           docker system prune -af >/dev/null 2>&1 || true
-          docker image rm "ghcr.io/zeek-zhao/manifests:$GROUP-$TAG" >/dev/null 2>&1 || true
+          REG_HOST="${GHCR_BASE#https://}"
+          docker image rm "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:$GROUP-$TAG" >/dev/null 2>&1 || true
 
       - name: 产物摘要
         if: always()
         run: |
           echo "GROUP=$GROUP TAG=$TAG"
-          echo "主镜像: ghcr.io/zeek-zhao/manifests:$GROUP-$TAG（固定 $GROUP）"
-          echo "meta  : ghcr.io/zeek-zhao/manifests:$GROUP-meta-$TAG（固定 $GROUP-meta）"
+          echo "主镜像: $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$GROUP-$TAG（固定 $GROUP）"
+          echo "meta  : $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$GROUP-meta-$TAG（固定 $GROUP-meta）"

@@ -1,14 +1,14 @@
 name: excel-sync
 
 # DSN §11: manual entry point. Refreshes self-repo facts from the GitHub API
-# into catalogs/manifests.xlsx, regenerates manifests deterministically from
+# into config/data/manifests.xlsx, regenerates manifests deterministically from
 # the workbook and commits the diff (if any) with [skip ci].
 
 on:
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: [catalogs/manifests.xlsx]
+    paths: [config/data/manifests.xlsx]
   schedule:
     # 每周六 01:13 UTC 兜底全量同步（审计 H2）
     - cron: "13 1 * * 6"
@@ -69,7 +69,7 @@ jobs:
       - name: Regenerate manifests & catalog.md from workbook
         run: |
           python3 tools/generate/generate_manifests.py --excel
-          python3 tools/generate/generate_manifests.py --excel --export-json catalogs/manifests-excel-snapshot.json
+          python3 tools/generate/generate_manifests.py --excel --export-json config/data/manifests-excel-snapshot.json
           python3 tools/generate/generate_manifests.py --excel --check
           python3 tools/generate/catalog_to_markdown.py
           python3 tools/generate/catalog_to_markdown.py --check

@@ -13,9 +13,9 @@
 ## 1. 数据源与生成链
 
 ```
-catalogs/manifests.xlsx（事实源，人工维护）
+config/data/manifests.xlsx（事实源，人工维护）
    → tools/generate/generate_manifests.py --excel  → manifests/*.xml + docs/catalog.md
-   → catalogs/manifests-excel-snapshot.json（机器可读快照，CI 自动重建）
+   → config/data/manifests-excel-snapshot.json（机器可读快照，CI 自动重建）
    → 门禁：validate / check_snapshot_sync / check_md_links / generate --check
 ```
 
@@ -31,7 +31,7 @@ catalogs/manifests.xlsx（事实源，人工维护）
 
 ### A1 改既有仓属性（如 public→private）
 
-1. 编辑 `catalogs/manifests.xlsx` 目标行「仓库属性」列。
+1. 编辑 `config/data/manifests.xlsx` 目标行「仓库属性」列。
 2. 推送 `main` → `excel-sync` 工作流自动重建快照并校验。
 3. 注意：`private`→`public` 的仓，已推送加密层不会自动解密（保守策略）；确需明文化按新 tag 重跑组构建并人工核对。
 
@@ -71,7 +71,7 @@ python3 tools/generate/check_md_links.py
 
 | 方式 | 触发条件 | 谁操作 |
 |---|---|---|
-| push 自动 | 推送命中 paths：`group-pool.yml`、`config/config.yaml`、`tools/build/**`、`tools/common/**`、`keys/jwe.pub` | 自动 |
+| push 自动 | 推送命中 paths：`group-pool.yml`、`config/config.yaml`、`tools/build/**`、`tools/common/**`、`config/keys/jwe.pub` | 自动 |
 | workflow_dispatch | `gh workflow run group-pool.yml --ref main -f groups=app,qt -f tag=my-tag` | 手动 |
 | workflow_call | 被其他工作流调用 | 编排 |
 
