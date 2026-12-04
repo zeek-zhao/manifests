@@ -38,9 +38,9 @@ git config --global user.email "your-email@example.com"
 
 | 维度 | 清单文件 | 适用场景 |
 |---|---|---|
-| 全量（按平台） | `manifests/by-platform/github.xml`、`gitee.xml`、`gitlab.xml`、`yoctoproject.xml` | 只拉某平台仓 |
-| 自有仓（狗肉库） | `manifests/by-owner/zeek-zhao.xml` | 只下 `zeek-zhao/` 前缀的自有代码（owner=self_owner 筛选） |
-| 可见性 | `manifests/by-visibility-private.xml` 等 | 按公开/私有维度 |
+| 全量（按平台） | `manifests/generated/by-platform/github.xml`、`gitee.xml`、`gitlab.xml`、`yoctoproject.xml` | 只拉某平台仓 |
+| 自有仓（狗肉库） | `manifests/generated/by-owner/zeek-zhao.xml` | 只下 `zeek-zhao/` 前缀的自有代码（owner=self_owner 筛选） |
+| 可见性 | `repo sync -g visibility-public` / `-g visibility-private` | 派生组，按公开/私有维度过滤（不再单列 by-visibility 文件） |
 | 最小示例 | `manifests/examples/quickstart-https.xml`、`quickstart-zeek-zhao.xml` | 单仓首次体验/演示 |
 
 清单分层复用 `manifests/_remotes.xml`（remote 定义）与 `manifests/_base.xml`（公共 hook），不要手工改生成物。
@@ -53,11 +53,11 @@ cd "$tmpdir"
 
 # 全量 github 平台
 repo init -u https://github.com/zeek-zhao/manifests.git -b main \
-  -m manifests/by-platform/github.xml
+  -m manifests/generated/by-platform/github.xml
 
 # 或：只拉自有仓
 repo init -u https://github.com/zeek-zhao/manifests.git -b main \
-  -m manifests/by-owner/zeek-zhao.xml
+  -m manifests/generated/by-owner/zeek-zhao.xml
 
 # 或：最小示例（单仓）
 repo init -u https://github.com/zeek-zhao/manifests.git -b main \
@@ -83,7 +83,7 @@ repo forall -c 'git status'             # 对所有仓执行命令
 ## 5. FAQ
 
 - **`repo sync` 报认证错误**：HTTPS 模式确认 `~/.netrc` token 有效、权限 600；清理旧凭证 `git credential-cache exit && rm -f ~/.git-credentials` 后重试。
-- **只想下自己的代码**：用 `manifests/by-owner/zeek-zhao.xml`（自有仓维度），不必拉全量。
+- **只想下自己的代码**：用 `manifests/generated/by-owner/zeek-zhao.xml`（自有仓维度），不必拉全量。
 - **某仓拉取失败**：先 `repo sync -c --force-sync <project>`；仍失败查该仓 platform/权限，私有仓需 HTTPS 凭证。
 - **大仓（>500MB，如 ApolloAuto/apollo）**：不进标准组池，走独立浅仓镜像，见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。
 - **离线/受限网络**：标准 `repo` 流程走不通时，改用**镜像池**加密分发——由 `pool_restore.py` 还原、`pool_mirror.py` 落位后仍可用 repo 同步，详见 [M2](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。

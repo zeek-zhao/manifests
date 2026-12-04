@@ -203,6 +203,17 @@ def _git_head(proj_dir):
         return None
 
 
+def _layers_backward(man):
+    """P0 修复：镜像层从后往前迭代。
+
+    线上镜像 P1-6 在 pools-manifest.json 层之后又 COPY 了 locked.xml（成为新尾层），
+    读取端不能再假设 layers[-1]=清单层——从后往前找含 pools-manifest.json 的层，
+    首个命中即清单层。合成镜像 BDD 夹具尾层仍是清单时同样成立（向后兼容）。
+    """
+    for layer in reversed(man.get("layers", [])):
+        yield layer
+
+
 def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None, quiet=False,
                    out_dir=None, fresh=False):
     """拉取某仓库在组镜像中的层 tar（加密层解密/明文直拉）并完成 sha256 对账。
@@ -232,25 +243,33 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             print("token: %s" % mode)
 
         man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
-        # 尾层 = pools-manifest.json（FROM scratch 尾层 COPY）
-        tail = man["layers"][-1]
+        # P0 修复：线上镜像 P1-6 在清单层后又 COPY 了 locked.xml（尾层被抢占），
+        # 清单层不再恒等于 layers[-1]——从后往前扫，首个含 pools-manifest.json 的层即清单层。
+        # locked.xml 独立收集（可能在与清单不同的层），每仓幂等落盘。
+        pools_man = None
         tail_blob = work / "tail.tar"
-        http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, tail_blob)
-        with tarfile.open(tail_blob) as tf:
-            member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
-            pools_man = json.load(tf.extractfile(member))
-            # 审计 P1-6：尾层 locked.xml（发版锁定清单）顺手落盘（每仓幂等写同一文件）
-            if out_dir:
-                lk = [m for m in tf.getmembers() if m.name.endswith("locked.xml")]
-                if lk:
-                    out_dir = Path(out_dir)
-                    out_dir.mkdir(parents=True, exist_ok=True)
-                    (out_dir / "locked.xml").write_bytes(tf.extractfile(lk[0]).read())
+        for layer in _layers_backward(man):
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, tail_blob)
+            with tarfile.open(tail_blob) as tf:
+                members = tf.getmembers()
+                pm = [m for m in members if m.name.endswith("pools-manifest.json")]
+                if pm:
+                    pools_man = json.load(tf.extractfile(pm[0]))
+                if out_dir:
+                    lk = [m for m in members if m.name.endswith("locked.xml")]
+                    if lk:
+                        out_dir = Path(out_dir)
+                        out_dir.mkdir(parents=True, exist_ok=True)
+                        (out_dir / "locked.xml").write_bytes(tf.extractfile(lk[0]).read())
+            if pools_man is not None:
+                break
+        if pools_man is None:
+            raise RuntimeError("组镜像各层均无 pools-manifest.json（含尾层，已从后往前扫描）")
 
         entry = _match_entry(pools_man, repo)
         if entry is None:
-            raise RuntimeError("pools-manifest 中无仓库 %s（可用: %s）"
-                               % (repo, [m.get("name") for m in pools_man["repos"]]))
+            raise RepoNotInManifest("pools-manifest 中无仓库 %s（可用: %s）"
+                                    % (repo, [m.get("name") for m in pools_man["repos"]]))
 
         # M32 增量更新 + M33 新布局：本地 projects/<rel>.git 的 HEAD 与池清单 entry head 一致
         # → 跳过下载解密（tar_p=None 信号）；旧池无 head 记录时不增量（全量解压覆盖）
@@ -321,6 +340,10 @@ class EncryptedKeyRequired(RuntimeError):
     """M23：加密层还原缺 JWE 私钥（全组模式捕获→跳过并汇总提示）。"""
 
 
+class RepoNotInManifest(RuntimeError):
+    """P1-1：仓库不在 pools-manifest 清单——确定性失败，不进退避重试。"""
+
+
 def _fail(msg):
     """stderr 错误输出（M23：--list-groups 等无 image 模式的参数校验）。"""
     import sys as _sys
@@ -349,7 +372,9 @@ def main(argv=None):
     p.add_argument("--list", action="store_true", help="只列组/仓清单（名称/用途/加密标记），不还原")
     p.add_argument("--list-groups", action="store_true", help="只打印组名全集（每行一个，供 installer 使用）")
     p.add_argument("--owner", default=None, help="--list 时按 owner 前缀过滤（如 zeek-zhao）")
-    p.add_argument("--check-key", action="store_true", help="仅校验密钥可用性（试解首个加密层，不落盘还原）")
+    p.add_argument("--check-key", action="store_true",
+                   help="校验密钥可用性：按 --repo/--repos 勾选子集（缺省=整组）试解首个加密层，"
+                        "子集全明文则跳过；不落盘还原。退出码 0=通过/跳过、2=密钥错误、3=缺 key 降级")
     p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
     p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
     # M23：repo/repos 均省=还原该组全部仓（installer 默认全选语义）
@@ -412,9 +437,10 @@ def main(argv=None):
         # K-2：单仓缺 key 同样降级跳过（与全组/并行路径策略一致），不抛 traceback。
         try:
             _restore_one(args, repos[0])
-        except EncryptedKeyRequired as exc:
+        except (EncryptedKeyRequired, RepoNotInManifest) as exc:
             print("跳过 %s：%s" % (repos[0], exc))
-            print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --key 指定）")
+            if isinstance(exc, EncryptedKeyRequired):
+                print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --key 指定）")
         return
     if repos is None:
         # 全组还原（M23 installer 全选语义）：清单来自组镜像尾层，逐仓执行；加密缺 key 汇总跳过
@@ -426,11 +452,11 @@ def main(argv=None):
         for name in repos:
             try:
                 _restore_one(args, name)
-            except EncryptedKeyRequired as exc:
+            except (EncryptedKeyRequired, RepoNotInManifest) as exc:
                 skipped.append(name)
                 print("跳过 %s：%s" % (name, exc))
         if skipped:
-            print("已跳过 %d 个加密仓（缺 --key）： %s" % (len(skipped), ", ".join(skipped)))
+            print("已跳过 %d 个仓（缺 key / 不在清单）： %s" % (len(skipped), ", ".join(skipped)))
             print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
         return
     # 多仓并行（M22/L3）：ThreadPoolExecutor，网络 IO 密集；每仓独立 work 子目录（ctd-decoder 无共享状态）
@@ -445,11 +471,11 @@ def main(argv=None):
             name = futures[fut]
             try:
                 fut.result()
-            except EncryptedKeyRequired as exc:
+            except (EncryptedKeyRequired, RepoNotInManifest) as exc:
                 skipped.append(name)
                 print("跳过 %s：%s" % (name, exc))
     if skipped:
-        print("已跳过 %d 个加密仓（缺 --key）： %s" % (len(skipped), ", ".join(skipped)))
+        print("已跳过 %d 个仓（缺 key / 不在清单）： %s" % (len(skipped), ", ".join(skipped)))
         print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
 
 
@@ -469,14 +495,22 @@ def _restore_one(args, repo):
                     out_dir=args.out, fresh=getattr(args, "fresh", False))
                 last_exc = None
                 break
+            except (EncryptedKeyRequired, RepoNotInManifest) as exc:
+                # P1-1：确定性失败（缺 key / 仓不在清单）重试无意义——立即抛出，不空转 275s。
+                # 上层（单仓/全组/并行）已统一捕获这两类异常并降级跳过，不在这里吞。
+                raise
             except Exception as exc:
                 last_exc = exc
                 # .part 内容可疑（解码/对账失败）→ 清掉重试，防坏尺寸循环续传
                 for stale in Path(work).glob("*.part"):
                     stale.unlink()
-                print("RESTORE_RETRY %s（第 %d 次失败：%s）——%ds 后重试" % (repo, attempt + 1, exc, backoff))
-                import time as _t
-                _t.sleep(backoff)
+                is_last = (attempt == len(_backoff) - 1)
+                if is_last:
+                    print("RESTORE_FAIL %s（第 %d 次失败，放弃：%s）" % (repo, attempt + 1, exc))
+                else:
+                    print("RESTORE_RETRY %s（第 %d 次失败：%s）——%ds 后重试" % (repo, attempt + 1, exc, backoff))
+                    import time as _t
+                    _t.sleep(backoff)
         if last_exc is not None:
             raise last_exc
         if tar_p is None:
@@ -559,15 +593,16 @@ def _meta_entries(image, meta_image, token):
         cand = [m for m in man["manifests"]
                 if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
         man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]), token, accept=accept)
-    tail = man["layers"][-1]
-    req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), headers={"Authorization": "Bearer %s" % token})
-    with _urlopen(req, timeout=TIMEOUT_SYNC) as resp:
-        raw = resp.read()
-    data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
-    with _tarfile.open(fileobj=_io.BytesIO(data)) as tf:
-        for n in tf.getnames():
-            if n.endswith("pools-manifest.json"):
-                return json.load(tf.extractfile(n)).get("repos", [])
+    # P0 修复：清单层可能被后续 locked.xml 抢占尾层——从后往前扫，首个含清单的层即命中。
+    for layer in reversed(man.get("layers", [])):
+        req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), headers={"Authorization": "Bearer %s" % token})
+        with _urlopen(req, timeout=TIMEOUT_SYNC) as resp:
+            raw = resp.read()
+        data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+        with _tarfile.open(fileobj=_io.BytesIO(data)) as tf:
+            for n in tf.getnames():
+                if n.endswith("pools-manifest.json"):
+                    return json.load(tf.extractfile(n)).get("repos", [])
     return []
 
 
@@ -609,23 +644,27 @@ def _list_manifest(image, owner=None):
         man = _json.loads(_rq.urlopen(_rq.Request(
             GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]),
             headers={"Authorization": "Bearer " + tok, "Accept": accept})).read())
-    layer = man["layers"][-1]
+    # P0 修复：线上镜像 P1-6 清单层后追加了 locked.xml（尾层被抢占），
+    # 不能再假设 layers[-1]=清单——从后往前扫，首个含 pools-manifest.json 的层即命中。
     import tempfile as _tf
     import tarfile as _tarf
+    pm = None
     with _tf.TemporaryDirectory(prefix="pool-list-") as td:
-        blob = _rq.urlopen(_rq.Request(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
-                                       headers={"Authorization": "Bearer " + tok})).read()
-        blob_path = Path(td) / "tail.tgz"
-        blob_path.write_bytes(blob)
-        with _tarf.open(blob_path) as tf:
-            tf.extractall(td, filter="data")
-        man_file = None
-        for cand in Path(td).rglob("pools-manifest.json"):
-            man_file = cand
+        for layer in reversed(man.get("layers", [])):
+            blob = _rq.urlopen(_rq.Request(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
+                                           headers={"Authorization": "Bearer " + tok})).read()
+            blob_path = Path(td) / "probe.tgz"
+            blob_path.write_bytes(blob)
+            with _tarf.open(blob_path) as tf:
+                # 先判名再解压：大数据层无清单，跳过 extractall（避免无谓解包 git 快照）
+                hit = next((n for n in tf.getnames() if n.endswith("pools-manifest.json")), None)
+                if hit is None:
+                    continue
+                tf.extractall(td, filter="data")
+            pm = _json.loads((Path(td) / hit).read_text(encoding="utf-8"))
             break
-        if not man_file:
-            raise RuntimeError("尾层无 pools-manifest.json")
-        pm = _json.loads(man_file.read_text(encoding="utf-8"))
+        if pm is None:
+            raise RuntimeError("组镜像各层均无 pools-manifest.json（含尾层，已从后往前扫描）")
     repos = pm.get("repos", [])
     if owner:  # owner 前缀过滤（origin/repo 完整标识 zeek-zhao/<repo>.git）
         repos = [r for r in repos

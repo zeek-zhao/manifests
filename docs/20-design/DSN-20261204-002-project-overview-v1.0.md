@@ -76,7 +76,7 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 
 - **新增组**：改 `config/config.yaml lists.groups`，CI 自动构建新组矩阵（见 M3）。
 - **新增大仓**：`lists.big_repos` 登记，独立 `-big` 浅仓镜像。
-- **自有仓维度（狗肉库）**：owner=`self_owner` 筛选，清单 `manifests/by-owner/zeek-zhao.xml` 自动生成（见 M3 §5）。
+- **自有仓维度（狗肉库）**：owner=`self_owner` 筛选，清单 `manifests/generated/by-owner/zeek-zhao.xml` 自动生成（见 M3 §5）。
 - **跨链依赖（已知边界）**：`pool_build` 复用 `pool_restore` 的 `ghcr_token/http_json`，`pool_mirror` 复用 `pool_restore` 的下载函数。本轮先平移目录保留该引用；后续可把纯下载/对账函数下沉到 `common/`，彻底解除跨链依赖（D5）。
 - **LFS 内容池**：预留能力（stage_lfs 未接入调度），空白名单自动跳过，规划见 DSN-20261129-001。
 - **kit 分发边界**：kit 内脚本扁平，bootstrap 自动回退到脚本自身目录，保证裸名 import 与仓库内一致。

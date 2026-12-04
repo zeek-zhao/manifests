@@ -1,0 +1,98 @@
+"""kit_pull —— 无 docker 环境下经 registry API 拉取 kit 镜像并解包（P2 兜底）。
+
+kit 镜像构建自 consumer-kit.yml：`FROM scratch` + `COPY ... /kit/`（单层，层内路径 `kit/<file>`）。
+本工具复用 pool_restore 的 token/manifest/blob 网络函数，把 /kit/ 内容解到目标目录，
+等价于 `docker create + docker cp kit:/kit/. <dir>`。
+
+用法：
+    python3 kit_pull.py <image-ref> <dest-dir>
+    # image-ref 如 ghcr.io/zeek-zhao/manifests:kit
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+# 分层 bootstrap：裸名 import 兼容（仓库内多目录 / kit 扁平双布局）
+import sys as _bs
+from pathlib import Path as _BP
+_H = _BP(__file__).resolve().parent
+_CH = ("common", "generate", "sync", "build", "consume")
+_TR = _H.parent if (_H.name in _CH and (_H.parent / "common").is_dir()) else _H
+for _d in (_TR, *[p for p in _TR.iterdir() if p.is_dir()]):
+    if str(_d) not in _bs.path:
+        _bs.path.insert(0, str(_d))
+
+from pool_restore import GHCR_BASE, ghcr_token, http_json, http_blob  # noqa: E402
+
+_ACCEPT = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+           "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
+
+
+def _manifest(repo_path, ref, tok):
+    return http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok, accept=_ACCEPT)
+
+
+def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
+    """从 kit 镜像解包 /kit/ 内容到 dest，返回解出的文件名列表。"""
+    if "/" not in image_ref.rsplit(":", 1)[0]:
+        image_ref = "ghcr.io/zeek-zhao/" + image_ref
+    repo_path = image_ref.rsplit(":", 1)[0].replace("https://", "")
+    ref = image_ref.rsplit(":", 1)[1]
+
+    tok, _mode = ghcr_token(repo_path)
+    man = _manifest(repo_path, ref, tok)
+    # buildx attestation index → 取非 unknown 平台唯一条目
+    if "manifests" in man:
+        cand = [m for m in man["manifests"]
+                if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
+        if len(cand) != 1:
+            raise RuntimeError("kit 镜像 index 无法唯一定位目标 manifest（%d 候选）" % len(cand))
+        man = _manifest(repo_path, cand[0]["digest"], tok)
+
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    out: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="kit-pull-") as td:
+        for i, layer in enumerate(man.get("layers", [])):
+            blob = Path(td) / ("layer%d.tar" % i)
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, blob)
+            with tarfile.open(blob) as tf:
+                for m in tf.getmembers():
+                    # 层内路径 kit/<file>（COPY ... /kit/）→ 剥掉首段目录
+                    parts = Path(m.name).parts
+                    if len(parts) < 2 or parts[0] not in ("kit", "."):
+                        continue
+                    rel = Path(*parts[1:])
+                    if not rel.name:
+                        continue
+                    src = tf.extractfile(m)
+                    if src is None:  # 目录项
+                        continue
+                    target = dest / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(src.read())
+                    out.append(str(rel))
+    return out
+
+
+def main(argv=None):
+    argv = argv if argv is not None else sys.argv[1:]
+    if len(argv) != 2:
+        print("用法: python3 kit_pull.py <image-ref> <dest-dir>", file=sys.stderr)
+        return 2
+    try:
+        files = pull_kit(argv[0], argv[1])
+    except Exception as exc:
+        print("kit 拉取失败：%s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+        return 1
+    print("KIT_PULL_OK: 解出 %d 文件 -> %s" % (len(files), argv[1]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

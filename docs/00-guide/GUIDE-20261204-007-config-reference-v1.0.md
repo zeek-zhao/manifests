@@ -48,7 +48,7 @@
 
 | 键 | 用途 |
 |---|---|
-| `groups` | 组清单（构建矩阵 / list-groups 唯一出处，15 组） |
+| `groups` | 组清单（CI 构建矩阵定义，当前 15 组）。注意：`--list-groups` 按 ghcr 已发布 tag 动态返回，可能少于此数（实测 10 组）——因部分组尚未发布/构建中，消费侧以动态返回为准 |
 | `big_repos` | 大仓白名单，格式 `组:owner/repo.git` |
 | `lfs_repos` | LFS 白名单（空=降级预留） |
 | `proxy_candidates` | 代理候选 `host` + `desc`（installer 菜单数据源） |

@@ -1956,3 +1956,121 @@ def when_cleanup_hist_help(ctx):
 @step("then", r'输出包含 --execute 与 缺省 dry-run')
 def then_cleanup_dryrun(ctx):
     assert "--execute" in ctx["clean_hist"] and "缺省 dry-run" in ctx["clean_hist"], ctx["clean_hist"]
+
+
+# ---------- P0 回归：线上镜像尾层=locked.xml，清单在倒数第二层（全场景实测报告） ----------
+@step("given", r'构造尾层 locked.xml 清单在倒数第二层的镜像层夹具')
+def when_p0_tail_locked_fixture(ctx):
+    """真实 OCI 层序列：data → pools-manifest → locked.xml（尾层被 P1-6 抢占）。
+    构造每层 tar 字节，记录 digest→bytes 映射，供 mock http_blob 按 digest 返回。"""
+    import io as _io
+    import tarfile as _tf
+
+    def _tar_bytes(files):
+        buf = _io.BytesIO()
+        with _tf.open(fileobj=buf, mode="w") as tf:
+            for name, data in files.items():
+                info = _tf.TarInfo(name)
+                info.size = len(data)
+                tf.addfile(info, _io.BytesIO(data))
+        return buf.getvalue()
+
+    import hashlib as _hl
+    mirror_bytes = b"fake-git-mirror-bare"
+    ctx["_pm"] = {
+        "group": "qt", "format": "git-mirror", "image": "ghcr.io/zeek-zhao/manifests:qt",
+        "repos": [{"name": "DBoS-Desktop", "origin": "zeek-zhao/DBoS-Desktop.git",
+                   "path": "projects/zeek-zhao/DBoS-Desktop.git", "encrypted": False,
+                   "layer_index": 0, "head": "4d1a325f241f",
+                   "sha256": _hl.sha256(mirror_bytes).hexdigest()}],
+    }
+    payload = json.dumps(ctx["_pm"], ensure_ascii=False).encode("utf-8")
+    # 层顺序（从先到后）：数据层[0] → 清单层[1] → locked.xml 尾层[2]
+    ctx["_blobs"] = {
+        "sha256:data0": _tar_bytes({"projects/zeek-zhao/DBoS-Desktop.git": mirror_bytes}),
+        "sha256:manifest1": _tar_bytes({"pools/qt/pools-manifest.json": payload}),
+        "sha256:locked2": _tar_bytes({"pools/qt/locked.xml": b"<manifest/>", "pools/qt/default.xml": b"<manifest/>"}),
+    }
+    ctx["_manifest"] = {"layers": [
+        {"digest": "sha256:data0", "mediaType": "application/vnd.oci.image.layer.v1.tar"},
+        {"digest": "sha256:manifest1", "mediaType": "application/vnd.oci.image.layer.v1.tar"},
+        {"digest": "sha256:locked2", "mediaType": "application/vnd.oci.image.layer.v1.tar"},
+    ]}
+    ctx["_digest_log"] = []
+
+
+@step("then", r'层倒序迭代先命中 locked.xml 再命中清单层')
+def then_p0_backward_scan(ctx):
+    import pool_restore as pr
+    hits = []
+    for layer in pr._layers_backward(ctx["_manifest"]):
+        hits.append(layer["digest"])
+    assert hits == ["sha256:locked2", "sha256:manifest1", "sha256:data0"], hits
+    assert hits[0] == "sha256:locked2" and hits[1] == "sha256:manifest1", "必须从最后一层往前扫"
+
+
+@step("when", r'用尾层被抢占的镜像运行 fetch_repo_tar 定位清单')
+def when_p0_fetch_with_tail_locked(ctx):
+    """mock 网络层，让 fetch_repo_tar 真跑清单定位；旧代码 layers[-1] 会 list index out of range。"""
+    import tempfile
+    import pool_restore as pr
+    from pathlib import Path as _P
+
+    orig = {k: getattr(pr, k) for k in ("http_json", "http_blob", "ghcr_token")}
+
+    def fake_json(url, *a, **kw):
+        return ctx["_manifest"]
+
+    def fake_blob(url, token, dest, resume=True):
+        digest = url.rsplit("/", 1)[-1]
+        ctx["_digest_log"].append(digest)
+        _P(dest).write_bytes(ctx["_blobs"][digest])
+
+    try:
+        pr.http_json = fake_json
+        pr.http_blob = fake_blob
+        pr.ghcr_token = lambda repo: ("tok", "anonymous")
+        work = tempfile.mkdtemp(prefix="p0-fixture-")
+        rp, pm, entry, tar_p = pr.fetch_repo_tar(
+            "manifests:qt", "manifests:qt-meta", "DBoS-Desktop",
+            work=work, quiet=True, out_dir=str(_P(work) / "out"))
+        ctx["_p0_pm"] = pm
+        ctx["_p0_entry"] = entry
+        ctx["_p0_ok"] = True
+    except Exception as e:
+        ctx["_p0_ok"] = False
+        ctx["_p0_err"] = "%s: %s" % (type(e).__name__, e)
+    finally:
+        for k, v in orig.items():
+            setattr(pr, k, v)
+
+
+@step("then", r'清单定位成功且命中 DBoS-Desktop')
+def then_p0_fetch_ok(ctx):
+    assert ctx.get("_p0_ok"), "清单定位失败：%s" % ctx.get("_p0_err")
+    assert ctx["_p0_pm"]["group"] == "qt", ctx["_p0_pm"].get("group")
+    assert ctx["_p0_entry"]["name"] == "DBoS-Desktop", ctx["_p0_entry"]
+    # 关键：扫描顺序必须先探尾层 locked2，再探清单层 manifest1（证明没直接读 layers[-1]）
+    log = ctx.get("_digest_log", [])
+    assert "sha256:locked2" in log and "sha256:manifest1" in log, log
+    assert log.index("sha256:locked2") < log.index("sha256:manifest1"), log
+
+
+# ---------- P2：installer 去 docker 硬依赖 + registry-API 兜底 ----------
+@step("then", r'installer 无 docker 时走 registry-API 解 kit 兜底')
+def then_installer_no_docker_fallback(ctx):
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sh = (Path(root) / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    # docker 不再是必需（前置检查不含 docker 的 exit 1）
+    assert "for c in curl python3" in sh, "前置依赖已去掉 docker 硬依赖"
+    assert "kit_pull_registry" in sh, "必须有 registry-API 解 kit 兜底函数"
+    assert 'HAS_DOCKER' in sh and 'if [ "$HAS_DOCKER" = 1 ]' in sh, "按 docker 有无分支"
+    assert "ghcr.io/zeek-zhao/" in sh and "/v2/%s/manifests/" in sh, "兜底直连 OCI registry"
+    # kit_pull.py 独立工具存在且可编译
+    kp = Path(root) / "tools" / "consume" / "kit_pull.py"
+    assert kp.is_file(), "kit_pull.py 兜底工具缺失"
+    r = subprocess.run([sys.executable, "-m", "py_compile", str(kp)], cwd=root, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

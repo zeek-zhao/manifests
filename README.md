@@ -16,13 +16,13 @@
 | [M3 Excel 维护与 manifest 自动更新](docs/00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) | 管理者/维护者 | 改表→重新生成→快照门禁；自有仓（狗肉库）筛选 |
 | [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md) | 配置者/二次开发者 | config.yaml 逐项字典、env 覆写、密钥路径约定 |
 
-> 另有 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)（脚本级细节）与 [生产运维手册](docs/00-guide/GUIDE-20261129-001-image-pool-operations-v1.5.md)（密钥全生命周期/触发/巡检）。
+> 另有 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)（脚本级细节）与 [生产运维手册](docs/00-guide/GUIDE-20261204-008-key-lifecycle-v1.6.md)（密钥全生命周期/触发/巡检）。
 
 ## 快速使用
 
 ```bash
 # 标准 repo 路径：按自有仓维度（owner=self_owner）
-repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/by-owner/zeek-zhao.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
 repo sync -j30
 ```
 
@@ -33,7 +33,7 @@ repo sync -j30
 ## 目录说明
 
 - `catalogs/`：仓库配置数据源，`manifests.xlsx` 单一事实来源；`manifests-excel-snapshot.json` 为机器可读快照（随 Excel 同步更新）
-- `manifests/`：生成后的 repo XML 清单（`by-platform/`、`by-owner/`、`by-visibility/`、`examples/` 等）与共享 `_remotes.xml`/`_base.xml`
+- `manifests/generated/`：生成后的 repo XML 清单（`by-platform/`、`by-owner/`、`by-language/`、`by-topic/` 四维；可见性用 `repo sync -g visibility-public/visibility-private` 派生，不再单列 by-visibility 文件）；`manifests/examples/` 为最小示例；共享 `_remotes.xml`/`_base.xml`
 - `tools/`：按五条链分层——`generate/`（生成校验）/ `sync/`（GitHub 事实同步）/ `build/`（镜像构建）/ `consume/`（还原落位）/ `common/`（共享库）/ `tests/`（单测）；统一配置经 `common/pool_config.py`
 - `config/config.yaml`：运行时唯一权威配置源（registry/owner/并发/退避/阈值/清单/路径/凭证变量名）
 - `docs/`：ISO 文档分类（`00-guide` 手册 / `10-task` 任务书含 `archive/` 归档 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`
@@ -109,46 +109,9 @@ pre-commit autoupdate
 
 当 JSON/Markdown 被钩子自动格式化后，重新 git add 再提交即可。
 
-## 常用初始化命令
-
-```bash
-# owner 维度：zeek-zhao（全站 HTTPS remote）
-repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
-repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml -g gitee,sample
-
-# 平台维度：仅 github
-repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-platform/github.xml
-
-# 最小示例：单仓快速拉取
-repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-zeek-zhao.xml
-```
-
-## repo 环境设置
-
-Linux 环境推荐先安装 repo，再配置镜像与 Git 全局设置。
-
-```bash
-# 下载并安装 repo 工具
-curl https://mirrors.tuna.tsinghua.edu.cn/git/git-repo -o repo
-sudo mv repo /usr/local/bin/repo
-sudo chmod +x /usr/local/bin/repo
-
-# 可选：设置 repo 镜像源（国内网络建议）
-echo 'export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo' >> ~/.bashrc
-source ~/.bashrc
-
-# 初始化 repo 配置（会写入用户名邮箱）
-repo init --config-name
-```
-
-建议的 Git 全局配置：
-
-```bash
-git config --global pull.rebase true
-git config --global fetch.prune true
-```
-
 ## 配置 Git 凭证管理
+
+> repo 安装/init/sync 流程与常用命令见 [M1 常规 repo 下载与同步手册](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md)；本节只保留 HTTPS 凭证配置（全站 HTTPS，SSH 已退役）。
 
 如果你使用 HTTPS 拉取仓库，建议配置凭证管理，避免频繁输入用户名密码。
 
@@ -181,74 +144,6 @@ EOF
 ```
 
 > **历史备注**：早期版本曾推荐 SSH 免密（`ssh-keygen` + `git@...`），本工程已统一全站 HTTPS remote、SSH 退役。上述 HTTPS + 凭证管理（`.netrc`）是当前唯一推荐方式，请勿再使用 SSH 地址初始化。
-
-## repo 常用命令
-
-```bash
-# 并行同步
-repo sync -j30
-repo sync -j$(nproc)
-
-# 仅同步当前 manifest 分支，减少下载量
-repo sync -c -j30
-
-# 查看项目与路径
-repo list -f
-
-# 导出锁定版本清单
-repo manifest -r -o locked.xml
-
-# 比较两份清单
-repo diffmanifests old.xml new.xml
-
-# 同步失败时强制覆盖本地 .repo/project-objects
-repo sync --force-sync
-
-# 保存当前代码状态，生成带有日期的清单文件
-repo manifest -o $(date +%Y-%m-%d)_default.xml -r
-
-# 移除清单中的 upstream 属性（可选）
-sed -i s/' upstream="[^"]*"'//g $(date +%Y-%m-%d)_default.xml
-
-# 使用本地清单文件
-repo init -u file://$(pwd)/default.xml
-```
-
-## 常见问题
-
-1) repo: command not found
-
-- 确认 repo 在 PATH 中：which repo
-- 如果在 /usr/local/bin/repo，确认 shell 环境加载了该路径
-
-2) HTTPS 拉取反复要求输入密码
-
-- 检查 git credential.helper 是否已配置
-- gitee/github 建议使用 Token，不建议长期使用账号密码
-- 检查 ~/.netrc 权限是否为 600
-
-3) repo sync 报权限或认证错误
-
-- HTTPS 模式（唯一推荐）：确认 `~/.netrc` 中 token 有效且权限 600，清理旧凭证后重试
-
-```bash
-git credential-cache exit
-rm -f ~/.git-credentials
-```
-
-4) 本地 manifest 与 catalogs 不一致
-
-- 重新生成并检查：
-
-```bash
-python3 tools/generate_manifests.py
-python3 tools/generate_manifests.py --check
-```
-
-5) pre-commit 卡在某个 hook
-
-- 单独运行该 hook 查看详情：pre-commit run <hook-id> --all-files
-- 执行 pre-commit clean 后重试
 
 ## 参考文档
 

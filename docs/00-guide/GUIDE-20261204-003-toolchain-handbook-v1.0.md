@@ -10,24 +10,7 @@
 
 本手册把分散在 `tools/`（按 generate/sync/build/consume/common 五条链分层）的生成、同步、构建、消费脚本串成两条链（构建链 / 消费链），并给出每个脚本的输入输出与关键命令。所有可调参数集中在 [`config/config.yaml`](../../../config/config.yaml)，脚本统一经 `tools/common/pool_config.py` 读取——**禁止在脚本内重复定义同类常量**。
 
-## 0. 配置单一来源（C-1~C-3）
-
-`config/config.yaml` 是运行时唯一权威配置源，`pool_config.py` 是唯一读取口（env 覆写仅在此发生）：
-
-| YAML 键 | 暴露的 pool_config 常量 | 用途 |
-|---|---|---|
-| `registry.base` / `timeout_*` | `GHCR_BASE` / `TIMEOUT_*` | ghcr 访问前缀（代理注入点）与请求超时 |
-| `owner.name` | `OWNER` / `IMAGE_REPO` | 脚本/镜像名/basic auth 共用主体 |
-| `retention.keep_versions` | `KEEP_VERSIONS` | 每组保留 tag 数 |
-| `thresholds.big_repo_mb` | `BIG_REPO_MB` | 超大仓独立镜像阈值 |
-| `concurrency.restore_jobs` / `mirror_jobs` / `repo_sync_j` | `RESTORE_JOBS` / `MIRROR_JOBS` / `REPO_SYNC_J` | 还原/落位并行度与 repo sync 并发 |
-| `retry.backoff_seconds` | `BACKOFF_SECONDS` | 断连指数退避序列 |
-| `lists.*` | `groups()` / `big_repos()` / `lfs_repos()` / `proxy_candidates()` | 组清单/大仓/LFS/代理候选（原 4 txt 并入） |
-| `paths.*` | `WORKBOOK` / `SNAPSHOT` / `MANIFEST_ROOT` / `BUILD_CTX` / `JWE_PUBLIC_KEY` 等 | 工作簿/快照/输出/工具路径 |
-| `credentials.*_env` | `CRED_GITHUB_API_ENV` / `CRED_GHCR_ENV` | 凭证环境变量名（不写明文） |
-| `kit.files` | `kit_files()` | 随 kit 分发的脚本/二进制清单 |
-
-env 覆写：`GHCR_BASE`、`POOL_OWNER`、`POOL_PROXIES`、`GH_TOKEN`/`GITHUB_TOKEN`、`GH_PAT`。PyYAML 钉版见 `requirements.txt`；离线 kit 场景 PyYAML 不可用时回退内置默认值。
+> **精简说明**：配置字典表见 [M4 工程配置手册](GUIDE-20261204-007-config-reference-v1.0.md)；凭证分层口径见 [README 凭证口径表](../../README.md#凭证口径表哪个环节需要哪种凭证)。本手册只讲脚本级命令链。
 
 ## 1. 生成校验链（Excel → XML）
 
@@ -89,14 +72,3 @@ python3 tools/generate/check_md_links.py
 | `pool_kit.py` | kit 离线 README 渲染 |
 | `pool_installer.py` | installer 纯函数库（解析镜像/清单/选择/密钥提示文案，无网络调用） |
 
-## 6. 凭证分层（K-5）
-
-| 环节 | JWE 私钥 | GitHub PAT |
-|---|---|---|
-| 拉取 kit / public 组镜像 | 不需要 | 公开包不需要 |
-| 还原 public 仓（明文层） | 不需要 | 不需要 |
-| 还原 private 仓（加密层） | 需要 | 拉私有包可能需要 |
-| mirror 落位（复用 restore 产物） | public 不需要，private 已在还原步解密 | 不需要 |
-| 克隆 manifest 仓 / 回推 GitHub | 不需要 | 需要 |
-
-JWE 私钥（`jwe.key`/`key.txt`，PKCS8）从管理者备份仓库获取；YAML 只存其路径占位与 PAT 的环境变量名，不写任何密钥明文。

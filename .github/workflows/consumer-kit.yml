@@ -29,7 +29,7 @@ on:
       - "tools/common/pool_lfs.py"
       - "tools/common/pool_installer.py"
       - "tools/consume/pool-installer.sh"
-      - "tools/build/pool_kit.py"
+      - "tools/common/pool_kit.py"
 
 permissions:
   contents: read

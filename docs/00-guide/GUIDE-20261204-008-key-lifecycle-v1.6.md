@@ -1,9 +1,9 @@
-# GUIDE-20261129-001-image-pool-operations-v1.5
+# GUIDE-20261204-008-key-lifecycle-v1.6
 
 | 文档属性 | 内容 |
 |---|---|
-| 编号 | GUIDE-20261129-001-image-pool-operations-v1.5 |
-| 版本 | v1.5（2026-12-04）：GitHub 凭证变量说明节（TSK-034 N8）；locked.xml 双层锁留档（N7）；文件名/标题/编号三处版本归一。原 v1.4（2026-11-29）：密钥备份与恢复演练（审计 H1）；补记 v1.2/v1.3。原 v1.2（git-mirror 布局与 pool_mirror，M15）原 v1.1（密钥全生命周期/kit/smoke） |
+| 编号 | GUIDE-20261204-008-key-lifecycle-v1.6 |
+| 版本 | v1.6（2026-12-04）：更名 key-lifecycle，场景 A/B/C 迁至 M3/M2 手册，本文聚焦密钥生命周期与运维排障。原 v1.5：GitHub 凭证变量说明节（TSK-034 N8）/ locked.xml 双层锁留档（N7）；v1.4：密钥备份与恢复演练（H1）；v1.2：git-mirror 布局与 pool_mirror（M15） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 仓库组镜像池全流程（使用者 / 管理者操作手册；分支 image-pool-ghcr） |
@@ -64,6 +64,8 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 
 ## 0. 体系总览
 
+> **说明（v1.6）**：原「场景 A 修改清单 / 场景 B 触发同步 / 场景 C 产物还原」已分别迁至 [M3 Excel 维护与 manifest 自动更新](GUIDE-20261204-006-excel-manifest-update-v1.0.md) 与 [M2 加密镜像一键还原](GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)；本文聚焦**密钥全生命周期、kit 维护与运维排障**（key-lifecycle）。
+
 **一句话**：`manifests` 仓库（Excel 清单=事实源）驱动 GitHub Actions（`group-pool.yml`）把仓库按 topic 组打包成公开 OCI 镜像推到 ghcr.io；public 仓库层明文、private 仓库层 JWE 加密；持私钥者在本地一键解密还原。
 
 **参与方与职责**：
@@ -77,121 +79,6 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 **两仓联动（详见场景 G）**：`manifests` 仓库决定"打什么"，`ghcr.io/zeek-zhao/manifests`（单一镜像，tag 区分类型与日期）承载"打好的包"；两者以 `pools-manifest.json`（随镜像分发）对账。
 
 **当前状态（2026-11-29）**：试点三组 `app`（4 仓）/ `qt`（3 仓）/ `robot`（19 仓）全绿，最新产物 tag `run-26`；>500MB 大仓（apollo、qtkaifajingyan）按决策不入组池；LFS 内容暂以指针语义入池（规划见 DSN-20261129-001）。
-
-## 1. 场景 A：修改仓库清单（manifests 层面怎么改）
-
-### A1 修改既有仓库属性（如 public→private）
-
-1. **【手动】** 编辑 `catalogs/manifests.xlsx` 主表，改目标行的「仓库属性」列（`public`/`private`）。
-2. **【自动】** 推送到 `main` 后，`excel-sync` 工作流自动重建快照 `catalogs/manifests-excel-snapshot.json` 并校验（无需手动跑工具）。
-   - 预期：snapshot 中该仓 `仓库属性` 与 Excel 一致；Action 全绿。
-3. **【手动】** 属性变更影响加密判定：`private`→`public` 的仓库，其已推送的加密层**不会自动解密**（保守策略，防误判泄漏）；如确认需要明文化，按场景 B 以新 tag 重跑一次组构建，并人工核对该层在 ghcr manifest 中无 `enc.keys.jwe` annotation。
-
-> 红线：**不要手改快照 JSON**（工具产物，手改会在下次 sync 被覆盖且校验报错）；Excel 的知识列（purpose/contents 等）永不自动填写。
-
-### A2 新增仓库入池
-
-1. **【手动】** Excel 主表加行：`name`（owner/repo.git）、`path`（组前缀路径）、**「仓库属性」列必填**（加密判定依据）、`groups` 列标所属组（如 `app`）。
-2. **【自动】** 同 A1 步骤 2。
-3. **【手动】** 若组名是新的，见 A3。
-
-### A3 新增组（扩池）
-
-1. **【手动】** 编辑 `config/config.yaml` 的 `lists.groups`（组清单唯一出处，YAML 序列），如追加 `- devops`。
-2. **【手动】** 推送 `image-pool-ghcr` 分支——该文件在 CI 触发 paths 内，推送即自动构建新组（见场景 B）。
-   - 预期：Actions 出现矩阵 job `pool (devops)`；ghcr 出现 `manifests:devops-<日期>`、`manifests:devops`、`manifests:devops-meta-<日期>`、`manifests:devops-meta` 四个 tag。
-
-### A4 清单校验（可选）
-
-```bash
-python3 tools/validate_manifests_xlsx --check   # 【自动随 excel-sync 执行；手动跑用于本地预检】
-```
-预期：输出校验通过（0 error）。
-
-## 2. 场景 B：触发仓库同步（从修改到 CI 运行）
-
-同步=重跑 `group-pool.yml`。三种触发方式：
-
-| 方式 | 触发条件 | 谁操作 |
-|---|---|---|
-| push 自动 | 推送改动命中 paths：`group-pool.yml`、`config/config.yaml`、`tools/pool_*.py`、`keys/jwe.pub` | 【自动】改完推送即触发 |
-| workflow_dispatch | workflow 已在默认分支（main）注册后可用：`gh workflow run group-pool.yml --ref main -f groups=app,qt -f tag=my-tag` | 【手动】 |
-| workflow_call | 被其他工作流调用 | 【自动/编排】 |
-
-### B1 标准触发流程
-
-```bash
-# 1.（手动）清单或组配置改动后推送（改的是触发 paths 内文件则自动构建）
-git push origin image-pool-ghcr
-
-# 2.（自动）CI 执行：plan（读组清单出矩阵）→ pool(matrix)：
-#    原子 fetch（clone→tar→clone 即删）→ build（每仓一层 FROM scratch）→ pool_scan 门禁
-#    → ctr-enc JWE 定向加密 private 层 → 红线自检（未加密 private 层拒绝推送）
-#    → push ghcr → -meta payload 镜像 → 构建机清理 prune
-
-# 3.（手动）跟踪
-gh run watch   # 或网页 Actions 页
-# 预期：plan 与全部 pool (组) job 均 success
-
-# 4.（手动）确认产物
-# 预期：ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD> 与 :run-<N>-meta 两个新 tag
-#
-# locked.xml（TSK-034 N7 留档确认，设计如此）：入库 manifests/*.xml 的 revision 恒为
-# refs/heads/<branch>（锁分支）；40 位 SHA 锁定由构建期 build_locked_xml 随 -meta
-# 载荷镜像尾层分发（pool_build.py build_locked_xml），运行时还原侧按 locked.xml 校验，
-# 不入库 manifests/ —— 两层锁：日常引用锁分支，复现审计锁 SHA。
-```
-
-### B2 失败处理
-
-1. 看失败 job 的失败步骤名（fetch/build/scan/encrypt/push/meta）。
-2. `manifest.skipped` 非空=有仓库 fetch 失败被降级跳过（LFS 404/网络），组镜像仍产出，跳过仓清单随镜像分发——**是否接受由 OWNER 裁决**，可修复后重跑。
-3. 历史缺陷对照 `docs/40-log/LOG-20261128-017-*`（run1~26 全序列与修复均留档）。
-
-## 3. 场景 C：产物下载与解密还原（消费侧）
-
-### C1 前提准备（一次性）
-
-| 项 | 获取方式 |
-|---|---|
-| ctd-decoder | 向管理员索取，或自行编译：`git clone -b v2.0.3 https://github.com/containerd/imgcrypt && docker run --rm -v $PWD:/src -e GOPROXY=https://goproxy.cn,direct -w /src golang:1.26-alpine sh -c "cd cmd && go build -o /out/ctd-decoder ./ctd-decoder"`（需还原 private 层才需要） |
-| JWE 私钥 | 管理员离线分发（场景 D），存 `.secrets/`（权限 600） |
-| Python 3.10+ | 仅标准库 |
-| GH_PAT（可选） | 包已公开，匿名可拉；仅排障时需要 |
-
-### C2 还原 private 仓库（加密层）
-
-```bash
-python3 tools/pool_restore.py \
-  --image ghcr.io/zeek-zhao/manifests:robot \
-  --meta  ghcr.io/zeek-zhao/manifests:robot-meta \
-  --repo frobot \
-  --key .secrets/jwe-pool.key \
-  --decoder ./ctd-decoder \
-  --out restore/
-# 预期输出：token: pat（或 anonymous）→ RESTORE_OK frobot -> projects/<owner>/frobot.git（HEAD_OK 与池清单 head 对账一致）
-#          manifest -> restore/pools-manifest.json
-```
-
-### C3 取 public 仓库（明文层）
-
-```bash
-docker pull ghcr.io/zeek-zhao/manifests:app
-docker create --name t ghcr.io/zeek-zhao/manifests:app
-docker cp t:projects/zeek-zhao/WorthTrack.git .   # M33 新布局：镜像层内为 projects/<origin>.git 裸仓
-docker rm t
-# 预期：得到 bare 裸仓；或直接用 C2 命令（明文层工具同样对账）
-```
-
-### C4 批量还原
-
-对 `pools-manifest.json` 的 `repos[]` 循环 C2（`--repo` 换名）；工具每仓独立对账。
-
-### C5 对账说明
-
-- `pools-manifest.json`（随镜像分发）：`repos[]` 含 name/layer_index/encrypted/**sha256**/head，顶层含 lfs_policy/**skipped**；
-- `pool_restore.py` 自动比对「解密层内 tar 的 sha256 == manifest.sha256」，输出"对账一致"即为完整可信；
-- 进一步核对 git 版本：解包后 `git -C <解包目录> rev-parse HEAD` 应等于 manifest 的 `head`。
 
 ## 4. 场景 D：密钥管理
 
@@ -283,7 +170,7 @@ chmod 600 .secrets/jwe-pool.key
 
 ```bash
 # 触发（合 main 后）：gh workflow run group-pool.yml --ref main -f groups=app -f tag=
-# 还原 private：见 C2；取明文：见 C3；对账：pool_restore 自动输出
+# 还原 private / 取明文：见 M2 加密还原手册；对账：pool_restore 自动输出
 # 密钥轮换：见 D4
 ```
 
@@ -306,3 +193,4 @@ chmod 600 .secrets/jwe-pool.key
 | v1.3 | 2026-11-29 | 单一 manifests 镜像+类型+日期双 tag 体系（M17）；旧 manifests-pool-* 五包删除 |
 | v1.4 | 2026-11-29 | 密钥备份与恢复演练小节（审计 H1）；变更表漂移修正（本表补记 v1.2/v1.3） |
 | v1.5 | 2026-12-04 | GitHub 凭证变量说明节（TSK-034 N8：GH_PAT vs GH_TOKEN/GITHUB_TOKEN）；locked.xml 双层锁留档（N7）；文件名同步递增至 v1.5（本轮归一） |
+| v1.6 | 2026-12-04 | 更名 key-lifecycle：场景 A/B/C 迁至 M3/M2 手册，本文聚焦密钥生命周期与运维排障 |

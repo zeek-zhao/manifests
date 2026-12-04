@@ -47,10 +47,14 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
 
 echo "== [1/6] 环境自检 =="
-for c in docker curl git python3; do
-  command -v "$c" >/dev/null || { echo "缺少依赖: $c（$([ "$c" = git ] && echo '仅落位裸仓需要' || echo '必需）')"; [ "$c" = git ] || exit 1; }
+# P2：docker 改为可选——无 docker 时解 kit 走 registry-API 兜底（kit_pull.py），不再硬依赖。
+# curl/git/python3 必需（git 仅落位裸仓需要，缺时提示但不阻断早期流程）。
+for c in curl python3; do
+  command -v "$c" >/dev/null || { echo "缺少依赖: $c（必需）"; exit 1; }
 done
-echo "OK: docker/curl/git/python3"
+command -v git >/dev/null || echo "提示: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"
+if command -v docker >/dev/null; then echo "OK: docker/curl/python3（git=$([ -x "$(command -v git 2>/dev/null)" ] && echo 有 || echo 无)）"; else echo "OK: curl/python3（无 docker，解 kit 将走 registry-API 兜底）"; fi
+HAS_DOCKER=0; command -v docker >/dev/null && HAS_DOCKER=1
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
 # K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选仓之后——仅当勾选子集含加密仓时才问。
@@ -129,16 +133,65 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
     echo "警告: 复用目录 checksums 校验未通过（跨机拷贝差异请忽略）；如异常可用 --force 重取"
   fi
 fi
+# P2：registry-API 解 kit 兜底（无 docker 时用 urllib 直接拉 OCI 层，无需 docker 守护进程）。
+# kit 镜像 = FROM scratch + COPY ... /kit/（单层，层内路径 kit/<file>）；self-contained，不依赖 pool_restore。
+kit_pull_registry() {  # $1=image_ref  $2=dest → 0 成功
+  python3 - "$1" "$2" <<'PY' || return 1
+import base64, io, json, sys, tarfile, urllib.request
+ref, dest = sys.argv[1], sys.argv[2]
+ref = ref if "/" in ref.rsplit(":", 1)[0] else "ghcr.io/zeek-zhao/" + ref
+repo, tag = ref.rsplit(":", 1)[0].replace("https://", ""), ref.rsplit(":", 1)[1]
+base = __import__("os").environ.get("GHCR_BASE", "https://ghcr.io")
+accept = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+          "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
+def fetch(url, tok=None):
+    req = urllib.request.Request(url, headers={"Accept": accept})
+    if tok: req.add_header("Authorization", "Bearer " + tok)
+    with urllib.request.urlopen(req, timeout=60) as r: return json.load(r)
+def blob(url, tok):
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+    with urllib.request.urlopen(req, timeout=120) as r: return r.read()
+tok = fetch(base + "/token?service=ghcr.io&scope=repository:%s:pull" % repo)["token"]
+man = fetch(base + "/v2/%s/manifests/%s" % (repo, tag), tok)
+if "manifests" in man:
+    cand = [m for m in man["manifests"] if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
+    if len(cand) != 1: raise SystemExit("kit index 无法唯一定位平台层")
+    man = fetch(base + "/v2/%s/manifests/%s" % (repo, cand[0]["digest"]), tok)
+import os
+os.makedirs(dest, exist_ok=True)
+count = 0
+for layer in man.get("layers", []):
+    raw = blob(base + "/v2/%s/blobs/%s" % (repo, layer["digest"]), tok)
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
+        for m in tf.getmembers():
+            p = m.name.split("/")
+            if len(p) < 2 or p[0] not in ("kit", "."): continue
+            f = tf.extractfile(m)
+            if f is None: continue
+            rel = "/".join(p[1:])
+            target = os.path.join(dest, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as out: out.write(f.read())
+            count += 1
+print("registry-API 解包 %d 文件 -> %s" % (count, dest))
+PY
+}
+
 if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
   mkdir -p "$TOOLS_DIR"
   while :; do
-    docker pull -q "$IMG_REF" || echo "（远端拉取失败，尝试使用本地已有镜像）"
-    if docker create --name pool-installer-tmp "$IMG_REF" true >/dev/null 2>&1 \
-       && docker cp pool-installer-tmp:/kit/. "$TOOLS_DIR/" \
-       && docker rm pool-installer-tmp >/dev/null; then
-      break
+    if [ "$HAS_DOCKER" = 1 ]; then
+      docker pull -q "$IMG_REF" || echo "（远端拉取失败，尝试使用本地已有镜像）"
+      if docker create --name pool-installer-tmp "$IMG_REF" true >/dev/null 2>&1 \
+         && docker cp pool-installer-tmp:/kit/. "$TOOLS_DIR/" \
+         && docker rm pool-installer-tmp >/dev/null; then
+        break
+      fi
+      docker rm -f pool-installer-tmp >/dev/null 2>&1 || true
+    else
+      # 无 docker：registry-API 兜底直拉 kit 层
+      if kit_pull_registry "$IMG_REF" "$TOOLS_DIR"; then break; fi
     fi
-    docker rm -f pool-installer-tmp >/dev/null 2>&1 || true
     [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包重取失败即退出"; exit 1; }
     read -rp "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
     case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac

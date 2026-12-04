@@ -4,7 +4,7 @@
 | 版本 | v1.0 |
 | 日期 | 2026-12-04 |
 | 编制 | AI Agent (zeek.zhao) |
-| 状态 | 生效中（整合 GUIDE-20261129-001 场景 A/B 与跨脚本工具链手册生成段） |
+| 状态 | 生效中（整合原 image-pool-operations 场景 A/B 与跨脚本工具链手册生成段；原场景已从 key-lifecycle 手册迁出） |
 
 # M3 · Excel 维护与 manifest 自动更新手册
 
@@ -63,7 +63,7 @@ python3 tools/generate/check_md_links.py
 
 "狗肉库" = **自有仓筛选维度**：只下载/列出 `owner = self_owner`（`zeek-zhao/` 前缀）的仓，不拉全量。
 
-- 使用现成清单：`manifests/by-owner/zeek-zhao.xml`（`repo init -m` 指定，见 [M1](GUIDE-20261204-004-repo-download-sync-v1.0.md)）。
+- 使用现成清单：`manifests/generated/by-owner/zeek-zhao.xml`（`repo init -m` 指定，见 [M1](GUIDE-20261204-004-repo-download-sync-v1.0.md)）。
 - 重新生成时清单由 `generate_manifests.py` 按 snapshot 的 `self_owner` 配置自动产出，无需手工维护。
 - 统计自有仓：`sync_self_repos.py`（GitHub REST 同步自有仓属性，需 `GH_TOKEN`）。
 

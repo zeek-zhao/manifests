@@ -37,17 +37,33 @@ bash pool-installer.sh
 
 脚本交互流程：环境自检 → 代理探测（ghcr.io 直连失败弹候选菜单）→ 动态列仓（`pool_restore.py --list`）→ 勾选仓库（回车全选；支持 `1,3-5` 选段）→ 还原 → 落位。
 
-## 4. 参数与配置
+## 4. 参数与配置（真实参数）
 
-脚本参数（也可经 `config/config.yaml` 集中配置，见 [M4](GUIDE-20261204-007-config-reference-v1.0.md)）：
+以下参数取自脚本 argparse 实测（`pool-installer.sh` v1.2 / `pool_restore.py` / `pool_mirror.py`）；集中配置见 [M4](GUIDE-20261204-007-config-reference-v1.0.md)。
+
+**一键脚本 `pool-installer.sh`**
 
 | 参数 | 作用 | 默认 |
 |---|---|---|
-| `--group` | 目标组（非交互必填） | 交互选择 |
-| `--key-dir` / `--key` | JWE 私钥路径（仅 private 仓） | 交互询问 |
-| `--repos` | 勾选仓库子集 | 全选 |
-| `--jobs` | 并行还原线程数 | 4 |
-| `--out` | 产物目录 | `restore/<组>` |
+| `--group <g>` | 目标组（非交互 `--yes` 必填） | 交互选择 |
+| `--repos <a,b>` | 勾选仓库子集 | 交互勾选 / 全选 |
+| `--key-dir <dir>` | JWE 私钥目录或文件路径（仅加密仓） | 交互询问；全公开仓可省 |
+| `--list-only` | 只列组/仓，不还原 | 关 |
+| `--yes` | 非交互模式（须给 `--group`） | 关 |
+| `--mirror` / `--date` / `--force` | 镜像源前缀 / 日期 tag / 强制重取工具包 | 自动探测 / 最新 / 关 |
+
+**还原 `pool_restore.py`**（§5 手动等价命令用）
+
+| 参数 | 作用 | 默认 |
+|---|---|---|
+| `--image` / `--meta` | 组镜像 / 载荷镜像 tag | 必填（`--list-groups` 可省） |
+| `--repo` / `--repos` | 单仓 / 多仓（逗号分隔）；均省=全组 | 全组 |
+| `--key` | JWE 私钥路径（PKCS8，仅加密层） | 公开层可省 |
+| `--list` / `--list-groups` | 列组内仓 / 列动态组名 | 关 |
+| `--check-key` | 按勾选子集校验密钥（退出码 0/2/3） | 关 |
+| `--jobs` / `--out` / `--fresh` | 并行线程 / 产物目录 / 强制全量 | 4 / `restore` / 关 |
+
+**落位 `pool_mirror.py`**：必需 `--mirror-root`，配合 `--from-restore <dir>`、`--flat`、`--fetch-base`、`--xml-out`。
 
 ## 5. 产物与手动等价命令
 
@@ -58,17 +74,19 @@ bash pool-installer.sh
 ```bash
 # 还原 public 仓（明文层，无需私钥）
 python3 pool_restore.py --image manifests:<组> --meta manifests:<组>-meta \
-  --repo <仓库> --out restore/
+  --repo <仓库> --out restore
 
 # 还原 private 仓（加密层，需 JWE 私钥）
 python3 pool_restore.py --image manifests:<组> --meta manifests:<组>-meta \
-  --repo <仓库> --key <jwe.key> --out restore/
+  --repo <仓库> --key <jwe.key> --out restore
 
-# 本地落位（git-mirror 布局）
-python3 pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror --flat
+# 本地落位（git-mirror 布局，实测：MIRROR_OK + 生成 pool-manifest.xml）
+python3 pool_mirror.py --from-restore restore --mirror-root ~/mirror
 ```
 
 成功输出：`RESTORE_OK <仓库> -> projects/<owner>/<仓库>.git（HEAD_OK 与池清单 head 对账一致）`。
+
+> **消费链 P0 已修复**：线上镜像在清单层之后追加了 `locked.xml`（成为新尾层），还原工具已改为**从最后一层往前找 `pools-manifest.json`**，不再假设尾层即清单——`--list` / 还原 / 全组还原三条路径均已覆盖。若 `--list` 显示组内有仓但一键脚本选仓界面为空，通常是旧版工具命中了这个 bug，更新 kit 即可（见 §3）。无 docker 时可用 registry-API 兜底解 kit（installer 自动降级）。
 
 ## 6. 附录：离线传输与 kit 完整性
 
