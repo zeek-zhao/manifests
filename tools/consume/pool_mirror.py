@@ -22,6 +22,17 @@
 （repo init -u 该 XML 后 repo sync --local-only 即全离线；无 git 环境跳过 HEAD 校验与复用判定，按全量重建。）
 """
 
+# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
+import sys as _bootstrap_sys
+from pathlib import Path as _BootstrapPath
+_HERE = _BootstrapPath(__file__).resolve().parent
+_CHAINS = ("common", "generate", "sync", "build", "consume")
+_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
+    if str(_d) not in _bootstrap_sys.path:
+        _bootstrap_sys.path.insert(0, str(_d))
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
+# --- end bootstrap ---
 import argparse
 import json
 import shutil

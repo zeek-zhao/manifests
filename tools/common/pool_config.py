@@ -4,10 +4,21 @@
 本模块是唯一的读取口：env 覆写仅在此发生，脚本一律 import 本模块，
 禁止在各工具内重复定义同类常量。PyYAML 不可用时回退内置默认值（离线 kit 场景）。
 """
+# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
+import sys as _bootstrap_sys
+from pathlib import Path as _BootstrapPath
+_HERE = _BootstrapPath(__file__).resolve().parent
+_CHAINS = ("common", "generate", "sync", "build", "consume")
+_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
+    if str(_d) not in _bootstrap_sys.path:
+        _bootstrap_sys.path.insert(0, str(_d))
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
+# --- end bootstrap ---
 import os
 from pathlib import Path
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
+CONFIG_PATH = _ROOT / "config" / "config.yaml"
 
 # --- YAML 加载（权威源；PyYAML 钉版见 requirements.txt）---
 def _load_yaml():
@@ -57,6 +68,8 @@ SNAPSHOT = _g("paths", "snapshot", "catalogs/manifests-excel-snapshot.json")
 MANIFEST_ROOT = _g("paths", "manifest_root", "manifests")
 BUILD_CTX = _g("paths", "build_ctx", "out/pool")
 JWE_PUBLIC_KEY = _g("paths", "jwe_public_key", "keys/jwe.pub")
+# R6/C3：私钥路径占位声明（与公钥对称）；仅约定用途，运行时实际路径由 --key-dir/--key 传入，不读取本值。
+JWE_PRIVATE_KEY_HINT = _g("paths", "jwe_private_key", "keys/jwe.key")
 DECODER = _g("paths", "decoder", "ctd-decoder")
 CONTAINERD_SOCKET = _g("paths", "containerd_socket", "/run/pool/containerd.sock")
 CTR_ENC = _g("paths", "ctr_enc", "ctr-enc")

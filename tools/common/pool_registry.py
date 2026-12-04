@@ -4,6 +4,17 @@ validate_pools_manifest(man, require_sem=False) -> list[str] 错误列表（空=
 消费方（build 产出前、mirror --from-restore 读入后）调用；有错即 raise，防
 半截清单静默流入下游（F-41 教训：字段缺失曾致 owner 过滤 0 命中）。
 """
+# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
+import sys as _bootstrap_sys
+from pathlib import Path as _BootstrapPath
+_HERE = _BootstrapPath(__file__).resolve().parent
+_CHAINS = ("common", "generate", "sync", "build", "consume")
+_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
+    if str(_d) not in _bootstrap_sys.path:
+        _bootstrap_sys.path.insert(0, str(_d))
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
+# --- end bootstrap ---
 import re
 
 

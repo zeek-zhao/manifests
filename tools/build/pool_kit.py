@@ -6,6 +6,17 @@
 动态注入「可用镜像清单」（ghcr tags/list + pools-manifest 统计），
 保证 kit 内说明与 ghcr 实际产物一致。
 """
+# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
+import sys as _bootstrap_sys
+from pathlib import Path as _BootstrapPath
+_HERE = _BootstrapPath(__file__).resolve().parent
+_CHAINS = ("common", "generate", "sync", "build", "consume")
+_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
+    if str(_d) not in _bootstrap_sys.path:
+        _bootstrap_sys.path.insert(0, str(_d))
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
+# --- end bootstrap ---
 from pathlib import Path
 
 import pool_config
@@ -65,7 +76,7 @@ Q2  --repo 报"位于加密层，还原需 --key"？
 A2  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
     --key <私钥> --decoder ./ctd-decoder 再执行。
 
-完整文档：manifests 仓库 docs/00-guide/GUIDE-20261128-017-pool-consume-v1.9.md
+完整文档：manifests 仓库 docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.0.md
 """
 
 

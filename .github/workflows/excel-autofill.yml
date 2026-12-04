@@ -36,17 +36,17 @@ jobs:
           ARGS=""
           if [ -n "${{ inputs.repo }}" ]; then ARGS="$ARGS --repo ${{ inputs.repo }}"; fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
-          python3 tools/autofill_repos.py $ARGS
+          python3 tools/sync/autofill_repos.py $ARGS
 
       - name: Normalize workbook (must be last xlsx writer)
-        run: python3 tools/validate_manifests_xlsx.py --normalize
+        run: python3 tools/generate/validate_manifests_xlsx.py --normalize
 
       - name: Regenerate manifests from excel
         run: |
-          python3 tools/generate_manifests.py --excel
-          python3 tools/generate_manifests.py --excel --check
-          python3 tools/catalog_to_markdown.py
-          python3 tools/catalog_to_markdown.py --check
+          python3 tools/generate/generate_manifests.py --excel
+          python3 tools/generate/generate_manifests.py --excel --check
+          python3 tools/generate/catalog_to_markdown.py
+          python3 tools/generate/catalog_to_markdown.py --check
 
       - name: Commit autofill results
         if: inputs.dry_run != true

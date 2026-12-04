@@ -8,7 +8,7 @@
 
 # 跨脚本工具链手册
 
-本手册把分散在 `tools/` 的生成、同步、构建、消费脚本串成两条链（构建链 / 消费链），并给出每个脚本的输入输出与关键命令。所有可调参数集中在 [`config/config.yaml`](../../../config/config.yaml)，脚本统一经 `tools/pool_config.py` 读取——**禁止在脚本内重复定义同类常量**。
+本手册把分散在 `tools/`（按 generate/sync/build/consume/common 五条链分层）的生成、同步、构建、消费脚本串成两条链（构建链 / 消费链），并给出每个脚本的输入输出与关键命令。所有可调参数集中在 [`config/config.yaml`](../../../config/config.yaml)，脚本统一经 `tools/common/pool_config.py` 读取——**禁止在脚本内重复定义同类常量**。
 
 ## 0. 配置单一来源（C-1~C-3）
 
@@ -32,11 +32,11 @@ env 覆写：`GHCR_BASE`、`POOL_OWNER`、`POOL_PROXIES`、`GH_TOKEN`/`GITHUB_TO
 ## 1. 生成校验链（Excel → XML）
 
 ```bash
-python3 tools/generate_manifests.py --excel [--check] [--xlsx F] [--export-json F]
-python3 tools/validate_manifests_xlsx.py [--normalize] [--export-json]
-python3 tools/catalog_to_markdown.py [--check]
-python3 tools/check_snapshot_sync.py [--snapshot F]
-python3 tools/check_md_links.py
+python3 tools/generate/generate_manifests.py --excel [--check] [--xlsx F] [--export-json F]
+python3 tools/generate/validate_manifests_xlsx.py [--normalize] [--export-json]
+python3 tools/generate/catalog_to_markdown.py [--check]
+python3 tools/generate/check_snapshot_sync.py [--snapshot F]
+python3 tools/generate/check_md_links.py
 ```
 
 | 脚本 | 职责 | 关键命令 |

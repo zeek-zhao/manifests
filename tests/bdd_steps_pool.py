@@ -20,8 +20,10 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 _TOOLS = _HERE.parent / "tools"
-if str(_TOOLS) not in sys.path:
-    sys.path.insert(0, str(_TOOLS))
+# 脚本已按五条链分层（common/generate/sync/build/consume）：注入 tools 根与各 chain 子目录
+for _d in [_TOOLS] + [p for p in _TOOLS.iterdir() if p.is_dir()]:
+    if str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
 from bdd_runner import step  # noqa: E402
 
@@ -474,8 +476,8 @@ def when_check_workflows(ctx):
 
 @step("then", r"group-pool 使用 date -u \+%Y%m%d 生成 tag")
 def then_gp_date(ctx):
-    # P2-7 后 tag 生成下沉 tools/ci_matrix.py（当日 UTC 逻辑在脚本内，SC-M35-10 已测）
-    assert "tools/ci_matrix.py plan" in _M17["wf"]["gp"], "group-pool 未调用 ci_matrix（P2-7 下沉后断言）"
+    # P2-7 后 tag 生成下沉 tools/generate/ci_matrix.py（当日 UTC 逻辑在脚本内，SC-M35-10 已测）
+    assert "tools/generate/ci_matrix.py plan" in _M17["wf"]["gp"], "group-pool 未调用 ci_matrix（P2-7 下沉后断言）"
 
 
 @step("then", r"group-pool 不再使用 run 号默认 tag")
@@ -551,12 +553,13 @@ def when_check_kit_wf(ctx):
 
 @step("when", r"检查 manifest-usage-guide 文本")
 def when_check_usage(ctx):
-    ctx["usage"] = (_ROOT / "docs" / "00-guide" / "GUIDE-20261128-001-manifest-usage-guide-v1.3.md").read_text(encoding="utf-8")
+    # M1 手册取代旧 usage-guide（GUIDE-20261204-004）
+    ctx["usage"] = (_ROOT / "docs" / "00-guide" / "GUIDE-20261204-004-repo-download-sync-v1.0.md").read_text(encoding="utf-8")
 
 @step("when", r"检查 pool-consume 手册文本")
 def when_check_consume(ctx):
-    # 文件名随版本递进（v1.6→v1.7…），门禁取 slug 前缀下最高版本，避免每次升版改门禁
-    cands = sorted((_ROOT / "docs" / "00-guide").glob("GUIDE-20261128-017-pool-consume-v*.md"))
+    # M2 手册取代旧 pool-consume（GUIDE-20261204-005）；取 slug 前缀最高版本
+    cands = sorted((_ROOT / "docs" / "00-guide").glob("GUIDE-20261204-005-encrypted-restore-quick-v*.md"))
     ctx["consume"] = cands[-1].read_text(encoding="utf-8")
 
 @step("given", r"快照组全集 (\[.*\])")
@@ -1153,7 +1156,7 @@ def step_then_menu_lines(ctx, a, b):
 @step("when", r"审视安装器脚本")
 def step_when_review_script(ctx):
     if "script" not in ctx:
-        ctx["script"] = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+        ctx["script"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
 
 
 @step("then", r"密钥提示先于组选择")
@@ -1337,7 +1340,7 @@ def then_fetch_abs(ctx):
 
 @step("when", r"审视 pool_installer 模块源码")
 def when_view_installer_mod(ctx):
-    ctx["mod_src"] = ctx.get("script") or (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")  # 探测逻辑在 shell（[1/6] 早于 kit 解包）
+    ctx["mod_src"] = ctx.get("script") or (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")  # 探测逻辑在 shell（[1/6] 早于 kit 解包）
 
 
 @step("then", r"密钥探测支持文件路径输入（jwe.key 或 key.txt 直接命中返回其目录）")
@@ -1365,13 +1368,13 @@ def then_owner_menu(ctx):
 
 @step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")
 def then_owner_filter(ctx):
-    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    src = (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
     assert "--owner" in src and "startswith" in src, "owner 过滤缺失"
 
 
 @step("then", r"构建器清单条目携带 origin 字段（owner 过滤数据链）")
 def then_build_origin(ctx):
-    src = (_ROOT / "tools" / "pool_build.py").read_text(encoding="utf-8")
+    src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
     assert '"origin": ent.get("origin"' in src, "stage_build 清单缺 origin 字段"
 
 
@@ -1385,13 +1388,13 @@ def then_owner_cross_restore(ctx):
 
 @step("then", r"组菜单枚举经 meta 成对校验（剔除无载荷镜像的 stray tag）")
 def then_group_pair_check(ctx):
-    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    src = (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
     assert '"-meta") not in tagset' in src, "组枚举缺 meta 成对校验"
 
 
 @step("then", r"单仓还原对 ghcr 断连退避重试（3 次退避）")
 def then_restore_retry(ctx):
-    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    src = (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
     # F-47 后：5 次指数退避（5/15/45/90/120s）+ RESTORE_RETRY 进度打印
     assert "(5, 15, 45, 90, 120)" in src and "RESTORE_RETRY" in src, "还原重试缺失"
 
@@ -1441,7 +1444,7 @@ def then_key_check(ctx):
 
 @step("then", r"还原工具支持仅校验模式（不落盘还原内容）")
 def then_check_key_mode(ctx):
-    src = (_ROOT / "tools" / "pool_restore.py").read_text(encoding="utf-8")
+    src = (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
     assert "--check-key" in src, "仅校验模式缺失"
     assert "KEY_VERIFY_OK" in src and "KEY_VERIFY_FAIL" in src, "试解校验输出缺失"
 @step("when", r"审视还原工具与安装器脚本")
@@ -1473,33 +1476,33 @@ def when_m32_view_docs(ctx):
 
 @step("then", r"本地仓 tar 的 sha256 与池清单一致时跳过下载（SKIP_RESTORE）")
 def then_m32_incremental(ctx):
-    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert "SKIP_RESTORE" in src, "增量跳过缺失"
     assert "--fresh" in src, "--fresh 缺失"
 
 
 @step("then", r"提供 --fresh 强制全量还原")
 def then_m32_fresh(ctx):
-    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert "--fresh" in src, "--fresh 参数缺失"
 
 
 @step("then", r"blob 下载支持 Range 续传（.part 段文件与 206 追加与 200 回退全量）")
 def then_m32_resume(ctx):
-    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert ".part" in src and "Range" in src, "续传逻辑缺失"
     assert "206" in src and "200" in src, "206/200 分支缺失"
 
 
 @step("then", r"历史版本清理经 GitHub packages API 枚举并删除（registry v2 405 不可删）")
 def then_m32_packages_api(ctx):
-    src = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    src = Path("tools/build/pool_build.py").read_text(encoding="utf-8")
     assert "packages/container" in src and "versions" in src, "packages API 清理缺失"
 
 
 @step("then", r"保留策略为每组按日期降序 keep=3（kit 稳定 tag 保护、不成对 stray 全删、dry-run 先行）")
 def then_m32_keep3(ctx):
-    src = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    src = Path("tools/build/pool_build.py").read_text(encoding="utf-8")
     assert "keep" in src, "keep 策略缺失"
     assert "dry" in src.lower(), "dry-run 缺失"
     assert "kit" in src, "kit 保护缺失"
@@ -1507,14 +1510,14 @@ def then_m32_keep3(ctx):
 
 @step("then", r"组菜单行显示每组仓数（如 ai（8 仓））")
 def then_m32_menu_counts(ctx):
-    src = Path("tools/pool-installer.sh").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8")
     # 真实菜单行：echo "$IDX) $g（${GROUP_COUNTS[$g]} 仓）"
     assert "GROUP_COUNTS[$g]} 仓）" in src, "菜单仓数预览缺失"
 
 
 @step("then", r"owner 模式含私有仓且未注入 GH_PAT 时交互必问（read -s 屏蔽回显）")
 def then_m32_pat(ctx):
-    src = Path("tools/pool-installer.sh").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8")
     assert "read -rs" in src or "read -s" in src, "PAT 屏蔽输入缺失"
 
 
@@ -1529,7 +1532,7 @@ def then_m32_nightly(ctx):
 
 @step("then", r"代理清单支持 POOL_PROXIES 环境变量追加")
 def then_m32_proxies(ctx):
-    src = Path("tools/pool-installer.sh").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8")
     assert "POOL_PROXIES" in src, "POOL_PROXIES 缺失"
 
 
@@ -1543,26 +1546,26 @@ def then_m32_runbook(ctx):
 
 @step("then", r"勾选解析越界或 0 序号显式报错带 token（不静默丢弃）")
 def then_m33_pick_err(ctx):
-    src = Path("tools/pool_installer.py").read_text(encoding="utf-8")
+    src = Path("tools/common/pool_installer.py").read_text(encoding="utf-8")
     assert "越界" in src and "ERR" in src.upper(), "勾选越界显式报错缺失"
     assert "1 <= i <= len" not in src.split("def parse_selection")[1].split("def ")[0].replace("\n", " ⏎ ") or "raise" in src.split("def parse_selection")[1].split("def ")[0], "parse_selection 仍静默过滤越界项"
 
 
 @step("then", r"选定后回显已选清单确认生效")
 def then_m33_pick_echo(ctx):
-    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "已选" in s and "生效" in s, "勾选回显确认缺失"
 
 
 @step("then", r"组输入含 0 且非单独 0 时拦截提示（0 只能单独输入即 owner 全克隆）")
 def then_m33_zero_guard(ctx):
-    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "只能单独输入" in s, "0 复合输入拦截缺失"
 
 
 @step("then", r"owner 模式逐组列出仓清单供编号勾选（回车=该组全选）")
 def then_m33_owner_pick(ctx):
-    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "回车=全选" in s, "勾选全选语义缺失"
     assert "OWNER" in s and "逐组" in s, "owner 逐组勾选缺失"
     assert "owner 勾选" in s, "owner 模式勾选问询缺失（仍预选全部）"
@@ -1570,7 +1573,7 @@ def then_m33_owner_pick(ctx):
 
 @step("then", r"manifest 对齐采用三问列候选（仓候选含手动 URL、XML 文件列表、分支列表）")
 def then_m33_manifest_ask(ctx):
-    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "manifest 仓候选" in s, "manifest 仓候选问缺失"
     assert "可用 XML 清单" in s, "XML 列表问缺失"
     assert "可用分支" in s, "分支列表问缺失"
@@ -1578,22 +1581,22 @@ def then_m33_manifest_ask(ctx):
 
 @step("then", r"全交互无默认（无输入重问）")
 def then_m33_no_default(ctx):
-    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "重问" in s or "必填" in s, "无默认重问语义缺失"
 
 
 @step("then", r"产物落盘为 manifests.git 与 projects/<path>.git（池 tar 解压 repo 布局且无平铺 legacy）")
 def then_m33_mirror_layout(ctx):
-    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert '"projects"' in src or "'projects'" in src or "projects" in src, "projects 布局缺失"
     assert "mirror-info.txt" in src, "mirror-info 缺失"
-    s = (_ROOT / "tools" / "pool-installer.sh").read_text(encoding="utf-8")
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "restore/manifests.git" in s, "manifests.git 落盘缺失（应在 installer 归位）"
 
 
 @step("then", r"mirror-info.txt 记录选定 URL 分支与 XML")
 def then_m33_mirror_info(ctx):
-    src = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert "manifest-url" in src or "manifest_url" in src, "URL 记录缺失"
     assert "manifest-xml" in src or "manifest_xml" in src, "XML 记录缺失"
     assert "manifest-branch" in src or "manifest_branch" in src, "分支记录缺失"
@@ -1606,9 +1609,9 @@ def when_m33_view_build_restore(ctx):
 
 @step("then", r"构建清单 entry 记录 commit 且还原后 git rev-parse HEAD 与之对账（不一致报缺）")
 def then_m33_commit_check(ctx):
-    b = Path("tools/pool_build.py").read_text(encoding="utf-8")
+    b = Path("tools/build/pool_build.py").read_text(encoding="utf-8")
     assert '"head"' in b, "构建 entry head（commit）缺失"
-    r = Path("tools/pool_restore.py").read_text(encoding="utf-8")
+    r = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert "rev-parse" in r or "rev_parse" in r, "还原 HEAD 对账缺失"
 
 
@@ -1624,7 +1627,7 @@ def given_pm_module(ctx):
 
 @step("given", r'构建脚本 generate_manifests\.py 引用 pool_manifest')
 def given_gm_ref(ctx):
-    src = (_TOOLS / "generate_manifests.py").read_text(encoding="utf-8")
+    src = (_TOOLS / "generate" / "generate_manifests.py").read_text(encoding="utf-8")
     assert "from pool_manifest import" in src, "generate_manifests 未引用共享渲染层"
     import importlib
     ctx["gm"] = importlib.import_module("generate_manifests")
@@ -1632,7 +1635,7 @@ def given_gm_ref(ctx):
 
 @step("given", r'落位脚本 pool_mirror\.py 引用 pool_manifest')
 def given_mir_ref(ctx):
-    src = (_TOOLS / "pool_mirror.py").read_text(encoding="utf-8")
+    src = (_TOOLS / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
     assert "from pool_manifest import" in src, "pool_mirror 未引用共享渲染层"
 
 
@@ -1861,7 +1864,7 @@ def when_ci_matrix_env(ctx, groups, tag):
     env = dict(os.environ)
     env["GROUPS"], env["TAG_IN"] = groups, tag
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    r = subprocess.run([sys.executable, "tools/ci_matrix.py", "plan"],
+    r = subprocess.run([sys.executable, "tools/generate/ci_matrix.py", "plan"],
                        cwd=root, env=env, capture_output=True, text=True)
     assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
     out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
@@ -1876,7 +1879,7 @@ def when_ci_matrix_clean(ctx):
     import sys
     env = {k: v for k, v in os.environ.items() if k not in ("GROUPS", "TAG_IN")}
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    r = subprocess.run([sys.executable, "tools/ci_matrix.py", "plan"],
+    r = subprocess.run([sys.executable, "tools/generate/ci_matrix.py", "plan"],
                        cwd=root, env=env, capture_output=True, text=True)
     assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
     out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
@@ -1931,7 +1934,7 @@ def when_cleanup_help(ctx):
     import subprocess
     import sys
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ctx["clean_help"] = subprocess.run([sys.executable, "tools/pool_cleanup.py", "--help"],
+    ctx["clean_help"] = subprocess.run([sys.executable, "tools/build/pool_cleanup.py", "--help"],
                                        cwd=root, capture_output=True, text=True).stdout
 
 
@@ -1946,7 +1949,7 @@ def when_cleanup_hist_help(ctx):
     import subprocess
     import sys
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ctx["clean_hist"] = subprocess.run([sys.executable, "tools/pool_cleanup.py", "history", "--help"],
+    ctx["clean_hist"] = subprocess.run([sys.executable, "tools/build/pool_cleanup.py", "history", "--help"],
                                        cwd=root, capture_output=True, text=True).stdout
 
 

@@ -1,58 +1,81 @@
 # manifests
 
-`manifests` 是多仓库 repo manifest 管理工程。它基于 `catalogs/manifests.xlsx`（Excel 单一事实来源）生成标准 XML 清单，支持按平台、语言、主题和 owner 维度拆分使用。
+`manifests` 是**多仓库代码分发工程**：以 `catalogs/manifests.xlsx` 为单一事实来源，生成标准 repo XML 清单，并提供两条消费路径——
+
+1. **标准 repo 路径**：直接 `repo init/sync` 拉清单里的仓库（联网、按维度选清单）。
+2. **镜像池路径**：把仓库组打包成 ghcr 加密镜像，离线/受限网络下一键脚本还原 + 本地落位后仍可用 repo 同步。
+
+整体定位、数据流、模块边界与扩展点见 [整体设计文档](docs/20-design/DSN-20261204-002-project-overview-v1.0.md)。
+
+## 四本手册（按角色入口）
+
+| 手册 | 受众 | 解决什么 |
+|---|---|---|
+| [M1 常规 repo 下载与同步](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md) | 标准 repo 用户 | 清单维度选择、init/sync、常用命令、FAQ |
+| [M2 加密镜像一键还原（简版）](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.0.md) | 离线/受限网络用户 | 一键脚本、参数、产物；不展开加密原理 |
+| [M3 Excel 维护与 manifest 自动更新](docs/00-guide/GUIDE-20261204-006-excel-manifest-update-v1.0.md) | 管理者/维护者 | 改表→重新生成→快照门禁；自有仓（狗肉库）筛选 |
+| [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md) | 配置者/二次开发者 | config.yaml 逐项字典、env 覆写、密钥路径约定 |
+
+> 另有 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)（脚本级细节）与 [生产运维手册](docs/00-guide/GUIDE-20261129-001-image-pool-operations-v1.5.md)（密钥全生命周期/触发/巡检）。
 
 ## 快速使用
 
 ```bash
-repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
+# 标准 repo 路径：按自有仓维度（owner=self_owner）
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/by-owner/zeek-zhao.xml
 repo sync -j30
 ```
 
 ## 镜像池（ghcr 公开分发）
 
-全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。
-
-- 消费入口：`docs/00-guide/GUIDE-20261128-017-pool-consume-v1.9.md`（离线消费/还原/落位全流程）
-- 一键套件：`docker pull ghcr.io/zeek-zhao/manifests:kit`（含 pool_restore/pool_mirror/ctd-decoder，解包即用）
-- 生产运维：`docs/00-guide/GUIDE-20261129-001-image-pool-operations-v1.5.md`（密钥全生命周期/触发/巡检）
+全量仓库组已构建为加密容器镜像池：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta` 载荷 + `kit` 消费套件；private 仓库层经 imgcrypt JWE 加密，公开可拉、密文安全）。一键套件：`docker pull ghcr.io/zeek-zhao/manifests:kit`（含 pool_restore/pool_mirror/ctd-decoder，解包即用）。详见 [M2](docs/00-guide/GUIDE-20261204-005-encrypted-restore-quick-v1.0.md)。
 
 ## 目录说明
 
-- `catalogs/`：仓库配置数据源，`manifests.xlsx` 为单一事实来源（19 列主表 + 统计 sheet，详见使用说明）；`manifests-excel-snapshot.json` 为生成器导出的机器可读快照（中文直出，随 Excel 同步更新，便于 PR 审阅）
-- `manifests/`：生成后的清单目录
-- `manifests/generated/`：按维度拆分的清单
-- `manifests/examples/`：面向 `repo init` 的最小示例清单
-- `tools/`：生成、校验、Excel 数据源与自有仓库同步脚本
-- `docs/`：按 ISO 文档规范分类（`00-guide` 使用说明 / `10-task` 任务书 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`，详见 [使用说明](docs/00-guide/GUIDE-20261128-001-manifest-usage-guide-v1.3.md)
+- `catalogs/`：仓库配置数据源，`manifests.xlsx` 单一事实来源；`manifests-excel-snapshot.json` 为机器可读快照（随 Excel 同步更新）
+- `manifests/`：生成后的 repo XML 清单（`by-platform/`、`by-owner/`、`by-visibility/`、`examples/` 等）与共享 `_remotes.xml`/`_base.xml`
+- `tools/`：按五条链分层——`generate/`（生成校验）/ `sync/`（GitHub 事实同步）/ `build/`（镜像构建）/ `consume/`（还原落位）/ `common/`（共享库）/ `tests/`（单测）；统一配置经 `common/pool_config.py`
+- `config/config.yaml`：运行时唯一权威配置源（registry/owner/并发/退避/阈值/清单/路径/凭证变量名）
+- `docs/`：ISO 文档分类（`00-guide` 手册 / `10-task` 任务书含 `archive/` 归档 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`
 
 ## 生成与校验
 
 ```bash
 cd /path/to/manifests
-python3 tools/generate_manifests.py --excel            # 从 Excel 生成 manifests/
-python3 tools/generate_manifests.py --excel --check
-python3 tools/validate_manifests_xlsx.py              # Excel 结构与规则校验
-python3 tools/catalog_to_markdown.py                  # 重生成 docs/catalog.md
-GH_TOKEN=<PAT> python3 tools/sync_self_repos.py --dry-run  # 自有仓库事实同步（预览）
-GH_TOKEN=<PAT> python3 tools/stats_report.py               # 动态统计 sheet 与图表刷新
-GH_TOKEN=<PAT> python3 tools/autofill_repos.py [--repo owner/repo.git]  # 新仓库空字段自动填充（TSK-015）
+python3 tools/generate/generate_manifests.py --excel            # 从 Excel 生成 manifests/
+python3 tools/generate/generate_manifests.py --excel --check
+python3 tools/generate/validate_manifests_xlsx.py              # Excel 结构与规则校验
+python3 tools/generate/catalog_to_markdown.py                  # 重生成 docs/catalog.md
+GH_TOKEN=<PAT> python3 tools/sync/sync_self_repos.py --dry-run  # 自有仓库事实同步（预览）
+GH_TOKEN=<PAT> python3 tools/sync/stats_report.py               # 动态统计 sheet 与图表刷新
+GH_TOKEN=<PAT> python3 tools/sync/autofill_repos.py [--repo owner/repo.git]  # 新仓库空字段自动填充
 pre-commit run --all-files
 ```
 
 ### 工具链一览（构建链 / 消费链）
 
-所有可调参数（registry、owner、并发、退避、阈值、路径、清单、凭证环境变量名）集中在 [`config/config.yaml`](config/config.yaml)，脚本统一经 `tools/pool_config.py` 读取；完整命令与数据流见 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)。
+所有可调参数（registry、owner、并发、退避、阈值、路径、清单、凭证环境变量名）集中在 [`config/config.yaml`](config/config.yaml)，脚本统一经 `tools/common/pool_config.py` 读取；逐项配置说明见 [M4 工程配置手册](docs/00-guide/GUIDE-20261204-007-config-reference-v1.0.md)，脚本级细节见 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)。
 
-| 环节 | 关键脚本 | 输入 → 输出 |
+| 环节（目录） | 关键脚本 | 输入 → 输出 |
 |---|---|---|
-| 生成校验链 | `generate_manifests.py` / `validate_manifests_xlsx.py` / `catalog_to_markdown.py` / `check_snapshot_sync.py` / `check_md_links.py` | xlsx/snapshot → `manifests/*.xml` + `docs/catalog.md` + 门禁 |
-| GitHub 事实同步 | `sync_self_repos.py` / `autofill_repos.py` / `stats_report.py` | GitHub REST → xlsx（需 `GH_TOKEN`） |
-| 构建链 | `pool_build.py`（fetch→build→encrypt→push→meta）/ `pool_scan.py` / `pool_cleanup.py` / `ci_matrix.py` | 快照 + config → ghcr 组池镜像 |
-| 消费链 | `pool-installer.sh`（交互编排）/ `pool_restore.py` / `pool_mirror.py` | 组镜像 → `projects/<origin>.git` → 本地 mirror + repo XML |
-| 共享模块 | `pool_config.py` / `pool_manifest.py` / `pool_registry.py` / `pool_lfs.py` / `pool_kit.py` / `pool_installer.py` | 单一实现，被上述脚本复用 |
+| 生成校验链 `tools/generate/` | `generate_manifests.py` / `validate_manifests_xlsx.py` / `catalog_to_markdown.py` / `check_snapshot_sync.py` / `check_md_links.py` / `ci_matrix.py` | xlsx/snapshot → `manifests/*.xml` + `docs/catalog.md` + 门禁 |
+| GitHub 事实同步 `tools/sync/` | `sync_self_repos.py` / `autofill_repos.py` / `stats_report.py` | GitHub REST → xlsx（需 `GH_TOKEN`） |
+| 构建链 `tools/build/` | `pool_build.py`（fetch→build→encrypt→push→meta）/ `pool_cleanup.py` / `pool_kit.py` / `pool-tools/` | 快照 + config → ghcr 组池镜像 |
+| 消费链 `tools/consume/` | `pool-installer.sh`（交互编排）/ `pool_restore.py` / `pool_mirror.py` / `pool_scan.py` | 组镜像 → `projects/<origin>.git` → 本地 mirror + repo XML |
+| 共享库 `tools/common/` | `pool_config.py` / `pool_manifest.py` / `pool_registry.py` / `pool_lfs.py` / `pool_installer.py` | 单一实现，被上述脚本复用 |
 
-凭证分层：**JWE 私钥**（`jwe.key`，还原 ghcr 加密层）与 **GitHub PAT**（`GH_TOKEN`/`GH_PAT`，拉私有包/克隆 manifest/回推）互不可替代；YAML 只存环境变量名与公钥路径，不写任何密钥明文。
+凭证分层（详见下方「凭证口径表」）：**JWE 私钥**（`jwe.key`，仅还原 ghcr 加密层时需要）与 **GitHub 凭证**（`GH_PAT` 用于 ghcr/packages 推送与构建清理；`GH_TOKEN`/`GITHUB_TOKEN` 用于 REST API）互不可替代。**零克隆快速安装/还原拉镜像默认不需要任何 PAT**——镜像包匿名可拉，私有仓内容已加密、只需 JWE 私钥；`GH_PAT` 仅在本地 mirror 后更新/回推私有仓代码、构建推送与 packages 清理时才需要。YAML 只存环境变量名与公钥/私钥路径约定，不写任何密钥明文。
+
+### 凭证口径表（哪个环节需要哪种凭证）
+
+| 环节 | JWE 私钥 | `GH_PAT`（ghcr/packages） | `GH_TOKEN`（REST API） |
+|---|---|---|---|
+| 拉取/还原镜像（零克隆快速安装） | 仅还原加密层（private 仓）时需要 | **不需要**（镜像包匿名可拉；403 回退仅兜底） | 不需要 |
+| 还原 public 仓（明文层） | 不需要 | 不需要 | 不需要 |
+| 本地 mirror 落位、`file://` 同步 | 不需要 | 不需要 | 不需要 |
+| 本地 mirror 后更新/回推私有仓代码 | 不需要 | **需要**（拉私有更新/回推，需对应 scope） | 按需 |
+| 构建推送 / packages 清理 | 不需要 | **需要**（`delete:packages`） | 不需要 |
+| 仓信息回填 / 自有仓同步 / 统计图表 | 不需要 | 不需要 | **需要** |
 
 ## .pre-commit-config.yaml 使用方法
 
@@ -157,14 +180,7 @@ password your-token-or-password
 EOF
 ```
 
-长期推荐使用 SSH 免密：
-
-```bash
-ssh-keygen -t ed25519 -C "your-email@example.com"
-cat ~/.ssh/id_ed25519.pub
-```
-
-将公钥添加到对应 Git 平台后，可直接使用 git@... 地址初始化。
+> **历史备注**：早期版本曾推荐 SSH 免密（`ssh-keygen` + `git@...`），本工程已统一全站 HTTPS remote、SSH 退役。上述 HTTPS + 凭证管理（`.netrc`）是当前唯一推荐方式，请勿再使用 SSH 地址初始化。
 
 ## repo 常用命令
 
@@ -213,8 +229,7 @@ repo init -u file://$(pwd)/default.xml
 
 3) repo sync 报权限或认证错误
 
-- SSH 模式：确认公钥已上传平台，ssh -T git@github.com 或 ssh -T git@gitee.com 验证
-- HTTPS 模式：清理旧凭证后重试
+- HTTPS 模式（唯一推荐）：确认 `~/.netrc` 中 token 有效且权限 600，清理旧凭证后重试
 
 ```bash
 git credential-cache exit
@@ -237,8 +252,8 @@ python3 tools/generate_manifests.py --check
 
 ## 参考文档
 
-- [使用说明（清单结构/字段含义/同步流程/统计表）](docs/00-guide/GUIDE-20261128-001-manifest-usage-guide-v1.3.md)
-- [快速上手](docs/00-guide/GUIDE-20261128-002-quickstart-v1.0.md)
+- [使用说明（清单结构/字段含义/同步流程/统计表）](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md)
+- [快速上手](docs/00-guide/GUIDE-20261204-004-repo-download-sync-v1.0.md)
 - [Repo 清单关键字参考](docs/60-reference/REF-20261128-004-manifest-keywords-v1.0.md)
 - [架构与设计](docs/60-reference/REF-20261128-002-architecture-v1.0.md)
 - [实现要点](docs/60-reference/REF-20261128-003-implementation-notes-v1.0.md)

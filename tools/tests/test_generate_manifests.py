@@ -4,8 +4,10 @@ from pathlib import Path
 
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+# 脚本已按五条链分层：注入 tools 根与各 chain 子目录，保证裸名 import 可用
+for _d in [TOOLS_DIR] + [p for p in TOOLS_DIR.iterdir() if p.is_dir()]:
+    if str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
 from generate_manifests import build_render_plan, merge_catalogs
 

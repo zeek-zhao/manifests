@@ -1,9 +1,9 @@
 # config.yaml — 镜像池工具链统一配置（C-1/C-2/C-3：单一事实来源）
 #
-# 说明（整改单 §四「配置集中化」）：
-#   - 本文件是运行时唯一权威配置源；原 4 个 txt 清单保留作兼容副本与 BDD 夹具，
-#     但脚本一律经 tools/pool_config.py 读取本文件，不再各自定义标量/清单。
-#   - env 覆写仅在 pool_config.py 发生（GHCR_BASE / POOL_OWNER / POOL_PROXIES 等）。
+# 说明（配置集中化 / 冗余清理）：
+#   - 本文件是运行时唯一权威配置源；原 4 个 txt 清单已退役删除，脚本一律经
+#     tools/common/pool_config.py 读取本文件，不再各自定义标量/清单。
+#   - env 覆写仅在 pool_config.py 发生（GHCR_BASE / POOL_OWNER / GOPROXY 等）。
 #   - 安全红线：只放公钥路径、私钥路径占位与环境变量名，绝不写任何密钥明文。
 #   - 历史 TSK/PLN/LOG 留档不改；活跃 GUIDE/REF/README 引用本文件。
 
@@ -75,7 +75,10 @@ paths:
   snapshot: catalogs/manifests-excel-snapshot.json
   manifest_root: manifests
   build_ctx: out/pool
-  jwe_public_key: keys/jwe.pub      # 公钥可入库；私钥 jwe.key/key.txt 绝不入库
+  jwe_public_key: keys/jwe.pub      # 公钥可入库（构建侧加密用）
+  # 私钥路径占位（R6/C3：与公钥对称声明约定；实际路径由 --key-dir/--key 参数传入）。
+  # 红线：私钥内容（jwe.key/key.txt）绝不入库，本项仅路径约定，不参与运行时读取。
+  jwe_private_key: keys/jwe.key
   decoder: ctd-decoder              # JWE 解密静态二进制
   containerd_socket: /run/pool/containerd.sock
   ctr_enc: ctr-enc

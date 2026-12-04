@@ -8,12 +8,24 @@
     --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
     --repo kuaidian --key ~/.secrets/jwe.key --out restore/
 
-流程：token 交换（匿名优先，必要时 GH_PAT）→ 主镜像 manifest → 尾层 pools-manifest.json
+流程：token 交换（匿名优先；401/403 回退 GH_PAT 仅兜底）→ 主镜像 manifest → 尾层 pools-manifest.json
   → -meta 镜像取 payload.bin（F-19：ctd-decoder 需 fd3 payload）→ 拉加密层 blob
   → ctd-decoder 解密 → tar 解包 → sha256 对账 manifest（RESTORE_OK / RESTORE_FAIL）。
-公开镜像匿名可拉（R2 收口待 UI 切 public）；private 镜像需 GH_PAT 环境变量。
+凭证口径（R5）：镜像包匿名可拉，拉取/还原默认**不需要任何 PAT**；private 仓内容已加密，
+只需 JWE 私钥解加密层。GH_PAT 回退仅用于包仍 private 的兜底场景（正常公开包匿名拉取不触发）。
 """
 
+# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
+import sys as _bootstrap_sys
+from pathlib import Path as _BootstrapPath
+_HERE = _BootstrapPath(__file__).resolve().parent
+_CHAINS = ("common", "generate", "sync", "build", "consume")
+_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
+    if str(_d) not in _bootstrap_sys.path:
+        _bootstrap_sys.path.insert(0, str(_d))
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
+# --- end bootstrap ---
 import argparse
 import base64
 import hashlib
@@ -81,8 +93,9 @@ def _registry_token(token_url):
 
 
 def ghcr_token(image_repo):
-    """匿名 token 优先（ghcr 直连或 mirror=GHCR_BASE）；mirror realm 发现；
-    403（包仍 private）回退 GH_PAT。"""
+    """匿名 token 优先（ghcr 直连或 mirror=GHCR_BASE）；mirror realm 发现。
+    GH_PAT 回退仅兜底：正常公开包匿名拉取不触发；仅当 401/403（包仍 private）且
+    注入了 GH_PAT 时才走 PAT。还原流程默认不要求 PAT（R5）。"""
     url = GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % image_repo
     try:
         return _registry_token(url)

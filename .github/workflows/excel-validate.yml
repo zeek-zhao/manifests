@@ -47,7 +47,7 @@ jobs:
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
 
       - name: Validate & normalize workbook
-        run: python3 tools/validate_manifests_xlsx.py --normalize
+        run: python3 tools/generate/validate_manifests_xlsx.py --normalize
 
       - name: Commit normalization (skipped when nothing changed)
         run: |

@@ -145,15 +145,17 @@ manifests/
 
 ## 附录：镜像池工具链模块边界（2026-12-04 刷新）
 
-> 本附录为后续镜像池工具链的模块边界补充；上文"协议测试依赖 SSH key"为早期历史描述，**当前口径已全站 HTTPS、SSH 退役**（见 §6）。
+> 本附录为后续镜像池工具链的模块边界补充；上文"协议测试依赖 SSH key"为早期历史描述，**当前口径已全站 HTTPS、SSH 退役**（见 §6）。整体设计以 [DSN-20261204-002 项目总览](../20-design/DSN-20261204-002-project-overview-v1.0.md) 为准。
 
-后期新增的镜像池工具链在 `tools/` 内形成以下边界（详细命令见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)）：
+后期新增的镜像池工具链已按**五条链 + common** 物理分层到 `tools/` 子目录（原平铺布局已退役；四本角色手册见 `docs/00-guide/` 的 M1~M4）：
 
-- **配置层**：`pool_config.py` 是唯一配置读取口，`config/config.yaml` 为权威源（registry/owner/并发/退避/阈值/清单/路径/凭证变量名），env 覆写仅在此模块发生；原 4 个 `config/pool-*.txt` 保留作兼容副本。
-- **渲染层**：`pool_manifest.py` 是 repo XML 渲染单一实现（构建侧与还原侧共用），`locked.xml` 由此生成。
-- **领域层**：`pool_registry.py`（schema 校验/`PoolError`/`pure_name`）、`pool_lfs.py`（LFS 对账，降级预留）。
-- **编排层**：`pool_build.py`（构建：fetch→build→encrypt→push→meta）、`pool_restore.py`/`pool_mirror.py`（消费：还原/落位）、`pool-installer.sh`（交互编排）、`pool_cleanup.py`/`ci_matrix.py`（运维）。
-- **纯函数层**：`pool_installer.py`（清单/选择/密钥提示解析，无网络）、`pool_kit.py`（kit 离线 README）。
+- **共享库 `tools/common/`**：`pool_config.py`（唯一配置读取口，`config/config.yaml` 为权威源；原 4 个 txt 清单已删除）、`pool_manifest.py`（repo XML 渲染单一实现）、`pool_registry.py`（schema 校验/`PoolError`/`pure_name`）、`pool_lfs.py`（LFS 对账，降级预留）、`pool_installer.py`（清单/选择/密钥提示纯函数）、`_bootstrap.py`（分层后裸名 import 兼容）。
+- **生成链 `tools/generate/`**：`generate_manifests.py`、`validate_manifests_xlsx.py`、`catalog_to_markdown.py`、`check_snapshot_sync.py`、`check_md_links.py`、`ci_matrix.py`。
+- **同步链 `tools/sync/`**：`sync_self_repos.py`、`autofill_repos.py`、`stats_report.py`（GitHub REST → Excel）。
+- **构建链 `tools/build/`**：`pool_build.py`（fetch→build→encrypt→push→meta）、`pool_cleanup.py`、`pool_kit.py`、`pool-tools/`（genpayload）。
+- **消费链 `tools/consume/`**：`pool_restore.py`、`pool_mirror.py`、`pool_scan.py`、`pool-installer.sh`（交互编排）。
 
-数据流边界：构建链 xlsx→XML/ghcr 镜像；消费链 ghcr 镜像→`projects/<origin>.git`→本地 mirror。凭证分层：JWE 私钥（解加密层）与 GitHub PAT（拉私有包/回推）互不可替代。
+**两条消费路径**：标准 repo（清单 XML → repo init/sync）与镜像池（ghcr 加密镜像 → 一键还原 → `projects/<origin>.git` → 本地 mirror → repo XML）。凭证分层：JWE 私钥（解加密层，仅 private 仓需要）与 GitHub 凭证（`GH_PAT` 构建/packages；`GH_TOKEN` REST API）互不可替代；还原拉镜像默认不需要 PAT。
+
+**import 口径**：脚本裸名 import + 顶部 bootstrap 注入各 chain 目录到 `sys.path`，兼容仓库内多目录与 kit 扁平分发两种布局。`pool_build`→`pool_restore` 的下载函数复用属短期跨链依赖，后续可下沉到 `common/`（见 DSN-002 §6）。详细命令见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) 与 [M4 配置手册](../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)。
 

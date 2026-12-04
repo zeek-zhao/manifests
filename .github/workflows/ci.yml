@@ -22,7 +22,7 @@ jobs:
       - name: Pre-commit (all files)
         run: pre-commit run --all-files
       - name: md 内链校验（P2-1）
-        run: python3 tools/check_md_links.py
+        run: python3 tools/generate/check_md_links.py
       - name: unittest BDD（N9）
         run: python3 -m unittest discover -s tests
         env:

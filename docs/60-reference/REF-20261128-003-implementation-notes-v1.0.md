@@ -60,9 +60,9 @@
 
 优先选择公开仓库，如 GitHub 或 Gitee 公共项目，验证 `generated/by-platform/github.xml`（公开仓）。
 
-### SSH 验证
+### 自有仓验证（全站 HTTPS）
 
-优先选择当前机器已配置访问权限的 `zeek-zhao` 仓库，验证 `generated/by-owner/zeek-zhao.xml`。
+优先选择当前机器已配置 HTTPS 凭证的 `zeek-zhao` 仓库，验证 `manifests/by-owner/zeek-zhao.xml`（早期称 SSH 验证，现全站 HTTPS remote、SSH 退役）。
 
 ### 单仓验证
 

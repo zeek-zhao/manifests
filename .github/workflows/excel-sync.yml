@@ -44,7 +44,7 @@ jobs:
           if [ -z "${GH_TOKEN}" ]; then
             echo "::warning::secret GH_PAT not set - skipping self-repo sync"
           else
-            python3 tools/sync_self_repos.py
+            python3 tools/sync/sync_self_repos.py
           fi
 
       # stats_report.py refreshes the 动态统计 sheet (stars/forks/size/pushed_at)
@@ -57,22 +57,22 @@ jobs:
           if [ -z "${GH_TOKEN}" ]; then
             echo "::warning::secret GH_PAT not set - stats metrics will be partial"
           fi
-          python3 tools/stats_report.py
+          python3 tools/sync/stats_report.py
 
       # openpyxl round-trips (sync/stats above) re-add showDropDown="0"; WPS
       # hides the dropdown arrow for that attribute (Excel inverts its meaning).
       # normalize must be the LAST writer of the workbook: it strips the
       # attribute via zip post-processing and self-verifies dropdowns (TSK-012).
       - name: Normalize workbook (dropdowns/style/readme)
-        run: python3 tools/validate_manifests_xlsx.py --normalize
+        run: python3 tools/generate/validate_manifests_xlsx.py --normalize
 
       - name: Regenerate manifests & catalog.md from workbook
         run: |
-          python3 tools/generate_manifests.py --excel
-          python3 tools/generate_manifests.py --excel --export-json catalogs/manifests-excel-snapshot.json
-          python3 tools/generate_manifests.py --excel --check
-          python3 tools/catalog_to_markdown.py
-          python3 tools/catalog_to_markdown.py --check
+          python3 tools/generate/generate_manifests.py --excel
+          python3 tools/generate/generate_manifests.py --excel --export-json catalogs/manifests-excel-snapshot.json
+          python3 tools/generate/generate_manifests.py --excel --check
+          python3 tools/generate/catalog_to_markdown.py
+          python3 tools/generate/catalog_to_markdown.py --check
 
       - name: Commit regeneration (skipped when nothing changed)
         run: |
