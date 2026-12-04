@@ -15,6 +15,7 @@ import argparse
 import sys
 
 from pool_build import cleanup_after_build, cleanup_history
+from pool_config import KEEP_VERSIONS  # C1：保留版本数唯一来源（config.yaml retention.keep_versions）
 
 
 def main(argv=None):
@@ -22,12 +23,12 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     h = sub.add_parser("history", help="packages API 历史版本清理（缺省 dry-run）")
-    h.add_argument("--keep", type=int, default=3, help="每组保留的最近日期版本数（默认 3）")
+    h.add_argument("--keep", type=int, default=KEEP_VERSIONS, help="每组保留的最近日期版本数（默认 %d）" % KEEP_VERSIONS)
     h.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
 
     a = sub.add_parser("after-build", help="单组构建后清理")
     a.add_argument("--group", required=True, help="组名")
-    a.add_argument("--keep", type=int, default=3, help="保留的最近日期版本数（默认 3）")
+    a.add_argument("--keep", type=int, default=KEEP_VERSIONS, help="保留的最近日期版本数（默认 %d）" % KEEP_VERSIONS)
 
     args = p.parse_args(argv)
     if args.cmd == "history":

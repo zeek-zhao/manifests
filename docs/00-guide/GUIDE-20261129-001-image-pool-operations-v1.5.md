@@ -60,7 +60,7 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 - workflow：`.github/workflows/consumer-kit.yml`（push 到自身/pool_restore.py 触发；dispatch 可手动）。
 - 产物：`ghcr.io/zeek-zhao/manifests:kit`（pool_restore.py+ctd-decoder 静态二进制+README+checksums.txt；构建后回拉校验 KIT_VERIFY_OK）。
 - 更新语义：`tools/pool_restore.py` 每次变更合入即自动重建 latest；消费者 `docker pull` 新 latest 即升级（checksums 变化属预期）。
-- 冒烟组 `smoke`（6 仓 ≤10MB，2 public+4 private）专为消费链路演练而设：`config/pool-groups.txt` 含 smoke，每次改动还原工具后建议跑一轮全流程（consume 手册 §0.1）。
+- 冒烟组 `smoke`（6 仓 ≤10MB，2 public+4 private）专为消费链路演练而设：`config/config.yaml` 的 `lists.groups` 含 smoke，每次改动还原工具后建议跑一轮全流程（consume 手册 §0.1）。
 
 ## 0. 体系总览
 
@@ -97,7 +97,7 @@ rm -rf /tmp/key-bak /tmp/restore-drill /tmp/ctd-decoder
 
 ### A3 新增组（扩池）
 
-1. **【手动】** 编辑 `config/pool-groups.txt`（组清单唯一出处，逗号分隔），如追加 `,devops`。
+1. **【手动】** 编辑 `config/config.yaml` 的 `lists.groups`（组清单唯一出处，YAML 序列），如追加 `- devops`。
 2. **【手动】** 推送 `image-pool-ghcr` 分支——该文件在 CI 触发 paths 内，推送即自动构建新组（见场景 B）。
    - 预期：Actions 出现矩阵 job `pool (devops)`；ghcr 出现 `manifests:devops-<日期>`、`manifests:devops`、`manifests:devops-meta-<日期>`、`manifests:devops-meta` 四个 tag。
 
@@ -114,7 +114,7 @@ python3 tools/validate_manifests_xlsx --check   # 【自动随 excel-sync 执行
 
 | 方式 | 触发条件 | 谁操作 |
 |---|---|---|
-| push 自动 | 推送改动命中 paths：`group-pool.yml`、`config/pool-groups.txt`、`tools/pool_*.py`、`keys/jwe.pub` | 【自动】改完推送即触发 |
+| push 自动 | 推送改动命中 paths：`group-pool.yml`、`config/config.yaml`、`tools/pool_*.py`、`keys/jwe.pub` | 【自动】改完推送即触发 |
 | workflow_dispatch | workflow 已在默认分支（main）注册后可用：`gh workflow run group-pool.yml --ref main -f groups=app,qt -f tag=my-tag` | 【手动】 |
 | workflow_call | 被其他工作流调用 | 【自动/编排】 |
 
@@ -250,7 +250,7 @@ chmod 600 .secrets/jwe-pool.key
 |---|---|---|
 | 修改仓库清单/属性 | **手动** | Excel 改后推 main（A1/A2） |
 | 快照重建与校验 | 自动 | excel-sync 工作流 |
-| 新增组 | **手动** | 改 `config/pool-groups.txt` 推送（A3） |
+| 新增组 | **手动** | 改 `config/config.yaml` 的 `lists.groups` 推送（A3） |
 | 触发组构建 | 自动为主 | push 命中 paths 即跑；手动 dispatch 可选（合 main 后） |
 | fetch/打包/加密/红线/推送/meta/对账/清理 | **自动** | group-pool.yml 全链（含失败降级跳过与 skipped 留痕） |
 | 产物下载与解密 | **手动** | 场景 C 命令 |
@@ -260,7 +260,7 @@ chmod 600 .secrets/jwe-pool.key
 
 ## 7. 场景 G：两仓联动机制（manifests ↔ ghcr）
 
-**关联链**：`catalogs/manifests.xlsx`（事实源）→excel-sync→`catalogs/manifests-excel-snapshot.json`（机器可读清单，含仓库属性/groups）→`config/pool-groups.txt`（选组）→`group-pool.yml` run→**ghcr 包** `manifests`（tag=<类型>-<YYYYMMDD> 日期版 + <类型> 固定 tag 随最新同步；回滚=拉旧日期 tag）。
+**关联链**：`catalogs/manifests.xlsx`（事实源）→excel-sync→`catalogs/manifests-excel-snapshot.json`（机器可读清单，含仓库属性/groups）→`config/config.yaml` 的 `lists.groups`（选组）→`group-pool.yml` run→**ghcr 包** `manifests`（tag=<类型>-<YYYYMMDD> 日期版 + <类型> 固定 tag 随最新同步；回滚=拉旧日期 tag）。
 
 **同步语义**：每次 run 对该组**全量重建**（取各仓当次 HEAD 快照），非增量；清单变更在下次 run 生效。
 

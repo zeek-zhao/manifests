@@ -33,6 +33,7 @@ from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_manifests as gm  # noqa: E402  (load_from_excel reuse)
+from pool_config import cred_api_token  # noqa: E402  (§4 凭证单点收口)
 
 DEFAULT_XLSX = Path("catalogs/manifests.xlsx")
 SHEET = "动态统计"
@@ -214,7 +215,7 @@ def main() -> int:
     ap.add_argument("--xlsx", type=Path, default=DEFAULT_XLSX, help="Workbook path")
     args = ap.parse_args()
 
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    token = cred_api_token()
     ctx = gm.load_from_excel(str(args.xlsx))
     repos = ctx["repositories"]
     gh_names = []

@@ -11,7 +11,8 @@ version: 1
 
 registry:
   base: https://ghcr.io            # env: GHCR_BASE（代理注入点）
-  image_repo: ghcr.io/zeek-zhao/manifests  # 派生展示；运行时以 owner.name 归一
+  # image_repo 不在此写死：由 registry.base + owner.name 派生（pool_config.IMAGE_REPO），
+  # 避免 POOL_OWNER 覆写时写死值漂移。
   timeout_token: 30                # registry token 交换（秒）
   timeout_json: 120                # manifest/list JSON（秒）
   timeout_blob: 600                # blob 大对象下载（秒）
@@ -34,6 +35,9 @@ concurrency:
 
 retry:
   backoff_seconds: [5, 15, 45, 90, 120]   # 断连指数退避（秒）
+
+build:
+  goproxy: https://proxy.golang.org,direct  # genpayload go run 代理（env GOPROXY 可覆写）
 
 lists:
   groups:                           # 原 config/pool-groups.txt（15 组，构建矩阵/list-groups）
@@ -79,13 +83,11 @@ paths:
 credentials:                        # 只写环境变量名，不写任何密钥明文
   github_api_env: GH_TOKEN          # 或 GITHUB_TOKEN（autofill/sync/stats）
   ghcr_env: GH_PAT                  # 镜像推拉/清理（需 delete:packages）
-  jwe_private_path: keys/jwe.key    # 私钥路径占位（实际私钥由用户提供，不入库）
-  jwe_private_alt: key.txt
+  # JWE 私钥路径由 --key-dir/--key 参数传入，不入配置（避免双份/误导）
 
 manifest_gen:
-  self_owner: zeek-zhao
-  use_proxy_https: true
-  quickstart_remote: github_https
+  # self_owner / use_proxy_https / quickstart_remote 的实际值来自 Excel snapshot 的 config 表，
+  # 不在本 YAML 重复声明（避免死配置误导）；仅 data_start_row 由本模块消费。
   data_start_row: 3
 
 kit:

@@ -31,6 +31,11 @@ except ImportError:
     raise SystemExit(2)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+import sys as _sys
+if str(PROJECT_ROOT / "tools") not in _sys.path:
+    _sys.path.insert(0, str(PROJECT_ROOT / "tools"))
+from pool_config import cred_api_token, cred_api_env_name  # noqa: E402  (§4 凭证单点收口)
+
 DEFAULT_XLSX = PROJECT_ROOT / "catalogs" / "manifests.xlsx"
 API = "https://api.github.com"
 
@@ -77,9 +82,9 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="report actions without saving")
     args = parser.parse_args()
 
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    token = cred_api_token()
     if not token:
-        print("GH_TOKEN/GITHUB_TOKEN not set")
+        print("%s not set" % cred_api_env_name())
         return 2
 
     wb = load_workbook(args.xlsx)

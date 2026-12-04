@@ -16,7 +16,7 @@
   @SC-M19-02
   场景: kit workflow 动态查询组清单
     当 检查 consumer-kit workflow 文本
-    那么 含 "tags/list" 且含 "pool-groups.txt" 且含 "可用镜像清单"
+    那么 含 "tags/list" 且含 "config.yaml" 且含 "可用镜像清单"
 
   @SC-M19-03
   场景: manifest 使用手册移除直接下载教程

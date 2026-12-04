@@ -32,7 +32,7 @@ import urllib.error
 from pathlib import Path
 
 from pool_config import (GHCR_BASE, OWNER, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC,
-                         BACKOFF_SECONDS, RESTORE_JOBS, DECODER as DEFAULT_DECODER)
+                         BACKOFF_SECONDS, RESTORE_JOBS, DECODER as DEFAULT_DECODER, lfs_repos, cred_ghcr_token)
 
 # F-48：urlopen timeout 只管连接建立，body 读取可无限挂死（openharmony 大 blob 实证 20min 零进度）——
 # 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
@@ -87,8 +87,9 @@ def ghcr_token(image_repo):
     try:
         return _registry_token(url)
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403) and os.environ.get("GH_PAT"):
-            basic = base64.b64encode((OWNER + ":%s" % os.environ["GH_PAT"]).encode()).decode()
+        _pat = cred_ghcr_token()
+        if e.code in (401, 403) and _pat:
+            basic = base64.b64encode((OWNER + ":%s" % _pat).encode()).decode()
             req = urllib.request.Request(url, headers={"Authorization": "Basic %s" % basic})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.load(resp)["token"], "pat"
@@ -445,8 +446,9 @@ def _restore_one(args, repo):
     try:
         last_exc = None
         # F-47：36 仓全克隆长跑下 ghcr CDN 断连常态化（final11/12 实证 27/36、7/36 随机炸），
-        # 3 次×5s 线性退避不够——改 5 次指数退避（C-3：序列取自 config.yaml，默认 5/15/45/90/120s）
-        _backoff = tuple(BACKOFF_SECONDS) or (5, 15, 45, 90, 120)
+        # 3 次×5s 线性退避不够——改 5 次指数退避；序列取自 config.yaml retry.backoff_seconds
+        # （YAML 缺失时 pool_config 内置默认 (5, 15, 45, 90, 120)），本处不再重复兜底。
+        _backoff = tuple(BACKOFF_SECONDS)
         for attempt, backoff in enumerate(_backoff):
             try:
                 repo_path, pools_man, entry, tar_p = fetch_repo_tar(
@@ -495,10 +497,9 @@ def _restore_one(args, repo):
                 fh.write("manifest-branch: %s\n" % (getattr(args, "manifest_branch", "") or "（未指定）"))
             fh.write("%s -> projects/%s HEAD=%s\n" % (repo, rel, (got or "none")[:12]))
     # 审计 P1-7：还原后 LFS OID 对账（白名单驱动；空白名单跳过）
-    _wl_file = Path(__file__).resolve().parent.parent / "config" / "pool-lfs-whitelist.txt"
-    if _wl_file.exists() and args.out:
+    if args.out:
         import pool_lfs
-        _wl = pool_lfs.parse_whitelist(_wl_file.read_text(encoding="utf-8"))
+        _wl = pool_lfs.parse_whitelist(lfs_repos())  # config.yaml lists.lfs_repos
         if _wl:  # 白名单声明存在 LFS 组即对账（还原产物跨组扁平 projects/，不按组过滤）
             _projects = Path(args.out) / "projects"
             _local = {}

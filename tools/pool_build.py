@@ -37,7 +37,8 @@ from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
 from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
 
 from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BIG_REPO_MB, BUILD_CTX,
-                         JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH)
+                         JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH,
+                         lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name)
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
 
@@ -59,9 +60,9 @@ def sh(cmd, env=None, cwd=None, capture=False):
 
 
 def gh_pat():
-    tok = os.environ.get("GH_PAT", "").strip()
+    tok = cred_ghcr_token()
     if not tok:
-        raise RuntimeError("环境变量 GH_PAT 未设置（凭据只走环境变量）")
+        raise RuntimeError("环境变量 %s 未设置（凭据只走环境变量）" % cred_ghcr_env_name())
     return tok
 
 
@@ -281,7 +282,7 @@ def stage_build(args, entries, image):
 # ---------------------------------------------------------------- LFS 对象镜像（审计 P1-7）
 
 def stage_lfs(args, entries, image):
-    """LFS 对象镜像构建（白名单驱动）：config/pool-lfs-whitelist.txt 登记该组仓才执行。
+    """LFS 对象镜像构建（白名单驱动）：config.yaml lists.lfs_repos 登记该组仓才执行。
 
     登记仓在构建侧 bare 上 git lfs fetch --all 拉全对象 → pool_lfs.objects_manifest
     生成 lfs-manifest.json → 与对象 tar 一起打入 <image>-lfs（FROM scratch 单层）。
@@ -293,8 +294,7 @@ def stage_lfs(args, entries, image):
     DSN-20261129-001 §6：白名单登记有效仓 → STAGES 增加 "lfs" → BDD 往返用例。
     """
     import pool_lfs
-    wl_file = Path(__file__).resolve().parent.parent / "config" / "pool-lfs-whitelist.txt"
-    wl = pool_lfs.parse_whitelist(wl_file.read_text(encoding="utf-8")) if wl_file.exists() else []
+    wl = pool_lfs.parse_whitelist(lfs_repos())  # config.yaml lists.lfs_repos
     mine = [w for w in wl if w["group"] == args.group]
     if not mine:
         print("LFS_SKIP 组 %s 无 LFS 白名单登记" % args.group)
@@ -430,7 +430,7 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
         # go run 的 CWD 在 imgcrypt 树内，descriptor/out 必须传绝对路径
         sh(["go", "run", go_file, "--descriptor", str(djson.resolve()),
             "--out", str(out.resolve())],
-           env={"GOPROXY": os.environ.get("GOPROXY", "https://proxy.golang.org,direct")},
+           env={"GOPROXY": os.environ.get("GOPROXY", GOPROXY)},  # C2：默认取 config，env 可覆写
            cwd=go_cwd)
     mlines = ["FROM scratch", "COPY payloads/ payloads/"]
     (ctx / "Dockerfile.meta").write_text("\n".join(mlines) + "\n", encoding="utf-8")
@@ -727,9 +727,9 @@ def cleanup_history(keep=3, dry_run=True, token=None):
     import re
     import urllib.error
     import urllib.request
-    tok = (token or os.environ.get("GH_PAT") or "").strip()
+    tok = (token or cred_ghcr_token() or "").strip()
     if not tok:
-        raise RuntimeError("环境变量 GH_PAT 未设置（packages API 清理需要 delete:packages）")
+        raise RuntimeError("环境变量 %s 未设置（packages API 清理需要 delete:packages）" % cred_ghcr_env_name())
     api = "https://api.github.com"
     headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
 

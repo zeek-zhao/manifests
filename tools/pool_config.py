@@ -38,7 +38,7 @@ TIMEOUT_SYNC = int(_g("registry", "timeout_sync", 300))     # registry 副通道
 
 # --- Owner / 镜像仓库（TSK-034 N5：owner 单一来源）---
 OWNER = os.environ.get("POOL_OWNER") or _g("owner", "name", "zeek-zhao")  # env POOL_OWNER 可覆写；脚本/镜像名/basic auth 共用
-IMAGE_REPO = _g("registry", "image_repo", None) or ("ghcr.io/" + OWNER + "/manifests")  # 组池镜像 repo 全名
+IMAGE_REPO = "ghcr.io/" + OWNER + "/manifests"  # F1：统一由 owner 派生，不再读写死的 registry.image_repo
 
 # --- 历史保留 ---
 KEEP_VERSIONS = int(_g("retention", "keep_versions", 3))     # cleanup_history 每组保留版本数（用户拍板：keep=3）
@@ -49,6 +49,7 @@ RESTORE_JOBS = int(_g("concurrency", "restore_jobs", 4))
 MIRROR_JOBS = int(_g("concurrency", "mirror_jobs", 4))
 REPO_SYNC_J = int(_g("concurrency", "repo_sync_j", 4))
 BACKOFF_SECONDS = tuple(_g("retry", "backoff_seconds", (5, 15, 45, 90, 120)))  # 断连指数退避（秒）
+GOPROXY = _g("build", "goproxy", "https://proxy.golang.org,direct")  # go run 代理（env GOPROXY 可覆写）
 
 # --- 路径（C-1：集中出处）---
 WORKBOOK = _g("paths", "workbook", "catalogs/manifests.xlsx")
@@ -60,16 +61,35 @@ DECODER = _g("paths", "decoder", "ctd-decoder")
 CONTAINERD_SOCKET = _g("paths", "containerd_socket", "/run/pool/containerd.sock")
 CTR_ENC = _g("paths", "ctr_enc", "ctr-enc")
 
-# --- 凭证环境变量名（C-1：只写变量名，不写明文）---
+# --- 凭证环境变量名（§4：只写变量名，不写明文；访问器见下方 cred_* 函数）---
 CRED_GITHUB_API_ENV = _g("credentials", "github_api_env", "GH_TOKEN")
 CRED_GHCR_ENV = _g("credentials", "ghcr_env", "GH_PAT")
-JWE_PRIVATE_PATH = _g("credentials", "jwe_private_path", "keys/jwe.key")
 
-# --- 清单生成参数（C-1：snapshot config 默认值的集中出处）---
+
+# --- 凭证访问器（§4：凭证读取单点收口；只认环境变量，不写明文）---
+def cred_ghcr_env_name():
+    """GHCR 推拉/清理所需凭证的环境变量名（如 GH_PAT）。"""
+    return CRED_GHCR_ENV
+
+
+def cred_ghcr_token():
+    """GHCR 凭证值（从 credentials.ghcr_env 声明的环境变量读取）。"""
+    return os.environ.get(CRED_GHCR_ENV, "").strip()
+
+
+def cred_api_env_name():
+    """GitHub REST API 凭证的环境变量名提示（主 GH_TOKEN，兜底 GITHUB_TOKEN）。"""
+    return "%s（或 GITHUB_TOKEN）" % CRED_GITHUB_API_ENV
+
+
+def cred_api_token():
+    """GitHub REST API 凭证值（主 GH_TOKEN，兜底 GITHUB_TOKEN）。"""
+    return (os.environ.get(CRED_GITHUB_API_ENV) or os.environ.get("GITHUB_TOKEN") or "").strip()
+
+# --- 清单生成参数（snapshot config 默认值的集中出处）---
+# 注：self_owner / use_proxy_https / quickstart_remote 的实际值来自 Excel snapshot 的
+# config 表（generate_manifests.py 读 snapshot），不经本模块，故不在 YAML 重复声明。
 DATA_START_ROW = int(_g("manifest_gen", "data_start_row", 3))
-MANIFEST_SELF_OWNER = _g("manifest_gen", "self_owner", "zeek-zhao")
-MANIFEST_USE_PROXY_HTTPS = bool(_g("manifest_gen", "use_proxy_https", True))
-MANIFEST_QUICKSTART_REMOTE = _g("manifest_gen", "quickstart_remote", "github_https")
 
 
 # --- 清单访问（C-1/C-2：4 txt 并入 YAML；函数与 txt 兼容副本同源）---

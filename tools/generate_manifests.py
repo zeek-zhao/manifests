@@ -13,11 +13,7 @@ except ImportError:  # pragma: no cover - excel mode is optional
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CATALOGS_DIR = PROJECT_ROOT / "catalogs"
-MANIFEST_ROOT = PROJECT_ROOT / "manifests"
-DEFAULT_XLSX = CATALOGS_DIR / "manifests.xlsx"
-DEFAULT_SNAPSHOT = CATALOGS_DIR / "manifests-excel-snapshot.json"
-SNAPSHOT_NAME = DEFAULT_SNAPSHOT.name
+CATALOGS_DIR = PROJECT_ROOT / "catalogs"  # --catalogs-dir 默认值（C4：MANIFEST_ROOT/DEFAULT_XLSX/DEFAULT_SNAPSHOT/SNAPSHOT_NAME 旧定义已删，统一由下方 config 注入）
 DEFAULT_PROTOCOL = "https"
 
 # 审计 P0-2/D3：project 渲染下沉共享层 pool_manifest.py（构建/还原两侧单一实现）

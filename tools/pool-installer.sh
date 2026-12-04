@@ -192,6 +192,7 @@ else
       echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
       # M32/K-5：GitHub PAT 只用于拉私有包/克隆 manifest/回推——与解加密层的 JWE 私钥不同，分层说明。
       # （ghcr 匿名 token 拉私有包 403）——未注入 GH_PAT 时交互必问（屏蔽回显）
+      # §4：GH_PAT 变量名由 config.yaml credentials.ghcr_env 声明，脚本侧沿用该约定（shell 不解析 YAML）。
       if [ -z "${GH_PAT:-}" ]; then
         echo "【凭证二 / GitHub PAT】仅用于拉私有包、克隆 manifest 仓与回推代码；与解加密层的 JWE 私钥(jwe.key)不同、不可互换。"
         printf "请输入 GitHub PAT（访问私有仓必需；回车=仅还原公开仓）: "

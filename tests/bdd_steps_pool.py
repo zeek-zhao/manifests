@@ -26,6 +26,7 @@ if str(_TOOLS) not in sys.path:
 from bdd_runner import step  # noqa: E402
 
 import pool_build  # noqa: E402
+import pool_config  # noqa: E402
 import pool_lfs  # noqa: E402
 from pool_build import load_group, pure_name, redline_check, repo_url  # noqa: E402
 import pool_mirror  # noqa: E402
@@ -564,8 +565,7 @@ def given_snapshot_groups(ctx, payload):
 
 @step("when", r"读取组清单文件")
 def when_read_groups(ctx):
-    txt = (_ROOT / "config" / "pool-groups.txt").read_text(encoding="utf-8")
-    _M19["file_groups"] = [x.strip() for x in txt.replace(",", "\n").split() if x.strip() and not x.startswith("#")]
+    _M19["file_groups"] = pool_config.groups()  # config.yaml lists.groups（唯一权威源）
 
 @step("then", r"README 含 \"(.+)\" 且组 app 行含 \"(.+)\"")
 def then_readme_list(ctx, kw, row):
@@ -1006,8 +1006,9 @@ def then_result(ctx, expected):
 
 @step("when", r"读取仓库默认代理列表")
 def when_default_mirrors(ctx):
-    ctx["default_mirrors"] = installer_mod.parse_mirrors(
-        (_ROOT / "config" / "pool-mirrors.txt").read_text(encoding="utf-8"))
+    # 由 pool_config.proxy_candidates()（YAML）还原为 "host desc" 文本，复用 parse_mirrors 断言口径
+    _proxy_txt = "\n".join("%s %s" % (h, d) for h, d in pool_config.proxy_candidates())
+    ctx["default_mirrors"] = installer_mod.parse_mirrors(_proxy_txt)
 
 
 @step("then", r"含条目 (\S+) 且位于首位")
@@ -1894,10 +1895,7 @@ def then_matrix_exact(ctx, matrix_json, tag):
 def then_matrix_from_file(ctx):
     import datetime
     import os
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    text = open(os.path.join(root, "config", "pool-groups.txt"), encoding="utf-8").read()
-    want = [g.strip() for line in text.splitlines()
-            for g in line.split("#", 1)[0].strip().split(",") if g.strip()]
+    want = pool_config.groups()  # config.yaml lists.groups（唯一权威源）
     assert ctx["cm"]["matrix"] == {"group": want}, "matrix 未覆盖配置文件全部组"
     assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
         "tag 非当日 UTC: %s" % ctx["cm"]["tag"]

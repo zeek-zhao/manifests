@@ -27,6 +27,10 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "tools"))
+from pool_config import cred_api_token  # noqa: E402  (§4 凭证单点收口)
+
 DEFAULT_XLSX = REPO_ROOT / "catalogs" / "manifests.xlsx"
 DATA_START_ROW = 3
 API = "https://api.github.com/repos/{}"
@@ -34,8 +38,7 @@ LANG_MAP = {"c++": "c/c++", "javascript": "nodejs", "typescript": "nodejs"}
 
 
 def _token() -> str:
-    import os
-    return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    return cred_api_token()
 
 
 def _fetch(full_name: str, token: str) -> dict | None:

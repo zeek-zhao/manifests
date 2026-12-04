@@ -162,7 +162,7 @@ git clone file://$(pwd)/mirror/<仓>.git
 
 ### 3.6 大仓独立镜像（D3，浅仓）
 
-超过 500MB 的仓库不进组池，按 `config/pool-big-whitelist.txt` 单独构建为
+超过 500MB 的仓库不进组池，按 `config/config.yaml` 的 `lists.big_repos` 单独构建为
 `manifests:<组>-<仓>-big[-<YYYYMMDD>]`（如 `manifests:robot-apollo-big`）。
 
 浅仓语义：仅含 default 分支当前版本（depth-1 单分支），**无历史、无其他分支**；
@@ -194,7 +194,7 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/manifests/image-pool-ghcr
 
 交互要点与预期行为：
 1. 环境自检：docker/curl/git/python3 缺失即提示（git 仅落位需要）；
-2. 代理探测：ghcr.io 直连失败时弹出候选菜单（ghcr.nju.edu.cn / docker.m.daocloud.io / ghfast.top / docker.1ms.run，与 `config/pool-mirrors.txt` 同源）。**实测结论（诚实标注）**：API 直拉通道对 ghcr 代理站为"尽力而为"（daocloud ghcr 域（ghcr.m.daocloud.io）对本项目镜像当前回源 500、nju 不支持 owner 路径），**直连为首选**；代理菜单保留作尝试入口，亦可 `GHCR_BASE=https://<mirror>` 显式指定（token realm 自动发现已支持）；
+2. 代理探测：ghcr.io 直连失败时弹出候选菜单（ghcr.nju.edu.cn / docker.m.daocloud.io / ghfast.top / docker.1ms.run，与 `config/config.yaml` 的 `lists.proxy_candidates` 同源）。**实测结论（诚实标注）**：API 直拉通道对 ghcr 代理站为"尽力而为"（daocloud ghcr 域（ghcr.m.daocloud.io）对本项目镜像当前回源 500、nju 不支持 owner 路径），**直连为首选**；代理菜单保留作尝试入口，亦可 `GHCR_BASE=https://<mirror>` 显式指定（token realm 自动发现已支持）；
 3. 动态列仓：`pool_restore.py --list` 输出组/仓/用途/加密标记（用途=构建时 manifest `purpose` 字段，旧构建显示"（用途未登记）"）；
 4. 勾选：回车=全选"我的仓库"（zeek-zhao 命名空间）；支持 `1,3-5` 选段；
 5. 密钥：加密仓提示密钥来源=**管理者的备份仓库**（带外获取 jwe.key 后置于 pool-tools/ 目录）；
@@ -226,4 +226,4 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/manifests/image-pool-ghcr
 - 镜像池唯一包：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta*` 载荷 + `kit` 套件）。
 - 组全集（15 组，M19 起全量）：ai app blog devops esp linux log openharmony qt raspberrypi rk robot smoke tools vue。
   查询方式：①kit 内 README「可用镜像清单」节（构建时自 ghcr 实时生成）；②`curl https://ghcr.io/v2/zeek-zhao/manifests/tags/list`（需 token 交换）；③还原/落位后读 `pools-manifest.json`（各组内仓清单）。
-- LFS 内容：**仅指针随池，不含对象**（TSK-034 N2 方案 A 降级）。`manifests:<组>-<仓>-lfs` 对象镜像与 `pool_restore.py --lfs` 回填为**预留能力**（构建侧 stage_lfs 未接入调度，当前不产出；消费侧白名单对账逻辑已就绪，空白名单自动跳过）。规划见 DSN-20261129-001；白名单 `config/pool-lfs-whitelist.txt`。
+- LFS 内容：**仅指针随池，不含对象**（TSK-034 N2 方案 A 降级）。`manifests:<组>-<仓>-lfs` 对象镜像与 `pool_restore.py --lfs` 回填为**预留能力**（构建侧 stage_lfs 未接入调度，当前不产出；消费侧白名单对账逻辑已就绪，空白名单自动跳过）。规划见 DSN-20261129-001；白名单 `config/config.yaml` 的 `lists.lfs_repos`。

@@ -8,6 +8,8 @@
 """
 from pathlib import Path
 
+import pool_config
+
 HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线）
 ======================================================
 前提：python3.10+（纯标准库）；还原 private 仓库需 JWE 私钥（管理员离线分发）。
@@ -78,12 +80,10 @@ def render_readme(groups, date_tag=""):
     lines.append("")
     lines.append("")
     lines.append("  大仓独立镜像（D3，浅仓：仅 default 分支当前版本）：")
-    wl = Path("config/pool-big-whitelist.txt")
-    big = [ln.strip() for ln in (wl.read_text().splitlines() if wl.exists() else [])
-           if ln.strip() and not ln.strip().startswith("#")]
+    big = pool_config.big_repos()  # config.yaml lists.big_repos（原 pool-big-whitelist.txt）
     if big:
         for ln in big:
-            g, _, rp = ln.partition(":")
+            g, _, rp = str(ln).partition(":")
             pure = rp.rsplit("/", 1)[-1].replace(".git", "")
             lines.append("  manifests:%-14s 浅仓本体（shallow，无需解密）" % ("%s-%s-big" % (g, pure)))
     else:
