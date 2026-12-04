@@ -1,9 +1,9 @@
-# GUIDE-20261128-017-pool-consume-v1.3
+# GUIDE-20261128-017-pool-consume-v1.9
 
 | 文档属性 | 内容 |
 |---|---|
-| 编号 | GUIDE-20261128-017-pool-consume-v1.3 |
-| 版本 | v1.8（2026-11-29）：新增 4.5 零克隆快速安装章（pool-installer.sh/GHCR_BASE 通道/密钥提示/落位询问）；沿用 v1.7 版本号归一 |（文件名 v1.6 与内容版本 v1.3 漂移，本轮归一）+新增 D3 大仓独立镜像消费节（M20） |
+| 编号 | GUIDE-20261128-017-pool-consume-v1.9 |
+| 版本 | v1.9（2026-12-04）：LFS 行口径修正（TSK-034 N2 方案 A 降级，纠正不存在的 --lfs 参数表述）；文件名/标题/编号三处版本归一。原 v1.8（2026-11-29）：4.5 零克隆快速安装章（M23）+D3 大仓独立镜像消费节（M20）；v1.7 版本号归一 |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 组镜像池消费侧（DSN-20261128-017-v1.0） |
@@ -219,9 +219,10 @@ curl -fsSL https://raw.githubusercontent.com/zeek-zhao/manifests/image-pool-ghcr
 | v1.3 | 2026-11-29 | 新增「3.5 仓库本体落位」：git-mirror 布局 + pool_mirror 落位/repo XML 工作流（M15） |
 | v1.7 | 2026-11-29 | 版本号归一
 | v1.8 | 2026-11-29 | 新增「4.5 零克隆快速安装」：pool-installer.sh 六步交互、GHCR_BASE+realm 通道、密钥来源提示、落位询问（M23） |（v1.3 后文件名已递进至 v1.6 但头/变更记录未同步——治理漂移修正）；新增「3.6 大仓独立镜像（D3 浅仓）」：big 镜像消费方式与 shallow 语义（M20） |
+| v1.9 | 2026-12-04 | LFS 行口径修正（TSK-034 N2 方案 A）：明确「仅指针随池，不含对象」，-lfs 镜像与 --lfs 回填（该参数并不存在）改为预留能力表述；文件名同步递增至 v1.9（本轮归一） |
 ## 可用镜像清单（与 kit 内 README 一致，M19）
 
 - 镜像池唯一包：`ghcr.io/zeek-zhao/manifests`（tag = `<组>` 固定 + `<组>-<YYYYMMDD>` 日期 + `<组>-meta*` 载荷 + `kit` 套件）。
 - 组全集（15 组，M19 起全量）：ai app blog devops esp linux log openharmony qt raspberrypi rk robot smoke tools vue。
   查询方式：①kit 内 README「可用镜像清单」节（构建时自 ghcr 实时生成）；②`curl https://ghcr.io/v2/zeek-zhao/manifests/tags/list`（需 token 交换）；③还原/落位后读 `pools-manifest.json`（各组内仓清单）。
-- LFS 内容镜像（白名单制）：`manifests:<组>-<仓>-lfs`（对象 OID=sha256 对账，`pool_restore.py --lfs` 回填）；白名单 `config/pool-lfs-whitelist.txt`。
+- LFS 内容：**仅指针随池，不含对象**（TSK-034 N2 方案 A 降级）。`manifests:<组>-<仓>-lfs` 对象镜像与 `pool_restore.py --lfs` 回填为**预留能力**（构建侧 stage_lfs 未接入调度，当前不产出；消费侧白名单对账逻辑已就绪，空白名单自动跳过）。规划见 DSN-20261129-001；白名单 `config/pool-lfs-whitelist.txt`。

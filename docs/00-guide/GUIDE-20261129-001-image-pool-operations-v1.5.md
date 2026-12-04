@@ -1,9 +1,9 @@
-# GUIDE-20261129-001-image-pool-operations-v1.4
+# GUIDE-20261129-001-image-pool-operations-v1.5
 
 | 文档属性 | 内容 |
 |---|---|
-| 编号 | GUIDE-20261129-001-image-pool-operations-v1.2 |
-| 版本 | v1.4（2026-11-29）：新增「密钥备份与恢复演练」小节（审计 H1）；补记 v1.2/v1.3（变更表漂移修正）。原 v1.2（git-mirror 布局与 pool_mirror，M15）原 v1.1（密钥全生命周期/kit/smoke） |
+| 编号 | GUIDE-20261129-001-image-pool-operations-v1.5 |
+| 版本 | v1.5（2026-12-04）：GitHub 凭证变量说明节（TSK-034 N8）；locked.xml 双层锁留档（N7）；文件名/标题/编号三处版本归一。原 v1.4（2026-11-29）：密钥备份与恢复演练（审计 H1）；补记 v1.2/v1.3。原 v1.2（git-mirror 布局与 pool_mirror，M15）原 v1.1（密钥全生命周期/kit/smoke） |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 待用户审核 |
 | 状态 | 生效中 |
 | 适用 | manifests 仓库组镜像池全流程（使用者 / 管理者操作手册；分支 image-pool-ghcr） |
@@ -23,6 +23,15 @@
 | 泄漏处置 | 视同全量重推：立即轮换（上一步骤）+评估泄漏窗口内被下载的镜像，必要时组镜像下架（ghcr 包 settings） | 新私钥仅新分发名单持有 |
 
 注意：轮换=新 tag 全量重推（旧 tag 仍绑旧公钥 annotations），不改动已发布 tag。
+
+### GitHub 凭证变量说明（TSK-034 N8：两套变量名，语义不同勿混用）
+
+| 变量 | 用途 | 使用方 |
+|---|---|---|
+| `GH_PAT` | ghcr 镜像拉取/推送/清理（registry token 交换、basic auth、packages API 删除） | pool_build、pool_restore、pool-installer.sh、group-pool.yml |
+| `GH_TOKEN` / `GITHUB_TOKEN` | GitHub REST API（仓库清单 autofill、自同步、统计） | autofill_repos、sync_self_repos、stats_report |
+
+两者均为 PAT，但权限集不同（ghcr write:packages vs repo 读）；配错变量时症状为 401/403 且报错域不同（ghcr.io vs api.github.com）。
 
 ### 密钥备份与恢复演练（审计 H1，季度一次）
 私钥单点=全部 private 池永久不可解（密文公开可下载）。备份至少 2 份离线介质并按季演练：
@@ -126,6 +135,11 @@ gh run watch   # 或网页 Actions 页
 
 # 4.（手动）确认产物
 # 预期：ghcr.io/zeek-zhao/manifests:<组>-<YYYYMMDD> 与 :run-<N>-meta 两个新 tag
+#
+# locked.xml（TSK-034 N7 留档确认，设计如此）：入库 manifests/*.xml 的 revision 恒为
+# refs/heads/<branch>（锁分支）；40 位 SHA 锁定由构建期 build_locked_xml 随 -meta
+# 载荷镜像尾层分发（pool_build.py build_locked_xml），运行时还原侧按 locked.xml 校验，
+# 不入库 manifests/ —— 两层锁：日常引用锁分支，复现审计锁 SHA。
 ```
 
 ### B2 失败处理
@@ -291,3 +305,4 @@ chmod 600 .secrets/jwe-pool.key
 | v1.2 | 2026-11-29 | git-mirror 布局与 pool_mirror 落位工具（M15） |
 | v1.3 | 2026-11-29 | 单一 manifests 镜像+类型+日期双 tag 体系（M17）；旧 manifests-pool-* 五包删除 |
 | v1.4 | 2026-11-29 | 密钥备份与恢复演练小节（审计 H1）；变更表漂移修正（本表补记 v1.2/v1.3） |
+| v1.5 | 2026-12-04 | GitHub 凭证变量说明节（TSK-034 N8：GH_PAT vs GH_TOKEN/GITHUB_TOKEN）；locked.xml 双层锁留档（N7）；文件名同步递增至 v1.5（本轮归一） |

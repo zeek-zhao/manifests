@@ -218,3 +218,12 @@
 ### A20.10 F-58 二轮：消歧分隔符 __（2026-12-03）
 - 首版消歧 name 含斜杠 → stage_fetch open pools/robot/huchunxu/ros_21_tutorials.tar.tmp 父目录缺失失败（group-pool@a387ed5）。
 - 修复：消歧名分隔符改 __（huchunxu__ros_21_tutorials）；robot 20 条全唯一且无斜杠；SC-M35-11 断言同步；BDD 100/100、ruff 0、pre-commit 11 hooks 绿。TSK-033 v1.3。
+
+### A20.11 M39：基线复核整改 N1~N9（2026-12-04）
+- 输入《manifests-main最新基线复核报告》（main @ 975fbd5）+ 实码复核（ghcr 实际 @ fca6d29c，报告 3e9b954 过时；结论「main 已包含」成立）。任务书 TSK-20261204-034。
+- MS-1（N1+N6）：e2e-smoke.yml:51/53 断言改 origin 口径（:52/:55 核实无需改——XML 落 root 根、shutil.move 单份拷贝语义）；pool_mirror.py --flat help 与 usage 产物行改 origin 口径；fixture BAT 四断言全过（DIR_OK/XML_NAME_OK/XML_ROOT_ROOT_OK/MOVE_OK）。
+- MS-2：ci.yml 增两步 unittest（tests 需 PYTHONPATH=tools；tools/tests 首次进主门禁，N9）；tools/pool_cleanup.py CLI 下沉（history 缺省 dry-run+--execute / after-build），group-pool.yml 两处内联 python 清零（N4）；pool_config.OWNER/IMAGE_REPO 单一来源（POOL_OWNER env 可覆写），6 脚本 17 处代码引用替换（其余 18 处为注释/usage/示例固定值保留，N5）。
+- MS-3：N2 方案 A 降级（用户确认）——stage_lfs docstring 标注预留+未接入 STAGES；GUIDE-017 LFS 行改「仅指针随池，不含对象」（顺带纠正不存在的 --lfs 参数表述）；operations GUIDE 增 GH_PAT vs GH_TOKEN/GITHUB_TOKEN 凭证说明节（N8）+locked.xml 双层锁留档（N7）；两 GUIDE 文件名/标题/编号/变更表四处版本递增归一（v1.9/v1.5，引用 3 处同步）。
+- BDD 101/101（新增 SC-M35-12 pool_cleanup CLI 防回归）；ruff 0；离线全套（一致性门禁/快照/md 内链/py_compile）绿。
+- F-59 教训：docstring 追加说明时 old_string 未含闭合 """，new_string 又带一个 → 双闭合引号使字符串定界错位，异常延迟到 80 行后才报 SyntaxError；对策：改动 docstring 必须把闭合引号行纳入 old/new 配对。
+- F-60 教训：GUIDE 变更记录加版本行会触发 SC-M21-01 三处一致校验（文件名/头部/变更末行）——版本递增必须四处同步（文件重命名+标题+编号行+版本行），引用（README/pool_kit）一并更新。

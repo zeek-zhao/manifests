@@ -18,7 +18,7 @@
 
   python3 tools/pool_mirror.py --from-restore restore/smoke --mirror-root ~/mirror [--flat]
 
-产物：<mirror-root>/[<组>/]<仓>.git + mirror-manifest[-<组>].txt + pool-manifest.xml
+产物：<mirror-root>/[<组>/]<owner>/<仓>.git（origin 口径）+ mirror-manifest[-<组>].txt + pool-manifest.xml
 （repo init -u 该 XML 后 repo sync --local-only 即全离线；无 git 环境跳过 HEAD 校验与复用判定，按全量重建。）
 """
 
@@ -36,14 +36,14 @@ from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
 from pool_registry import PoolError  # P2-8 领域异常基类
-from pool_config import GHCR_BASE  # 下载/解密/对账唯一实现
+from pool_config import GHCR_BASE, OWNER  # 下载/解密/对账唯一实现
 
 
 def _get_pools_man(image):
     """仅拉取尾层 pools-manifest.json（决定目标集合与格式校验）。"""
     from pool_restore import ghcr_token, http_json, http_blob
     _host = GHCR_BASE.split("://", 1)[1]
-    full = image if "://" in image or image.count("/") >= 2 else _host + "/zeek-zhao/" + image
+    full = image if "://" in image or image.count("/") >= 2 else _host + "/" + OWNER + "/" + image
     repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
     ref = full.rsplit(":", 1)[1]
     tok, mode = ghcr_token(repo_path)
@@ -135,7 +135,7 @@ def main(argv=None):
     p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
     p.add_argument("--mirror-root", required=True, help="本地 mirror 池根目录")
     p.add_argument("--flat", action="store_true",
-                   help="平铺布局 <root>/<仓>.git（缺省为 <root>/<组>/<仓>.git）")
+                   help="平铺布局 <root>/<owner>/<仓>.git（origin 口径；缺省为 <root>/<组>/<owner>/<仓>.git）")
     p.add_argument("--fetch-base", default=None,
                    help="生成 XML 的 remote fetch 前缀（缺省 file://<mirror-root 实路径>/）")
     p.add_argument("--xml-out", default=None, help="repo XML 输出路径（缺省 <root>/pool-manifest.xml）")

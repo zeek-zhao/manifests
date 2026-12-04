@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""pool_cleanup.py — ghcr 历史版本与构建后清理 CLI（TSK-034 N4：workflow 内联 python 下沉）。
+
+子命令：
+  history      packages API 历史版本清理（TSK-032 cleanup_history）；
+               缺省 dry-run 只打印计划，--execute 才真删（kit 稳定 tag 保护、组日期 keep=N、stray 全删）
+  after-build  单组构建后清理（TSK-032 cleanup_after_build）：组过期日期 tag prune + ghcr stray extra tag prune
+
+示例：
+  python3 tools/pool_cleanup.py history --keep 3            # dry-run
+  python3 tools/pool_cleanup.py history --keep 3 --execute  # 真删
+  python3 tools/pool_cleanup.py after-build --group smoke
+"""
+import argparse
+import sys
+
+from pool_build import cleanup_after_build, cleanup_history
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="ghcr 清理 CLI（TSK-034 N4）")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    h = sub.add_parser("history", help="packages API 历史版本清理（缺省 dry-run）")
+    h.add_argument("--keep", type=int, default=3, help="每组保留的最近日期版本数（默认 3）")
+    h.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
+
+    a = sub.add_parser("after-build", help="单组构建后清理")
+    a.add_argument("--group", required=True, help="组名")
+    a.add_argument("--keep", type=int, default=3, help="保留的最近日期版本数（默认 3）")
+
+    args = p.parse_args(argv)
+    if args.cmd == "history":
+        cleanup_history(keep=args.keep, dry_run=not args.execute)
+    else:
+        cleanup_after_build(args.group, keep=args.keep)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

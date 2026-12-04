@@ -48,9 +48,9 @@ jobs:
           python3 /tmp/kit/pool_mirror.py --from-restore /tmp/drill \
             --mirror-root /tmp/mirror --flat | tee /tmp/mirror.log
           grep -q "MIRROR_OK product-sample" /tmp/mirror.log || { echo "落位未复用还原产物"; cat /tmp/mirror.log; exit 1; }
-          test -d /tmp/mirror/product-sample.git
+          test -d /tmp/mirror/zeek-zhao/product-sample.git
           test -f /tmp/mirror/pool-manifest.xml
-          grep -q 'name="product-sample.git"' /tmp/mirror/pool-manifest.xml
+          grep -q 'name="zeek-zhao/product-sample.git"' /tmp/mirror/pool-manifest.xml
           test ! -e /tmp/drill/projects/zeek-zhao/product-sample.git || { echo "双份拷贝未消除"; exit 1; }
           # 二次运行应 SKIP_MIRROR（同 HEAD 复用；还原产物保留原地提示）
           python3 /tmp/kit/pool_mirror.py --image manifests:smoke --meta manifests:smoke-meta \

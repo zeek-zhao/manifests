@@ -63,7 +63,7 @@ Q2  --repo 报"位于加密层，还原需 --key"？
 A2  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
     --key <私钥> --decoder ./ctd-decoder 再执行。
 
-完整文档：manifests 仓库 docs/00-guide/GUIDE-20261128-017-pool-consume-v1.8.md
+完整文档：manifests 仓库 docs/00-guide/GUIDE-20261128-017-pool-consume-v1.9.md
 """
 
 

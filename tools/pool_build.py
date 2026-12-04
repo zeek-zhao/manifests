@@ -36,7 +36,7 @@ from pathlib import Path
 from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
 from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
 
-from pool_config import GHCR_BASE
+from pool_config import GHCR_BASE, IMAGE_REPO, OWNER
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
 
@@ -83,7 +83,7 @@ def repo_url(entry):
     host = host_of(entry.get("platform"))
     raw = str(entry.get("origin") or entry.get("name") or "").strip("/")
     if "/" not in raw:
-        raw = "zeek-zhao/%s" % raw
+        raw = OWNER + "/%s" % raw
     if not raw.endswith(".git"):
         raw += ".git"
     return "https://%s/%s" % (host, raw), raw
@@ -286,6 +286,10 @@ def stage_lfs(args, entries, image):
     生成 lfs-manifest.json → 与对象 tar 一起打入 <image>-lfs（FROM scratch 单层）。
     白名单空/该组无登记 → LFS_SKIP（池镜像维持指针语义，互不影响）。
     全链路实测依赖首个白名单登记仓（见白名单文件头注释）。
+
+    预留能力（TSK-034 N2 方案 A 降级）：本函数未接入 STAGES 调度（:486），当前不产出
+    -lfs 镜像；消费侧对账逻辑已就绪（白名单驱动，空白名单自动跳过）。接入步骤见
+    DSN-20261129-001 §6：白名单登记有效仓 → STAGES 增加 "lfs" → BDD 往返用例。
     """
     import pool_lfs
     wl_file = Path(__file__).resolve().parent.parent / "config" / "pool-lfs-whitelist.txt"
@@ -383,12 +387,12 @@ def stage_push(args, image, stable=None):
     redline_check(info, man)
     tok = gh_pat()
     ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
-                   "--user", "zeek-zhao:%s" % tok, image])
+                   "--user", OWNER + ":%s" % tok, image])
     if stable:
         def ce(_args, cmd, capture=False):
             return ctr_enc(args, cmd, capture=capture)
 
-        sync_stable(ce, image, stable, user="zeek-zhao:%s" % tok)
+        sync_stable(ce, image, stable, user=OWNER + ":%s" % tok)
     print("PUSH_OK %s" % image)
 
 
@@ -453,7 +457,7 @@ def tags_for(group, date_tag):
 
     固定 tag 始终指向该类型最新成功构建（同 digest 多引用）。
     """
-    base = "ghcr.io/zeek-zhao/manifests"
+    base = IMAGE_REPO
     return {
         "pool_date": "%s:%s-%s" % (base, group, date_tag),
         "pool_stable": "%s:%s" % (base, group),
@@ -541,7 +545,7 @@ if __name__ == "__main__":
 
 def _ghcr_api_token(pat, repo):
     """交换带 push scope 的 registry token（DELETE manifest 需要）。"""
-    basic = base64.b64encode(("zeek-zhao:%s" % pat).encode()).decode()
+    basic = base64.b64encode((OWNER + ":%s" % pat).encode()).decode()
     req = urllib.request.Request(
         "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull,push" % repo,
         headers={"Authorization": "Basic %s" % basic})
@@ -573,7 +577,7 @@ def extra_stale_tags(all_tags, keep=3):
     return stale
 
 
-def prune_stale_tags(group, keep=3, pat=None, repo="zeek-zhao/manifests"):
+def prune_stale_tags(group, keep=3, pat=None, repo=OWNER + "/manifests"):
     """列 manifests 包 tags，删除该组超出最近 keep 个日期的 tag（固定 tag 不动）。"""
     tok = _ghcr_api_token(pat or gh_pat(), repo)
     req = urllib.request.Request(
@@ -663,7 +667,7 @@ def big_build(entry, date_tag, ctx_dir, jwe_pub=None):
     sh(["tar", "-C", str(bare), "-cf", str(tar_p), "."], capture=True)
     sha = hashlib.sha256(tar_p.read_bytes()).hexdigest()
     tags = big_tags(group, name, date_tag)
-    base = "ghcr.io/zeek-zhao/manifests"
+    base = IMAGE_REPO
     image = "%s:%s" % (base, tags["date"])
     man = {
         "group": "%s-%s-big" % (group, name), "image": image,
@@ -698,7 +702,7 @@ def cleanup_after_build(group, keep=3):
     prune_stale_tags(group, keep=keep)
     import json as _json
     import urllib.request as _rq
-    repo = "zeek-zhao/manifests"
+    repo = OWNER + "/manifests"
     tok_q = _rq.urlopen("https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo)
     tok = _json.loads(tok_q.read())["token"]
     req = _rq.Request("https://ghcr.io/v2/%s/tags/list" % repo,
