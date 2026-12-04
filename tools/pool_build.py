@@ -36,7 +36,8 @@ from pathlib import Path
 from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
 from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
 
-from pool_config import GHCR_BASE, IMAGE_REPO, OWNER
+from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BIG_REPO_MB, BUILD_CTX,
+                         JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH)
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
 
@@ -493,14 +494,14 @@ STAGES = ["fetch", "build", "encrypt", "push", "meta"]
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--group", required=True)
-    p.add_argument("--snapshot", default="catalogs/manifests-excel-snapshot.json")
-    p.add_argument("--ctx", default="out/pool")
+    p.add_argument("--snapshot", default=SNAPSHOT_PATH)
+    p.add_argument("--ctx", default=BUILD_CTX)
     p.add_argument("--tag", default=DEFAULT_TAG, help="日期 tag（缺省 UTC 当日）")
-    p.add_argument("--jwe-pub", default="keys/jwe.pub")
-    p.add_argument("--big-mb", type=float, default=500.0, help="超大仓阈值（D3）")
+    p.add_argument("--jwe-pub", default=JWE_PUBLIC_KEY)
+    p.add_argument("--big-mb", type=float, default=BIG_REPO_MB, help="超大仓阈值（D3，config.yaml）")
     p.add_argument("--stage", default="all", help=",".join(STAGES) + " 或 all")
-    p.add_argument("--ctr-enc", default="ctr-enc")
-    p.add_argument("--address", default="/run/pool/containerd.sock")
+    p.add_argument("--ctr-enc", default=CTR_ENC)
+    p.add_argument("--address", default=CONTAINERD_SOCKET)
     args = p.parse_args(argv)
 
     entries, oversized = load_group(args.snapshot, args.group, args.big_mb)

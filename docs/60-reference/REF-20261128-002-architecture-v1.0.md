@@ -142,3 +142,18 @@ manifests/
 ### repo init 测试依赖本地 bare 仓库或 file URL
 
 为了避免影响线上远端仓库，优先使用本地仓库路径或 `file://` 方式验证生成结果。
+
+## 附录：镜像池工具链模块边界（2026-12-04 刷新）
+
+> 本附录为后续镜像池工具链的模块边界补充；上文"协议测试依赖 SSH key"为早期历史描述，**当前口径已全站 HTTPS、SSH 退役**（见 §6）。
+
+后期新增的镜像池工具链在 `tools/` 内形成以下边界（详细命令见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)）：
+
+- **配置层**：`pool_config.py` 是唯一配置读取口，`config/config.yaml` 为权威源（registry/owner/并发/退避/阈值/清单/路径/凭证变量名），env 覆写仅在此模块发生；原 4 个 `config/pool-*.txt` 保留作兼容副本。
+- **渲染层**：`pool_manifest.py` 是 repo XML 渲染单一实现（构建侧与还原侧共用），`locked.xml` 由此生成。
+- **领域层**：`pool_registry.py`（schema 校验/`PoolError`/`pure_name`）、`pool_lfs.py`（LFS 对账，降级预留）。
+- **编排层**：`pool_build.py`（构建：fetch→build→encrypt→push→meta）、`pool_restore.py`/`pool_mirror.py`（消费：还原/落位）、`pool-installer.sh`（交互编排）、`pool_cleanup.py`/`ci_matrix.py`（运维）。
+- **纯函数层**：`pool_installer.py`（清单/选择/密钥提示解析，无网络）、`pool_kit.py`（kit 离线 README）。
+
+数据流边界：构建链 xlsx→XML/ghcr 镜像；消费链 ghcr 镜像→`projects/<origin>.git`→本地 mirror。凭证分层：JWE 私钥（解加密层）与 GitHub PAT（拉私有包/回推）互不可替代。
+

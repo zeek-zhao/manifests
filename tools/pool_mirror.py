@@ -36,7 +36,7 @@ from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
 from pool_registry import PoolError  # P2-8 领域异常基类
-from pool_config import GHCR_BASE, OWNER  # 下载/解密/对账唯一实现
+from pool_config import GHCR_BASE, OWNER, REPO_SYNC_J, MIRROR_JOBS, DECODER as DEFAULT_DECODER  # 下载/解密/对账唯一实现
 
 
 def _get_pools_man(image):
@@ -117,7 +117,7 @@ def _write_xml(rows, fetch_base, xml_out, group):
         })
     comments = ["<!-- 由 pool_mirror.py 自动生成（%s；来源组：%s）；fetch 指向本地 mirror 路径 -->"
                 % (datetime.now().strftime("%Y-%m-%d %H:%M"), group)]
-    prelude = ['    <remote name="pool" fetch="%s"/>' % fetch, '    <default sync-j="4"/>']
+    prelude = ['    <remote name="pool" fetch="%s"/>' % fetch, '    <default sync-j="%d"/>' % REPO_SYNC_J]
     Path(xml_out).write_text(
         render_manifest(projects, prelude_lines=prelude, comments=comments),
         encoding="utf-8")
@@ -132,7 +132,7 @@ def main(argv=None):
                    help="复用 pool_restore 产物目录（含 pools-manifest.json + projects/）——离线零下载落位")
     p.add_argument("--repos", default=None, help="子集（逗号分隔纯名；缺省=该组全部可用仓）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（还原加密层时必填）")
-    p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
+    p.add_argument("--decoder", default=DEFAULT_DECODER, help="ctd-decoder 路径（config.yaml）")
     p.add_argument("--mirror-root", required=True, help="本地 mirror 池根目录")
     p.add_argument("--flat", action="store_true",
                    help="平铺布局 <root>/<owner>/<仓>.git（origin 口径；缺省为 <root>/<组>/<owner>/<仓>.git）")
@@ -141,8 +141,8 @@ def main(argv=None):
     p.add_argument("--xml-out", default=None, help="repo XML 输出路径（缺省 <root>/pool-manifest.xml）")
     p.add_argument("--fresh", action="store_true",
                    help="强制重建（忽略已落位复用判断）")
-    p.add_argument("--jobs", type=int, default=4,
-                   help="并行落位线程数（P2-4 对齐 restore 并行度；默认 4）")
+    p.add_argument("--jobs", type=int, default=MIRROR_JOBS,
+                   help="并行落位线程数（P2-4；默认 %d，config.yaml）" % MIRROR_JOBS)
     args = p.parse_args(argv)
 
     if bool(args.image) == bool(args.from_restore):

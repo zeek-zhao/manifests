@@ -1,20 +1,105 @@
-"""pool_config.py — 集中配置（审计整改 P1-2）
+"""pool_config.py — 集中配置（审计整改 P1-2 / C-1~C-3）
 
-全池工具共享的常量与可调参数唯一来源。
-禁止在各工具内重复定义同类常量；env 覆写仅在此模块发生。
+全池工具共享的常量与可调参数唯一来源。config/config.yaml 是权威配置源，
+本模块是唯一的读取口：env 覆写仅在此发生，脚本一律 import 本模块，
+禁止在各工具内重复定义同类常量。PyYAML 不可用时回退内置默认值（离线 kit 场景）。
 """
 import os
+from pathlib import Path
+
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
+
+# --- YAML 加载（权威源；PyYAML 钉版见 requirements.txt）---
+def _load_yaml():
+    try:
+        import yaml
+        with open(CONFIG_PATH, encoding="utf-8") as fh:
+            return yaml.safe_load(fh) or {}
+    except (ImportError, OSError, ValueError):
+        return {}
+
+
+_CFG = _load_yaml()
+
+
+def _g(section, key, default):
+    """从 YAML 段取值；缺失/None 回退 default。"""
+    sec = _CFG.get(section) or {}
+    val = sec.get(key)
+    return default if val is None else val
+
 
 # --- Registry 访问 ---
-GHCR_BASE = os.environ.get("GHCR_BASE", "https://ghcr.io")  # M23：installer 经 env 注入 mirror 前缀
-TIMEOUT_TOKEN = 30    # registry token 交换（秒）
-TIMEOUT_JSON = 120    # manifest/list JSON 拉取（秒）
-TIMEOUT_BLOB = 600    # blob 大对象下载（秒）
-TIMEOUT_SYNC = 300    # registry 副通道（packages API 等）（秒）
+GHCR_BASE = os.environ.get("GHCR_BASE") or _g("registry", "base", "https://ghcr.io")  # M23：installer 经 env 注入 mirror 前缀
+TIMEOUT_TOKEN = int(_g("registry", "timeout_token", 30))    # registry token 交换（秒）
+TIMEOUT_JSON = int(_g("registry", "timeout_json", 120))     # manifest/list JSON 拉取（秒）
+TIMEOUT_BLOB = int(_g("registry", "timeout_blob", 600))     # blob 大对象下载（秒）
+TIMEOUT_SYNC = int(_g("registry", "timeout_sync", 300))     # registry 副通道（packages API 等）（秒）
 
 # --- Owner / 镜像仓库（TSK-034 N5：owner 单一来源）---
-OWNER = os.environ.get("POOL_OWNER", "zeek-zhao")  # env POOL_OWNER 可覆写；脚本/镜像名/basic auth 共用
-IMAGE_REPO = "ghcr.io/" + OWNER + "/manifests"     # 组池镜像 repo 全名（短名归一等价形式）
+OWNER = os.environ.get("POOL_OWNER") or _g("owner", "name", "zeek-zhao")  # env POOL_OWNER 可覆写；脚本/镜像名/basic auth 共用
+IMAGE_REPO = _g("registry", "image_repo", None) or ("ghcr.io/" + OWNER + "/manifests")  # 组池镜像 repo 全名
 
 # --- 历史保留 ---
-KEEP_VERSIONS = 3     # cleanup_history 每组保留版本数（用户拍板：keep=3）
+KEEP_VERSIONS = int(_g("retention", "keep_versions", 3))     # cleanup_history 每组保留版本数（用户拍板：keep=3）
+
+# --- 阈值 / 并发 / 退避（C-3：集中出处）---
+BIG_REPO_MB = float(_g("thresholds", "big_repo_mb", 500.0))
+RESTORE_JOBS = int(_g("concurrency", "restore_jobs", 4))
+MIRROR_JOBS = int(_g("concurrency", "mirror_jobs", 4))
+REPO_SYNC_J = int(_g("concurrency", "repo_sync_j", 4))
+BACKOFF_SECONDS = tuple(_g("retry", "backoff_seconds", (5, 15, 45, 90, 120)))  # 断连指数退避（秒）
+
+# --- 路径（C-1：集中出处）---
+WORKBOOK = _g("paths", "workbook", "catalogs/manifests.xlsx")
+SNAPSHOT = _g("paths", "snapshot", "catalogs/manifests-excel-snapshot.json")
+MANIFEST_ROOT = _g("paths", "manifest_root", "manifests")
+BUILD_CTX = _g("paths", "build_ctx", "out/pool")
+JWE_PUBLIC_KEY = _g("paths", "jwe_public_key", "keys/jwe.pub")
+DECODER = _g("paths", "decoder", "ctd-decoder")
+CONTAINERD_SOCKET = _g("paths", "containerd_socket", "/run/pool/containerd.sock")
+CTR_ENC = _g("paths", "ctr_enc", "ctr-enc")
+
+# --- 凭证环境变量名（C-1：只写变量名，不写明文）---
+CRED_GITHUB_API_ENV = _g("credentials", "github_api_env", "GH_TOKEN")
+CRED_GHCR_ENV = _g("credentials", "ghcr_env", "GH_PAT")
+JWE_PRIVATE_PATH = _g("credentials", "jwe_private_path", "keys/jwe.key")
+
+# --- 清单生成参数（C-1：snapshot config 默认值的集中出处）---
+DATA_START_ROW = int(_g("manifest_gen", "data_start_row", 3))
+MANIFEST_SELF_OWNER = _g("manifest_gen", "self_owner", "zeek-zhao")
+MANIFEST_USE_PROXY_HTTPS = bool(_g("manifest_gen", "use_proxy_https", True))
+MANIFEST_QUICKSTART_REMOTE = _g("manifest_gen", "quickstart_remote", "github_https")
+
+
+# --- 清单访问（C-1/C-2：4 txt 并入 YAML；函数与 txt 兼容副本同源）---
+def groups():
+    """组清单（原 pool-groups.txt）。"""
+    return [str(x) for x in _g("lists", "groups", [])]
+
+
+def big_repos():
+    """大仓白名单（原 pool-big-whitelist.txt，组:owner/repo.git）。"""
+    return [str(x) for x in _g("lists", "big_repos", [])]
+
+
+def lfs_repos():
+    """LFS 白名单（原 pool-lfs-whitelist.txt）。"""
+    return [str(x) for x in _g("lists", "lfs_repos", [])]
+
+
+def proxy_candidates():
+    """代理候选（原 pool-mirrors.txt + installer 数组，C-2 单一来源）→ [(host, desc)]。"""
+    out = []
+    for item in _g("lists", "proxy_candidates", []) or []:
+        if isinstance(item, dict):
+            out.append((str(item.get("host", "")), str(item.get("desc", ""))))
+        elif isinstance(item, str):
+            parts = item.split(None, 1)
+            out.append((parts[0], parts[1] if len(parts) > 1 else ""))
+    return [x for x in out if x[0]]
+
+
+def kit_files():
+    """随 kit 分发的脚本/二进制清单（原 installer KIT_FILES 字符串）。"""
+    return [str(x) for x in _g("kit", "files", [])]

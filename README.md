@@ -5,7 +5,7 @@
 ## 快速使用
 
 ```bash
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
 repo sync -j30
 ```
 
@@ -39,6 +39,20 @@ GH_TOKEN=<PAT> python3 tools/stats_report.py               # 动态统计 sheet 
 GH_TOKEN=<PAT> python3 tools/autofill_repos.py [--repo owner/repo.git]  # 新仓库空字段自动填充（TSK-015）
 pre-commit run --all-files
 ```
+
+### 工具链一览（构建链 / 消费链）
+
+所有可调参数（registry、owner、并发、退避、阈值、路径、清单、凭证环境变量名）集中在 [`config/config.yaml`](config/config.yaml)，脚本统一经 `tools/pool_config.py` 读取；完整命令与数据流见 [跨脚本工具链手册](docs/00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md)。
+
+| 环节 | 关键脚本 | 输入 → 输出 |
+|---|---|---|
+| 生成校验链 | `generate_manifests.py` / `validate_manifests_xlsx.py` / `catalog_to_markdown.py` / `check_snapshot_sync.py` / `check_md_links.py` | xlsx/snapshot → `manifests/*.xml` + `docs/catalog.md` + 门禁 |
+| GitHub 事实同步 | `sync_self_repos.py` / `autofill_repos.py` / `stats_report.py` | GitHub REST → xlsx（需 `GH_TOKEN`） |
+| 构建链 | `pool_build.py`（fetch→build→encrypt→push→meta）/ `pool_scan.py` / `pool_cleanup.py` / `ci_matrix.py` | 快照 + config → ghcr 组池镜像 |
+| 消费链 | `pool-installer.sh`（交互编排）/ `pool_restore.py` / `pool_mirror.py` | 组镜像 → `projects/<origin>.git` → 本地 mirror + repo XML |
+| 共享模块 | `pool_config.py` / `pool_manifest.py` / `pool_registry.py` / `pool_lfs.py` / `pool_kit.py` / `pool_installer.py` | 单一实现，被上述脚本复用 |
+
+凭证分层：**JWE 私钥**（`jwe.key`，还原 ghcr 加密层）与 **GitHub PAT**（`GH_TOKEN`/`GH_PAT`，拉私有包/克隆 manifest/回推）互不可替代；YAML 只存环境变量名与公钥路径，不写任何密钥明文。
 
 ## .pre-commit-config.yaml 使用方法
 
@@ -75,15 +89,15 @@ pre-commit autoupdate
 ## 常用初始化命令
 
 ```bash
-# owner 维度：zeek-zhao（默认走 SSH）
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml -g gitee,sample
+# owner 维度：zeek-zhao（全站 HTTPS remote）
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/zeek-zhao.xml -g gitee,sample
 
 # 平台维度：仅 github
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/generated/by-platform/github.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-platform/github.xml
 
 # 最小示例：单仓快速拉取
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-zeek-zhao.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-zeek-zhao.xml
 ```
 
 ## repo 环境设置

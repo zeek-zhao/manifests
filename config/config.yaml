@@ -1,0 +1,99 @@
+# config.yaml — 镜像池工具链统一配置（C-1/C-2/C-3：单一事实来源）
+#
+# 说明（整改单 §四「配置集中化」）：
+#   - 本文件是运行时唯一权威配置源；原 4 个 txt 清单保留作兼容副本与 BDD 夹具，
+#     但脚本一律经 tools/pool_config.py 读取本文件，不再各自定义标量/清单。
+#   - env 覆写仅在 pool_config.py 发生（GHCR_BASE / POOL_OWNER / POOL_PROXIES 等）。
+#   - 安全红线：只放公钥路径、私钥路径占位与环境变量名，绝不写任何密钥明文。
+#   - 历史 TSK/PLN/LOG 留档不改；活跃 GUIDE/REF/README 引用本文件。
+
+version: 1
+
+registry:
+  base: https://ghcr.io            # env: GHCR_BASE（代理注入点）
+  image_repo: ghcr.io/zeek-zhao/manifests  # 派生展示；运行时以 owner.name 归一
+  timeout_token: 30                # registry token 交换（秒）
+  timeout_json: 120                # manifest/list JSON（秒）
+  timeout_blob: 600                # blob 大对象下载（秒）
+  timeout_sync: 300                # registry 副通道/packages API（秒）
+
+owner:
+  name: zeek-zhao                  # env: POOL_OWNER（脚本/镜像名/basic auth 共用主体）
+  # image_repo 由 registry.base + owner.name 派生，见 pool_config.IMAGE_REPO
+
+retention:
+  keep_versions: 3                 # 每组保留稳定/日期 tag 数（cleanup/build prune）
+
+thresholds:
+  big_repo_mb: 500                 # 超阈值独立 -big 浅仓镜像
+
+concurrency:
+  restore_jobs: 4                  # 多仓还原并行度（--jobs 默认）
+  mirror_jobs: 4                   # mirror 落位并行度（--jobs 默认）
+  repo_sync_j: 4                   # repo sync 并发（XML <default sync-j>）
+
+retry:
+  backoff_seconds: [5, 15, 45, 90, 120]   # 断连指数退避（秒）
+
+lists:
+  groups:                           # 原 config/pool-groups.txt（15 组，构建矩阵/list-groups）
+    - ai
+    - app
+    - blog
+    - devops
+    - esp
+    - linux
+    - log
+    - openharmony
+    - qt
+    - raspberrypi
+    - rk
+    - robot
+    - smoke
+    - tools
+    - vue
+  big_repos:                        # 原 config/pool-big-whitelist.txt（组:owner/repo.git）
+    - robot:ApolloAuto/apollo.git
+    # - qt:feiyangqingyun/qtkaifajingyun.git   # 上游 git 后端受限，暂不登记
+  lfs_repos: []                     # 原 config/pool-lfs-whitelist.txt（空，降级预留）
+  proxy_candidates:                 # 原 pool-mirrors.txt + installer 数组（C-2 单一来源）
+    - host: ghcr.nju.edu.cn
+      desc: 南京大学镜像站（默认推荐）
+    - host: docker.m.daocloud.io
+      desc: DaoCloud 镜像站
+    - host: ghfast.top
+      desc: GhFast 加速
+    - host: docker.1ms.run
+      desc: 1MS 镜像站
+
+paths:
+  workbook: catalogs/manifests.xlsx
+  snapshot: catalogs/manifests-excel-snapshot.json
+  manifest_root: manifests
+  build_ctx: out/pool
+  jwe_public_key: keys/jwe.pub      # 公钥可入库；私钥 jwe.key/key.txt 绝不入库
+  decoder: ctd-decoder              # JWE 解密静态二进制
+  containerd_socket: /run/pool/containerd.sock
+  ctr_enc: ctr-enc
+
+credentials:                        # 只写环境变量名，不写任何密钥明文
+  github_api_env: GH_TOKEN          # 或 GITHUB_TOKEN（autofill/sync/stats）
+  ghcr_env: GH_PAT                  # 镜像推拉/清理（需 delete:packages）
+  jwe_private_path: keys/jwe.key    # 私钥路径占位（实际私钥由用户提供，不入库）
+  jwe_private_alt: key.txt
+
+manifest_gen:
+  self_owner: zeek-zhao
+  use_proxy_https: true
+  quickstart_remote: github_https
+  data_start_row: 3
+
+kit:
+  files:
+    - pool_restore.py
+    - pool_mirror.py
+    - pool_installer.py
+    - pool-installer.sh
+    - ctd-decoder
+    - README.txt
+    - checksums.txt

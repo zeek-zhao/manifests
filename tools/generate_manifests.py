@@ -22,6 +22,13 @@ DEFAULT_PROTOCOL = "https"
 
 # 审计 P0-2/D3：project 渲染下沉共享层 pool_manifest.py（构建/还原两侧单一实现）
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# C-1：路径与数据起始行以 config.yaml 为权威源，经 pool_config 读取；保留 PROJECT_ROOT 绝对化。
+from pool_config import (WORKBOOK as _CFG_WORKBOOK, SNAPSHOT as _CFG_SNAPSHOT,
+                         MANIFEST_ROOT as _CFG_MANIFEST_ROOT, DATA_START_ROW as _CFG_DATA_ROW)  # noqa: E402
+MANIFEST_ROOT = PROJECT_ROOT / _CFG_MANIFEST_ROOT
+DEFAULT_XLSX = PROJECT_ROOT / _CFG_WORKBOOK
+DEFAULT_SNAPSHOT = PROJECT_ROOT / _CFG_SNAPSHOT
+DATA_START_ROW = _CFG_DATA_ROW
 from pool_manifest import render_manifest as _shared_render_manifest  # noqa: E402
 from pool_manifest import render_project  # noqa: E402,F401  (re-export 供既有调用方)
 INCLUDE_HEADERS = ["manifests/_remotes.xml", "manifests/_base.xml"]  # P2-5：_hooks 名实不符改 _base
@@ -41,7 +48,7 @@ REPO_COLUMNS = [
     "标签分类", "仓库大小(MB)", "suggested_action", "note",
 ]
 # 三行结构（TSK-009 D-2）：第 1 行表头、第 2 行列说明、第 3 行起数据。
-DATA_START_ROW = 3
+# DATA_START_ROW 已由 config.yaml 经 pool_config 注入（C-1）。
 REMOTE_COLUMNS = ["platform", "https_url", "git_url", "proxy_https_url"]
 VALID_PROTOCOLS = {"", "https", "git"}
 NAME_RE = re.compile(r"^[^/\s]+(/[^/\s]+)?\.git$")

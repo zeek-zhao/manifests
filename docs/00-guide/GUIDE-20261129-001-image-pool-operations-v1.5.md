@@ -169,7 +169,7 @@ python3 tools/pool_restore.py \
   --key .secrets/jwe-pool.key \
   --decoder ./ctd-decoder \
   --out restore/
-# 预期输出：token: pat（或 anonymous）→ RESTORE_OK frobot -> restore/pools/robot/frobot.tar（sha256 … 对账一致）
+# 预期输出：token: pat（或 anonymous）→ RESTORE_OK frobot -> projects/<owner>/frobot.git（HEAD_OK 与池清单 head 对账一致）
 #          manifest -> restore/pools-manifest.json
 ```
 
@@ -178,9 +178,9 @@ python3 tools/pool_restore.py \
 ```bash
 docker pull ghcr.io/zeek-zhao/manifests:app
 docker create --name t ghcr.io/zeek-zhao/manifests:app
-docker cp t:pools/app/WorthTrack.tar .
+docker cp t:projects/zeek-zhao/WorthTrack.git .   # M33 新布局：镜像层内为 projects/<origin>.git 裸仓
 docker rm t
-# 预期：得到 git 快照 tar；或直接用 C2 命令（明文层工具同样对账）
+# 预期：得到 bare 裸仓；或直接用 C2 命令（明文层工具同样对账）
 ```
 
 ### C4 批量还原

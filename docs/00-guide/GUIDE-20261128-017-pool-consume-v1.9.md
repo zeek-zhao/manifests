@@ -58,7 +58,7 @@ GH_PAT=<可选> python3 pool-kit/pool_restore.py \
   --meta  ghcr.io/zeek-zhao/manifests:smoke-meta \
   --repo CThreadPool \
   --decoder ./pool-kit/ctd-decoder --out restore/
-# 预期：RESTORE_OK CThreadPool -> restore/pools/smoke/CThreadPool.tar（sha256 … 对账一致）
+# 预期：RESTORE_OK CThreadPool -> projects/<owner>/CThreadPool.git（HEAD_OK 与池清单 head 对账一致）
 
 # 步骤 5：还原 private 仓库（需 JWE 私钥）
 python3 pool-kit/pool_restore.py \
@@ -66,12 +66,13 @@ python3 pool-kit/pool_restore.py \
   --meta  ghcr.io/zeek-zhao/manifests:smoke-meta \
   --repo database-sample \
   --key /path/to/jwe.key --decoder ./pool-kit/ctd-decoder --out restore/
-# 预期：RESTORE_OK database-sample -> restore/pools/smoke/database-sample.tar（sha256 … 对账一致）
+# 预期：RESTORE_OK database-sample -> projects/<owner>/database-sample.git（HEAD_OK 与池清单 head 对账一致）
 # 私钥误缺时预期：FATAL: 仓库 database-sample 位于加密层，还原需 --key <JWE 私钥>
 
-# 步骤 6：核对产物
-ls restore/pools/<组>/   # 预期：各 <仓库>.tar 与 pools-manifest.json（工具自动落盘供二次对账）
-tar -tf restore/pools/<组>/<仓库>.tar | head   # 预期：git 快照目录树
+# 步骤 6：核对产物（M33 新布局：projects/<origin>.git 裸仓）
+ls restore/projects/<owner>/   # 预期：各 <仓库>.git 裸仓目录
+git -C restore/projects/<owner>/<仓库>.git rev-parse HEAD   # 预期：与池清单 head 一致（HEAD_OK）
+cat restore/pools-manifest.json   # 工具自动落盘，供二次对账
 ```
 
 **实测矩阵**（run-27/smoke 组，2026-11-29）：6/6 对账一致——public 2 仓（product-sample、CThreadPool）无 key 匿名路径；private 4 仓（standard-version、database-sample、docker-sample、vue-sample）带 key 解密；缺 key 保护文案验证。
@@ -80,15 +81,15 @@ tar -tf restore/pools/<组>/<仓库>.tar | head   # 预期：git 快照目录树
 
 每个 topic 组一个公开 OCI 镜像（ghcr.io/zeek-zhao/manifests:<组名>-<日期>（固定 tag :<组名> 自动跟随））：
 
-- **public 仓库**：明文层，`docker pull` 后解包即得（`pools/<组>/<仓库>.tar`，git 快照 tar）；
+- **public 仓库**：明文层，`docker pull` 后解包即得（`projects/<origin>.git`，bare 裸仓）；
 - **private 仓库**：imgcrypt(JWE) 加密层，任何人可拉到**密文**，持私钥者用 `tools/pool_restore.py` 还原；
 - **-meta 镜像**（同名 tag + `-meta`）：明文小镜像，只含解密 payload（公钥参数+摘要，无机密），还原工具自动取用。
 
-镜像内布局（每仓一层，层内路径统一）：
+镜像内布局（M33 新布局，每仓一层，层内路径统一——与线上 manifest 语义 path 完全一致）：
 
 ```
-pools/<组>/<仓库>.tar          # git 快照（git archive HEAD）
-pools/<组>/pools-manifest.json # 条目：name/layer_index/encrypted/sha256/head
+projects/<origin>.git          # bare 裸仓（origin 如 zeek-zhao/CThreadPool.git）
+projects/pools-manifest.json   # 条目：name/layer_index/encrypted/sha256/head
 ```
 
 ## 2. 前提准备（一次性）
@@ -112,7 +113,7 @@ python3 tools/pool_restore.py \
   --key ~/.secrets/jwe-pool.key \
   --decoder ./ctd-decoder \
   --out restore/
-# 成功输出：RESTORE_OK kuaidian -> restore/pools/app/kuaidian.tar（sha256 对账一致）
+# 成功输出：RESTORE_OK kuaidian -> projects/<owner>/kuaidian.git（HEAD_OK 与池清单 head 对账一致）
 ```
 
 ### 3.2 还原 public 仓库（明文层）
@@ -120,7 +121,7 @@ python3 tools/pool_restore.py \
 ```bash
 docker pull ghcr.io/zeek-zhao/manifests:app
 docker create --name t ghcr.io/zeek-zhao/manifests:app
-docker cp t:pools/app/WorthTrack.tar .
+docker cp t:projects/zeek-zhao/WorthTrack.git .   # 新布局：镜像层内为 projects/<origin>.git 裸仓
 docker rm t
 ```
 

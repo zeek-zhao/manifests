@@ -24,20 +24,20 @@
 ```bash
 tmpdir=$(mktemp -d)
 cd "$tmpdir"
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-https.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-https.xml
 repo sync -c -j30 c++/bazel_examples
 ```
 
 当前示例仓库：`bazelbuild/examples.git`
 
-## 示例二：zeek-zhao SSH 拉取
+## 示例二：zeek-zhao HTTPS 拉取
 
-适用场景：验证 owner 默认走 SSH、内部协作说明。
+适用场景：验证全站 HTTPS remote（owner 维度示例 remote 用 github_https）、内部协作说明。
 
 ```bash
 tmpdir=$(mktemp -d)
 cd "$tmpdir"
-repo init -u git@github.com:zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-zeek-zhao.xml
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/examples/quickstart-zeek-zhao.xml
 repo sync -c -j30 sample/docker-sample
 ```
 

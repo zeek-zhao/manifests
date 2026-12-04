@@ -31,7 +31,8 @@ import urllib.request
 import urllib.error
 from pathlib import Path
 
-from pool_config import GHCR_BASE, OWNER, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC
+from pool_config import (GHCR_BASE, OWNER, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_BLOB, TIMEOUT_SYNC,
+                         BACKOFF_SECONDS, RESTORE_JOBS, DECODER as DEFAULT_DECODER)
 
 # F-48：urlopen timeout 只管连接建立，body 读取可无限挂死（openharmony 大 blob 实证 20min 零进度）——
 # 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
@@ -312,6 +313,21 @@ def _fail(msg):
     print("error: %s" % msg, file=_sys.stderr)
 
 
+def _selected_entry_names(entries, args):
+    """K-1：按勾选子集过滤 meta 条目名。--repos/--repo 给出时返回其名字集合，
+    未给出（全选）返回 None（表示不过滤）。未知仓名会被剔除并在 stderr 提示。"""
+    spec = getattr(args, "repos", None) or getattr(args, "repo", None)
+    if not spec:
+        return None
+    wanted = [r.strip() for r in spec.split(",") if r.strip()]
+    known = {e["name"] for e in entries}
+    unknown = [r for r in wanted if r not in known]
+    for r in unknown:
+        print("warn: 勾选仓名 %s 不在池清单中，已忽略" % r, file=sys.stderr)
+    selected = {r for r in wanted if r in known}
+    return selected
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
@@ -323,10 +339,10 @@ def main(argv=None):
     p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
     p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
     # M23：repo/repos 均省=还原该组全部仓（installer 默认全选语义）
-    p.add_argument("--jobs", type=int, default=4, help="多仓并行线程数（默认 4）")
+    p.add_argument("--jobs", type=int, default=RESTORE_JOBS, help="多仓并行线程数（默认 %d，config.yaml）" % RESTORE_JOBS)
     p.add_argument("--fresh", action="store_true", help="强制全量还原（忽略本地增量比对，M32）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
-    p.add_argument("--decoder", default="ctd-decoder", help="ctd-decoder 路径")
+    p.add_argument("--decoder", default=DEFAULT_DECODER, help="ctd-decoder 路径（config.yaml）")
     p.add_argument("--out", default="restore", help="还原输出目录")
     # M33/F-53：manifest 对齐（installer 三问后传入；写入 mirror-info.txt 供 repo init --reference 使用）
     p.add_argument("--manifest-url", default=None, help="manifest 仓库 URL（repo init -u 参数来源）")
@@ -347,20 +363,30 @@ def main(argv=None):
         _list_manifest(args.image, owner=args.owner)
         return
     if args.check_key:
-        # 密钥可用性校验（M31-06）：试解该组首个加密层，不落盘还原内容
+        # 密钥可用性校验（M31-06 / K-1 / K-2）：只校验勾选子集中的加密仓；
+        # 子集全 public → 跳过；缺 key → 统一降级跳过（与还原路径一致，不再一刀切中断）。
         tok, _m = ghcr_token(OWNER + "/manifests")
-        enc = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or [] if e.get("encrypted")]
+        entries = _meta_entries(args.image, args.meta, tok) or []
+        selected = _selected_entry_names(entries, args)
+        enc = [e["name"] for e in entries
+               if e.get("encrypted") and (selected is None or e["name"] in selected)]
         if not enc:
-            print("KEY_VERIFY_SKIP: 该组无加密仓，无需密钥")
-            return
+            print("KEY_VERIFY_SKIP: 所选仓库无加密层（%d 个明文仓），无需密钥"
+                  % (len(selected) if selected is not None else len(entries)))
+            return 0
         if not args.key:
-            _fail("密钥校验失败：组内存在加密仓（%s 等）但未提供 --key" % enc[0])
+            # K-2：缺 key 不再中断整轮——返回专用退出码 3，交给调用方降级跳过加密仓。
+            print("KEY_VERIFY_SKIP_KEY: 所选含加密仓（%s 等）但未提供 --key——将跳过这些加密仓、仅还原公开仓"
+                  % enc[0])
+            return 3
+        # 试解首个加密层：失败才是真错误（密钥错/损坏），返回 2 终止。
         try:
             fetch_repo_tar(args.image, args.meta, enc[0], key=args.key, decoder=args.decoder)
         except Exception as exc:
             _fail("KEY_VERIFY_FAIL: 密钥不可用（%s）——请核对私钥文件后重试" % exc)
+            return 2
         print("KEY_VERIFY_OK: 密钥可用（试解 %s 加密层成功）" % enc[0])
-        return
+        return 0
     if args.repo and args.repos:
         p.error("--repo 与 --repos 只能二选一")
     if not args.repo and not args.repos:
@@ -369,7 +395,12 @@ def main(argv=None):
     else:
         repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else [args.repo]
     if repos is not None and len(repos) == 1:
-        _restore_one(args, repos[0])
+        # K-2：单仓缺 key 同样降级跳过（与全组/并行路径策略一致），不抛 traceback。
+        try:
+            _restore_one(args, repos[0])
+        except EncryptedKeyRequired as exc:
+            print("跳过 %s：%s" % (repos[0], exc))
+            print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --key 指定）")
         return
     if repos is None:
         # 全组还原（M23 installer 全选语义）：清单来自组镜像尾层，逐仓执行；加密缺 key 汇总跳过
@@ -389,11 +420,23 @@ def main(argv=None):
             print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
         return
     # 多仓并行（M22/L3）：ThreadPoolExecutor，网络 IO 密集；每仓独立 work 子目录（ctd-decoder 无共享状态）
-    from concurrent.futures import ThreadPoolExecutor
+    # K-4：并行路径逐个捕获 EncryptedKeyRequired，缺 key 只跳过该仓，不再整批抛错（与全组/单仓路径一致）。
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     jobs = max(1, min(args.jobs, len(repos)))
     print("并行还原 %d 仓 / %d 线程" % (len(repos), jobs))
+    skipped = []
     with ThreadPoolExecutor(max_workers=jobs) as ex:
-        list(ex.map(lambda r: _restore_one(args, r), repos))
+        futures = {ex.submit(_restore_one, args, r): r for r in repos}
+        for fut in as_completed(futures):
+            name = futures[fut]
+            try:
+                fut.result()
+            except EncryptedKeyRequired as exc:
+                skipped.append(name)
+                print("跳过 %s：%s" % (name, exc))
+    if skipped:
+        print("已跳过 %d 个加密仓（缺 --key）： %s" % (len(skipped), ", ".join(skipped)))
+        print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
 
 
 def _restore_one(args, repo):
@@ -402,8 +445,9 @@ def _restore_one(args, repo):
     try:
         last_exc = None
         # F-47：36 仓全克隆长跑下 ghcr CDN 断连常态化（final11/12 实证 27/36、7/36 随机炸），
-        # 3 次×5s 线性退避不够——改 5 次指数退避（5/15/45/90/120s）
-        for attempt, backoff in enumerate((5, 15, 45, 90, 120)):
+        # 3 次×5s 线性退避不够——改 5 次指数退避（C-3：序列取自 config.yaml，默认 5/15/45/90/120s）
+        _backoff = tuple(BACKOFF_SECONDS) or (5, 15, 45, 90, 120)
+        for attempt, backoff in enumerate(_backoff):
             try:
                 repo_path, pools_man, entry, tar_p = fetch_repo_tar(
                     args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work,
@@ -579,4 +623,5 @@ def _list_manifest(image, owner=None):
 
 
 if __name__ == "__main__":
-    main()
+    # K-2：check-key 的退出码（0=通过/跳过、2=密钥错误、3=缺 key 降级）必须对 shell 可见。
+    sys.exit(main())

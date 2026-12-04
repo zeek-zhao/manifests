@@ -18,7 +18,7 @@ project dict 契约（两侧一致）：
 
 from typing import Iterable, List
 
-from pool_config import OWNER
+from pool_config import OWNER, REPO_SYNC_J
 
 XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>'
 
@@ -101,5 +101,5 @@ def build_locked_xml(pools_man):
     ]
     return render_manifest(projects, prelude_lines=[
         '<remote name="pool" fetch="%s" />' % REMOTE_FETCH,
-        '<default remote="pool" sync-j="4" />',
+        '<default remote="pool" sync-j="%d" />' % REPO_SYNC_J,
     ], comments=comments)

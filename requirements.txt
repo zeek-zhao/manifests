@@ -2,3 +2,5 @@
 # 加密不走 python 库：由外部 ctr-enc 静态二进制承担（JWE），随消费套件（kit）分发，
 # 加密与来源详见 docs/00-guide/GUIDE-20261129-001（ctr-enc JWE 定向加密）与 consumer-kit 打包清单。
 openpyxl==3.1.5
+# C-1：配置集中化单一 YAML 源；钉版保证干净环境可复现
+PyYAML==6.0.2

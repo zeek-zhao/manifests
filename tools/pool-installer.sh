@@ -9,8 +9,25 @@ JWE_KEY="${JWE_KEY:-}"
 POOL_KEY_DIR="${POOL_KEY_DIR:-}"
 KEY_DIR_ARG="${KEY_DIR_ARG:-}"
 
-# 代理候选（与 config/pool-mirrors.txt 同源同步；ghcr.nju.edu.cn 为用户指定必选）
-MIRROR_CANDIDATES=("ghcr.nju.edu.cn:南京大学镜像站（默认推荐）" "docker.m.daocloud.io:DaoCloud 镜像站" "ghfast.top:GhFast 加速" "docker.1ms.run:1MS 镜像站")
+# 代理候选（C-2 单一来源：优先读 config/config.yaml 经 pool_config.proxy_candidates()；
+# kit 脱离仓库运行时回退内嵌默认，ghcr.nju.edu.cn 为用户指定必选）
+MIRROR_CANDIDATES=()
+while IFS= read -r _line; do
+  [ -n "$_line" ] && MIRROR_CANDIDATES+=("$_line")
+done < <(python3 - 2>/dev/null <<'PY' || true
+import sys, os
+sys.path.insert(0, "tools")
+try:
+    from pool_config import proxy_candidates
+    for host, desc in proxy_candidates():
+        print("%s:%s" % (host, desc))
+except Exception:
+    sys.exit(1)
+PY
+)
+if [ "${#MIRROR_CANDIDATES[@]}" -eq 0 ]; then
+  MIRROR_CANDIDATES=("ghcr.nju.edu.cn:南京大学镜像站（默认推荐）" "docker.m.daocloud.io:DaoCloud 镜像站" "ghfast.top:GhFast 加速" "docker.1ms.run:1MS 镜像站")
+fi
 # M32：POOL_PROXIES 环境变量追加自定义代理（逗号分隔 host:描述 或仅 host）
 if [ -n "${POOL_PROXIES:-}" ]; then
   while IFS= read -r _px; do
@@ -36,6 +53,7 @@ done
 echo "OK: docker/curl/git/python3"
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
+# K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选仓之后——仅当勾选子集含加密仓时才问。
 key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归一）→ 命中则 echo 密钥所在目录
   local p="${1//\\//}"
   [ -n "$p" ] || return 1
@@ -45,25 +63,13 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   { [ -f "$p/jwe.key" ] || [ -f "$p/key.txt" ]; } && { echo "$p"; return 0; }
   return 1
 }
-# M31-03：不做任何路径猜测——参数给了就探测；交互模式必问完整路径（空输入重问）
 KEY_FOUND=""
+# K-3/K-5：key 询问后移到选仓之后——仅勾选含加密仓时才问，交互模式必问完整路径（空输入重问）。
+# JWE 私钥（还原 ghcr 加密层）与 GitHub PAT（拉取私有包/克隆 manifest/回推）是两类不同凭证，分层处理。
+# --key-dir 给了就先探测（不询问）；交互询问推迟到 [5/6] 勾选完成且确有加密仓时。
 if [ -n "$KEY_DIR_ARG" ]; then
   KEY_FOUND=$(key_dir_probe "$KEY_DIR_ARG" || true)
   [ -n "$KEY_FOUND" ] || { echo "错误：--key-dir 指定路径未找到 jwe.key / key.txt"; exit 1; }
-elif [ "$ASSUME_YES" = 1 ]; then
-  echo "非交互模式需要 --key-dir（jwe.key / key.txt 所在目录或文件完整路径）" >&2
-  exit 1
-else
-  while :; do
-    read -rp "请输入 key 文件完整路径（jwe.key / key.txt；回车=本次不还原加密仓）: " _kd
-    [ -n "$_kd" ] || { echo "未提供密钥——本次仅可还原公开仓"; break; }
-    KEY_FOUND=$(key_dir_probe "$_kd" || true)
-    if [ -n "$KEY_FOUND" ]; then
-      echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）——加密仓可还原"
-      break
-    fi
-    echo "该路径未找到 jwe.key / key.txt，无效，请重新输入（或回车跳过）"
-  done
 fi
 
 echo "== [2/6] 代理配置 =="
@@ -72,9 +78,12 @@ echo "可选连接方式："
 echo "  0) 直连 ghcr.io（推荐）"
 i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（仅 docker pull）"; i=$((i+1)); done
 if probe ""; then echo "  （探测: ghcr.io 直连可用）"; else echo "  （探测: ghcr.io 直连失败，建议选代理）"; fi
+# K-3：非交互模式必须给 --group；--key-dir 可选（全 public 组无需 JWE 私钥，缺 key 只跳过加密仓）。
+[ "$ASSUME_YES" = 1 ] && [ -z "$GROUP_ARG" ] && { echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1; }
 if [ "$ASSUME_YES" = 1 ]; then
-  echo "非交互模式需要 --group 与 --key-dir（本次未给 --key-dir）" >&2; exit 1
-fi
+  echo "非交互模式：直连 ghcr.io（--key-dir 未给则仅还原公开仓）"
+  pick=0
+else
 while :; do
   read -rp "选择连接方式编号（0=直连）: " pick
   case "$pick" in "") echo "不能为空，请重新输入"; continue ;; *[!0-9]*) echo "无效编号「$pick」，请重新输入"; continue ;; esac
@@ -88,6 +97,7 @@ else
   MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"
   echo "当前镜像源: $MIRROR（docker pull 走代理；API 还原链仍直连 ghcr.io）"
 fi
+fi
 # docker pull 走 mirror 前缀（kit 无加密层，mirror 可用）；API 还原链始终直连 ghcr.io
 # （实测：ghcr 代理站对 owner 路径的 API 直拉为"尽力而为"，直连为首选；如需强制 API 代理：export GHCR_BASE=https://<mirror>）
 export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
@@ -97,7 +107,19 @@ echo "== [3/6] 拉取工具包并解出 =="
 # kit 默认拉固定 tag :kit（CI sync 最新稳定版）；--date 仅作用于池镜像 tag（M31：默认最新功能）
 IMG_REF="${KIT_REF:-${PULL_REF}:kit}"
 # 完整性校验（M26-01：关键文件缺失自动降级强制重取；M26-02：复用时 checksums 仅警告）
+# C-1：kit 打包清单以 config.yaml(kit.files) 为权威源；kit 脱离仓库运行时回退内嵌默认。
 KIT_FILES="pool_restore.py pool_mirror.py pool_installer.py pool-installer.sh ctd-decoder README.txt checksums.txt"
+_kit_from_yaml=$(python3 - 2>/dev/null <<'PY' || true
+import sys
+sys.path.insert(0, "tools")
+try:
+    from pool_config import kit_files
+    print(" ".join(kit_files()))
+except Exception:
+    sys.exit(1)
+PY
+)
+[ -n "$_kit_from_yaml" ] && KIT_FILES="$_kit_from_yaml"
 kit_ok() { for f in $KIT_FILES; do [ -f "$TOOLS_DIR/$f" ] || return 1; done; return 0; }
 if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
   if ! kit_ok; then
@@ -168,8 +190,10 @@ else
     if [ "$picks" = 0 ]; then
       OWNER_PREFIX="$(echo "$IMAGE" | cut -d/ -f2)"
       echo "-- owner 模式：收集 $OWNER_PREFIX 名下全部仓库（逐组清单过滤）--"
-      # M32：私有仓需要 PAT（ghcr 匿名 token 拉私有包 403）——未注入 GH_PAT 时交互必问（屏蔽回显）
+      # M32/K-5：GitHub PAT 只用于拉私有包/克隆 manifest/回推——与解加密层的 JWE 私钥不同，分层说明。
+      # （ghcr 匿名 token 拉私有包 403）——未注入 GH_PAT 时交互必问（屏蔽回显）
       if [ -z "${GH_PAT:-}" ]; then
+        echo "【凭证二 / GitHub PAT】仅用于拉私有包、克隆 manifest 仓与回推代码；与解加密层的 JWE 私钥(jwe.key)不同、不可互换。"
         printf "请输入 GitHub PAT（访问私有仓必需；回车=仅还原公开仓）: "
         read -rs GH_PAT_INPUT
         echo
@@ -271,6 +295,44 @@ except ValueError:
   fi
   GROUP_REPOS[$GROUP]="$REPOS_ARG"   # 每组勾选清单留档（落位透传用）
 
+  # K-3：JWE 私钥询问后移到选仓之后——仅当本组勾选子集含加密仓时才问；全 public 子集不弹 key。
+  if [ -z "$KEY_FOUND" ]; then
+    _need_key=$(GHCR_BASE="$GHCR_BASE" python3 - "$TOOLS_DIR/.list-$GROUP.txt" "$REPOS_ARG" <<'PY'
+import sys
+names = set()
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.startswith("  - "):
+        parts = line[4:].strip().split(" / ")
+        nm, enc = parts[0].strip(), (parts[2].strip() if len(parts) > 2 else "")
+        if enc == "加密":
+            names.add(nm)
+sel = [r.strip() for r in (sys.argv[2] or "").split(",") if r.strip()]
+print("1" if (not sel or any(n in names for n in sel)) else "0")
+PY
+)
+    if [ "$_need_key" = 1 ]; then
+      echo "-- $GROUP 组勾选含加密仓，需要 JWE 私钥（≠ GitHub PAT，见分层说明）--"
+      # K-5：JWE 私钥只用于还原 ghcr 加密层；GitHub PAT 只在 owner 模式拉私有包/manifest 回推时另问。
+      echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=拉私有包/克隆 manifest/回推代码，二者互不可替代。"
+      if [ "$ASSUME_YES" = 1 ]; then
+        echo "非交互模式：--key-dir 未提供且勾选含加密仓——将跳过加密仓、仅还原公开仓" >&2
+      else
+        while :; do
+          read -rp "请输入 key 文件完整路径（JWE 私钥 jwe.key / key.txt；回车=本次不还原加密仓、仅还原公开仓）: " _kd
+          [ -n "$_kd" ] || { echo "未提供密钥——本次仅可还原公开仓"; break; }
+          KEY_FOUND=$(key_dir_probe "$_kd" || true)
+          if [ -n "$KEY_FOUND" ]; then
+            echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）——加密仓可还原"
+            break
+          fi
+          echo "该路径未找到 jwe.key / key.txt，无效，请重新输入（或回车跳过）"
+        done
+      fi
+    else
+      echo "-- $GROUP 组勾选均为公开仓，无需 JWE 私钥（跳过密钥询问）--"
+    fi
+  fi
+
 # ===== M33：manifest 三问（列候选选编号，全交互无默认；F-53 还原产物与 manifest 对齐）=====
 MANIFEST_URL=""; MANIFEST_XML=""; MANIFEST_BRANCH=""
 MANIFEST_GIT="$TOOLS_DIR/.manifest-ask.git"
@@ -344,10 +406,19 @@ for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do
   [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }
 done
 [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
-# M31-06：下载前密钥可用性校验——选中组含加密仓时必须试解通过，否则退出
-GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key ${_KEYF:+--key "$_KEYF"} --decoder "$TOOLS_DIR/$CTD" || {
-  echo "错误：$GROUP 组密钥校验未通过——按约定终止，不得跳过继续下载（请核对密钥后重跑）"; exit 1
-}
+# M31-06 / K-1 / K-2：下载前按勾选子集校验密钥；退出码 2=密钥不可用(终止)、3=缺 key(跳过加密仓)。
+_CHECK_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key --decoder "$TOOLS_DIR/$CTD")
+[ -n "$REPOS_ARG" ] && _CHECK_ARGS+=(--repos "$REPOS_ARG")
+[ -n "$_KEYF" ] && _CHECK_ARGS+=(--key "$_KEYF")
+set +e
+GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" "${_CHECK_ARGS[@]}"
+_check_rc=$?
+set -e
+case "$_check_rc" in
+  0) : ;;  # 全 public 子集或试解通过
+  3) echo "提示：$GROUP 组缺 JWE 私钥——本次跳过加密仓、仅还原公开仓（可用 --key-dir 提供密钥后重跑）" ;;
+  *) echo "错误：$GROUP 组密钥校验未通过（密钥不可用/损坏）——终止（请核对密钥后重跑）"; exit 1 ;;
+esac
 RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$TOOLS_DIR/restore/$GROUP" --jobs 4)
 [ -n "$REPOS_ARG" ] && RESTORE_ARGS+=(--repos "$REPOS_ARG")
 [ -n "$MANIFEST_URL" ] && RESTORE_ARGS+=(--manifest-url "$MANIFEST_URL" --manifest-xml "$MANIFEST_XML" --manifest-branch "$MANIFEST_BRANCH")

@@ -88,3 +88,12 @@
 - `catalog_to_markdown.py`：数据源改为 Excel，`docs/catalog.md` 随之重生成。
 - `.github/workflows/excel-validate.yml` / `excel-sync.yml`（新增人工流转链路）；`.pre-commit-config.yaml` 增加 Excel 校验钩子；`tools/enrich_catalog.py` 退役删除（D6）。
 - 验收：`--excel` 与过渡期 JSON 两种数据源的生成产物逐字节一致；`sync_self_repos.py --dry-run` 实测动作与设计预期一致。
+
+## 附录：镜像池工具链实现补充（2026-12-04 刷新）
+
+上述为 Excel 数据源改造期的实现记录。后续镜像池工具链的实现要点与模块边界见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) 与 [架构参考](REF-20261128-002-architecture-v1.0.md) 附录：
+
+- 配置从各脚本硬编码标量收敛到 `config/config.yaml`，统一经 `pool_config.py` 读取（PyYAML 钉版，env 覆写单点）；原 4 个 `config/pool-*.txt` 作兼容副本。
+- 密钥门禁按勾选子集过滤：全 public 子集不要求 JWE 私钥；缺 key 降级跳过加密仓、公开仓照常还原；`--check-key` 退出码语义见手册 §4。
+- 凭证文案分层：JWE 私钥（解加密层）与 GitHub PAT（拉私有包/manifest 回推）分别说明。
+- 全站 HTTPS remote，SSH 退役。

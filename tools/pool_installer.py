@@ -81,13 +81,19 @@ def parse_selection(spec, names, default_all=True):
 
 
 def key_notice(selected, encrypted_names):
-    """加密仓密钥提示文案：分发渠道=管理者备份仓库（URL 由管理者提供）。"""
+    """加密仓密钥提示文案：JWE 私钥与 GitHub PAT 分层说明（K-5）。
+
+    - JWE 私钥：仅用于还原 ghcr 加密镜像层，分发渠道=管理者备份仓库。
+    - GitHub PAT：仅用于 owner 模式拉私有包、克隆 manifest / 回推代码，二者不可互换。
+    """
     enc = [n for n in selected if n in set(encrypted_names)]
     if not enc:
         return ""
     return ("所选包含加密仓：%s\n"
-            "需要 JWE 私钥（jwe.key，PKCS8）。密钥分发渠道=管理者的备份仓库（地址由管理者提供）。\n"
-            "取得后存放 ./pool-tools/jwe.key（权限 600）。公开仓无需密钥。" % "、".join(enc))
+            "【凭证一 / JWE 私钥】用于还原 ghcr 加密镜像层：需要 jwe.key（PKCS8），"
+            "分发渠道=管理者的备份仓库（地址由管理者提供），取得后存放 ./pool-tools/jwe.key（权限 600）。\n"
+            "【凭证二 / GitHub PAT】仅用于拉私有包、克隆 manifest 仓与回推代码，与 JWE 私钥不同、不可互换；"
+            "公开仓两者都不需要。" % "、".join(enc))
 
 
 def parse_listing(text):
