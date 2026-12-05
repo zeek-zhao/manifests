@@ -39,7 +39,9 @@ repos:
         files: '^(config/data/manifests\.xlsx|config/data/manifests-excel-snapshot\.json)$'  # TSK-033 P1-1：漂移即拦截
     -   id: ruff-check
         name: ruff (F/E4 pyflakes subset)
-        entry: ruff check --select F,E4 --no-cache
+        # B14/P1-2：命令行 --select 会覆盖 pyproject 的 ignore，故此处显式 --ignore E402
+        # （124 处 E402 全是 toolchain layering bootstrap 的设计需要，非疏漏）。F 类已全部修掉。
+        entry: ruff check --select F,E4 --ignore E402 --no-cache
         language: system
         pass_filenames: true
         types: [python]

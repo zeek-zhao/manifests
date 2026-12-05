@@ -17,6 +17,8 @@
   5 幂等（--idempotent-before FILE）：manifest md5/commit 数不变（重复运行校验）
   6 加密（--check-encryption）：private 层 mediaType 含 +encrypted；错误私钥解密失败
   7 阻断（--expect-block TAG）：不存在的 tag 跑 installer 必 rc=5 + 文案含"缺失镜像桶"，无 traceback
+  8 tag 贯通（--expect-tag TAG）：.orch-result.json.tag==TAG 且 .orch.err 的 apply 行引用含 <image>-<tag>
+    （B14/P0-3：防 --date 死参数导致 CI 拉 stable 桶的假绿）
 """
 # --- toolchain bootstrap ---
 import sys as _bs
@@ -169,6 +171,40 @@ def check_idempotent(landing, before_file):
     check("幂等 commit 数不变", _ncommit() == before.get("commit_n"), before.get("commit_n"), _ncommit())
 
 
+def check_tag_wiring(landing, tag, expect_images):
+    """8 B14/P0-3：断言 installer 实际请求的镜像引用含 ci tag（防 --date 死参假绿）。
+
+    - .orch-result.json 的 tag 字段须等于期望 tag；
+    - .orch.err 的 apply[...] 行须出现 <image>-<tag>（对每个期望桶）。
+    """
+    tag = str(tag or "").strip()
+    if not tag:
+        return
+    result_file = landing / ".orch-result.json"
+    err_file = landing / ".orch.err"
+    try:
+        data = json.loads(result_file.read_text(encoding="utf-8"))
+    except Exception:
+        check("tag 贯通结果可读", False, str(result_file), "缺失或非法 JSON")
+        return
+    check("编排 tag == 期望 tag", str(data.get("tag", "")).strip() == tag,
+          tag, data.get("tag", ""))
+    try:
+        err = err_file.read_text(encoding="utf-8")
+    except Exception:
+        check("tag 引用日志可读", False, str(err_file), "缺失")
+        return
+    apply_lines = [ln for ln in err.splitlines() if "apply[" in ln and "→" in ln]
+    no_ref = []
+    for image in expect_images:
+        want = "manifests:%s-%s" % (image, tag)
+        if not any(want in ln for ln in apply_lines):
+            no_ref.append("%s（期望 %s）" % (image, want))
+    check("apply 引用含 ci tag", not no_ref,
+          "每个桶 apply 行引用 <image>-%s" % tag,
+          "缺: %s；apply 行=%s" % (no_ref or "无", [ln[:120] for ln in apply_lines[:3]]))
+
+
 def write_idempotent_baseline(landing, out):
     """生成幂等基线（供重复运行前后对比）。"""
     mdir = landing / "manifest"
@@ -195,6 +231,7 @@ def main(argv=None):
     p.add_argument("--jwe-key", default="")
     p.add_argument("--idempotent-baseline", default="", help="写出幂等基线 JSON")
     p.add_argument("--idempotent-before", default="", help="读取幂等基线并对比")
+    p.add_argument("--expect-tag", default="", help="B14/P0-3：断言实际镜像引用含该 ci tag（防假绿）")
     a = p.parse_args(argv)
 
     landing = Path(a.landing).resolve()
@@ -212,6 +249,8 @@ def main(argv=None):
         check_checkout(landing, Path(a.workspace).resolve(), groups, a.snapshot)
     if a.idempotent_before:
         check_idempotent(landing, a.idempotent_before)
+    if a.expect_tag:
+        check_tag_wiring(landing, a.expect_tag, expect_images)
     if a.check_encryption:
         # 加密断言依赖 registry mediaType / 私钥解密；在无镜像/无密钥环境标记 SKIP 且不误判通过。
         print("SKIP 加密断言：需 CI 私有桶密钥与 ghcr 层 mediaType（本地无加密产物）")

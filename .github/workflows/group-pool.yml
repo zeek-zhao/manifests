@@ -115,8 +115,9 @@ jobs:
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
         run: python3 tools/generate/ci_matrix.py verify-groups
 
-      - name: O6 校验兜底（B13/bootstrap：零 tag=PENDING 放行，仅 DRIFT 阻断）
+      - name: O6 校验兜底（B13/bootstrap + B14/retired：零 tag=PENDING 放行，退役桶忽略，仅真 DRIFT 阻断）
         # 修复 bootstrap 死锁：旧逻辑把「从未发布」当「发布漂移」拦截，导致 16 桶永远发不出来。
+        # B14/P0-2：smoke 等退役桶的遗留 tag 由 config.yaml retired_images 排除，不再让 O6 死锁。
         # 直连 ghcr.io（token 端点实测 200/0.55s）；禁止用 ghcr.nju.edu.cn 代理（其 token 端点 502）。
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
@@ -141,7 +142,7 @@ jobs:
           # bootstrap=true 或 registry 不可达时：仍跑 verify-images 的 DRIFT 判定（本地零 tag 放行）。
           # registry 完全不可达（PUBLISHED 空）时传空串 → 全部 PENDING 放行，不阻断首次发布。
           PUBLISHED_GROUPS="$PUBLISHED" python3 tools/generate/ci_matrix.py verify-images
-          echo "O6 通过：PENDING（首次发布桶）放行，pool 矩阵照常构建全部 16 桶"
+          echo "O6 通过：PENDING（首次发布桶）放行，退役桶（config.yaml retired_images）遗留 tag 忽略；pool 矩阵照常构建全部 16 桶"
 
   pool:
     needs: plan
@@ -159,9 +160,28 @@ jobs:
       POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
       GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
       IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
+      JWE_PUB_OVERRIDE: ${{ inputs.jwe_pub_override }}
     steps:
       - name: 检出
         uses: actions/checkout@v4
+
+      # B14/P0-5：jwe_pub_override 真正接线——支持"公钥文件路径"或"base64 公钥内容"
+      # （跨 job 用 outputs 传内容，避免 artifact 路径在 matrix job 里难定位）。空=用生产公钥。
+      - name: 准备 JWE 公钥（临时 or 生产）
+        run: |
+          JWE_PUB_ARG=""
+          if [ -n "${JWE_PUB_OVERRIDE:-}" ]; then
+            if [ -f "$JWE_PUB_OVERRIDE" ]; then
+              JWE_PUB_FILE="$JWE_PUB_OVERRIDE"
+            else
+              printf '%s' "$JWE_PUB_OVERRIDE" | base64 -d > /tmp/jwe-ci.pub
+              test -s /tmp/jwe-ci.pub || { echo "::error::jwe_pub_override 既非文件路径也非合法 base64 公钥"; exit 1; }
+              JWE_PUB_FILE=/tmp/jwe-ci.pub
+            fi
+            JWE_PUB_ARG="--jwe-pub $JWE_PUB_FILE"
+          fi
+          echo "JWE_PUB_ARG=$JWE_PUB_ARG" >> "$GITHUB_ENV"
+          echo "JWE 公钥来源: ${JWE_PUB_FILE:-config/keys/jwe.pub（生产默认）}"
 
       - name: 安装 Go 工具链（genpayload 编译）
         uses: actions/setup-go@v5
@@ -224,10 +244,10 @@ jobs:
           cat /tmp/pool-containerd.log || true
           /tmp/imgcrypt-out/ctr-enc -a /tmp/pool-containerd.sock --namespace pool version
 
-      - name: 定向加密 private 层（JWE；公钥 config/keys/jwe.pub；private 桶整桶加密）
+      - name: 定向加密 private 层（JWE；B14/P0-5：公钥可由 jwe_pub_override 覆盖；private 桶整桶加密）
         run: |
           python3 tools/build/pool_build.py --stage encrypt --image "$IMAGE" --tag "$TAG" --ctx out/pool \
-            --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock
+            --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock $JWE_PUB_ARG
 
       - name: 红线自检 + push（encrypted 层未加密即拒绝）
         run: |

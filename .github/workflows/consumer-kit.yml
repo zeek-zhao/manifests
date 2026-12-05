@@ -11,26 +11,23 @@ name: consumer-kit
 on:
   workflow_dispatch:
   workflow_run:
-    # 组池构建成功后自动刷新 kit 内 README 清单（须合 main 后注册生效）
-    workflows: [pool]
+    # B14/P0-1：实际工作流名是 group-pool（旧 [pool] 从不触发，kit 永远不刷新）。
+    workflows: [group-pool]
     types: [completed]
     branches: [main, image-pool-ghcr]
   push:
     branches:
       - image-pool-ghcr
       - main
+    # B14/P0-1：paths 用目录级覆盖（tools/**）+ config.yaml + 快照，杜绝再漏单个文件。
+    # GitHub Actions 的 on.push.paths 是静态的，无法从 config.yaml kit.files 动态派生；
+    # 故在 job 内加一致性校验步骤（见下），确保 config.yaml kit.files 的每个源文件都落在
+    # 本 paths 覆盖范围内——kit.files 新增跳出 tools/ 的文件即 CI 红，强制同步此处。
     paths:
       - ".github/workflows/consumer-kit.yml"
-      - "tools/consume/pool_restore.py"
-      - "tools/consume/pool_mirror.py"
-      - "tools/common/pool_manifest.py"
-      - "tools/common/pool_registry.py"
-      - "tools/common/pool_config.py"
-      - "tools/common/pool_lfs.py"
-      - "tools/common/pool_installer.py"
-      - "tools/consume/pool-installer.sh"
-      - "tools/consume/kit_pull.py"
-      - "tools/common/pool_kit.py"
+      - "config/config.yaml"
+      - "config/data/manifests-excel-snapshot.json"
+      - "tools/**"
 
 permissions:
   contents: read
@@ -51,6 +48,32 @@ jobs:
         run: python3 -m pip install --quiet PyYAML==6.0.2
       - name: BDD 门禁（场景红则不构建，M16）
         run: python3 -m unittest tests.test_bdd_features -v
+
+      # B14/P0-1：paths 覆盖一致性校验——config.yaml kit.files 每个源文件必须落在本 workflow
+      # on.push.paths 覆盖范围内（tools/** 或 config/**）。kit.files 新增跳出覆盖面的文件即红，
+      # 强制维护者同步上面 paths，避免再次出现"改了 kit.files 源文件却不触发重建"。
+      - name: kit.files ↔ paths 覆盖一致性校验
+        run: |
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path[:0] = [str(Path("tools")), *map(str, Path("tools").iterdir())]
+          from pool_config import kit_files
+          generated = {"ctd-decoder", "README.txt", "checksums.txt"}
+          bad = []
+          for name in kit_files():
+              if name in generated:
+                  continue
+              srcs = list(Path("tools").rglob(name))
+              src = srcs[0] if srcs else Path("config/data") / name
+              s = src.as_posix()
+              # on.push.paths 覆盖面：tools/** 与 config/**
+              if not (s.startswith("tools/") or s.startswith("config/")):
+                  bad.append("%s -> %s" % (name, s))
+          if bad:
+              raise SystemExit("kit.files 源文件超出 on.push.paths 覆盖面，请同步 consumer-kit.yml:\n  " + "\n  ".join(bad))
+          print("kit.files ↔ paths 覆盖校验 OK：%d 源文件均被 tools/** 或 config/** 覆盖" % len(kit_files()))
+          PY
 
       - name: 安装 Go 工具链（编译 ctd-decoder）
         uses: actions/setup-go@v5
@@ -184,12 +207,21 @@ jobs:
           docker push "$KIT_REF:kit"
 
       - name: 回拉验证（kit 完整性；消费侧路径，用 kit_pull.py 经 registry API）
+        id: kit_verify
         run: |
           set -euxo pipefail
           REG_HOST="${GHCR_BASE#https://}"
           python3 kit/kit_pull.py "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:kit" ./kit-verify
           (cd kit-verify && sha256sum -c checksums.txt)
           test -x kit-verify/ctd-decoder && echo KIT_VERIFY_OK
+
+      # B14/P0-1：回拉验证失败必须让整个 kit 发布红，并显式提示"kit 未更新，勿用一键还原"。
+      # workflow_run 触发的上游（group-pool）也据此判定 kit 是否真正刷新成功。
+      - name: 回拉失败显式告警（kit 未更新，勿用一键还原）
+        if: failure() && steps.kit_verify.outcome == 'failure'
+        run: |
+          echo "::error::kit 回拉完整性验证失败——本次 :kit tag 可能仍是旧内容，请勿使用一键还原；待 kit 工作流修复并重跑通过后再用。"
+          echo "KIT_STALE=1" >> "$GITHUB_ENV"
 
       - name: 清理（缓存 prune，构建产物不出构建机原则）
         if: always()

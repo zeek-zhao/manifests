@@ -116,7 +116,7 @@ def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, L
 
 
 def precheck_images(groups: Iterable[str], repositories: List[Dict],
-                    published_tags: Iterable[str]) -> Dict:
+                    published_tags: Iterable[str], tag: str = "") -> Dict:
     """B10-3/P0 + B12/P0-2：逐桶校验 tag 完整性，任一缺失即阻断。
 
     判据统一到 has_encrypted（B12/P0-2 核心）：
@@ -127,6 +127,9 @@ def precheck_images(groups: Iterable[str], repositories: List[Dict],
     与构建期 pools-manifest 的 any(encrypted) 同口径——这是唯一判据，不猜 tag 命名。
 
     published_tags: registry tags/list 得到的 tag 全集（含稳定 tag 与日期 tag）。
+    tag（B14/P0-3）：非空时按固定 tag 精确校验——base 须存在 <image>-<tag>，
+      meta 须存在 <image>-meta-<tag>（仅加密桶）；指定 tag 不存在即 missing（rc=5），
+      杜绝 --date 死参数"指定不存在的 tag 仍 rc=0 假成功"。
     返回 {"ok": bool, "required": [image,...], "missing": [image,...],
           "impact": {image: [origin,...]},
           "detail": {image: {"base":bool,"meta":bool,"has_encrypted":bool,"meta_required":bool}}}。
@@ -135,16 +138,22 @@ def precheck_images(groups: Iterable[str], repositories: List[Dict],
     routed = route_images(groups, repositories)
     enc_map = image_encryption_map(repositories)
     tags = {str(t).strip() for t in (published_tags or []) if str(t).strip()}
+    wanted = str(tag or "").strip()
     required = sorted(routed)
     missing, detail = [], {}
     for image in required:
-        # 稳定 tag <image> 或任一日期 tag <image>-YYYYMMDD 均视为 base 已发布；
-        # meta 同理（<image>-meta 或 <image>-meta-YYYYMMDD），但仅加密桶要求。
-        base_ok = image in tags or any(
-            t == image or t.startswith(image + "-") and not t.startswith(image + "-meta")
-            for t in tags)
-        meta_tag = image + "-meta"
-        meta_present = meta_tag in tags or any(t.startswith(meta_tag + "-") for t in tags)
+        if wanted:
+            # B14/P0-3：固定 tag 精确匹配——<image>-<tag> / <image>-meta-<tag>（含 ci tag 连字符）。
+            base_ok = (image + "-" + wanted) in tags
+            meta_present = (image + "-meta-" + wanted) in tags
+        else:
+            # 稳定 tag <image> 或任一日期 tag <image>-YYYYMMDD 均视为 base 已发布；
+            # meta 同理（<image>-meta 或 <image>-meta-YYYYMMDD），但仅加密桶要求。
+            base_ok = image in tags or any(
+                t == image or t.startswith(image + "-") and not t.startswith(image + "-meta")
+                for t in tags)
+            meta_tag = image + "-meta"
+            meta_present = meta_tag in tags or any(t.startswith(meta_tag + "-") for t in tags)
         meta_required = bool(enc_map.get(image, False))
         meta_ok = (not meta_required) or meta_present
         detail[image] = {"base": base_ok, "meta": meta_present,
@@ -152,7 +161,7 @@ def precheck_images(groups: Iterable[str], repositories: List[Dict],
         if not (base_ok and meta_ok):
             missing.append(image)
     return {"ok": not missing, "required": required, "missing": missing,
-            "impact": routed, "detail": detail}
+            "impact": routed, "detail": detail, "tag": wanted}
 
 
 def json_load(path: str) -> Dict:
@@ -338,7 +347,7 @@ def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], Non
 def run(groups: Iterable[str], snapshot_path: str,
         executor: Callable[[str, List[str], bool], None],
         landing_root: str = "mirror", verify_only: bool = False,
-        disk_verify: bool = True) -> Dict:
+        disk_verify: bool = True, tag: str = "") -> Dict:
     """B7-3 + B9-3/P0-7：installer 主链路 plan→apply→verify 的高层编排。
 
     - plan：从快照零下载生成计划；
@@ -361,19 +370,24 @@ def run(groups: Iterable[str], snapshot_path: str,
         vp = verify(plan_data, plan_data.get("origins", []))  # noop 演练：claim 模式
     return {"plan": plan_data, "apply": applied, "verify": vp,
             "local_manifest": local_manifest,
+            "tag": str(tag or ""),
             "ok": vp["ok"] and not vp["missing"]}
 
 
 def kit_executor_factory(tools_dir: str, landing_root: str,
                          key_file: str = "", decoder: str = "",
                          jobs: int = 4,
-                         repositories: Optional[List[Dict]] = None) -> Callable[[str, List[str], bool], None]:
+                         repositories: Optional[List[Dict]] = None,
+                         tag: str = "") -> Callable[[str, List[str], bool], None]:
     """B7-3：真实 executor——按 image 调用 pool_mirror 落位（短名由 pool_restore 归一）。
 
     executor 零交互：key 由上层一次性取得后注入；每个镜像只调一次（E2）。
     B10-1/P0：jobs 透传给 pool_mirror --jobs（目录隔离后并发安全，默认 4）。
     B12/P0-2：按桶 has_encrypted 决定是否传 --meta——纯明文桶构建侧不产 -meta，
     再传 --meta 会触发 pool_mirror 的"在线必须 --meta"或落位时拉不存在的 meta。
+    B14/P0-3：tag 非空时镜像引用固定为 <image>-<tag> / <image>-meta-<tag>（--date 贯通），
+    缺省仍走稳定 tag <image>。tag 含连字符（如 ci123456-20261206）由 pool_restore._full
+    的 rsplit(':',1) 整体当 tag，安全。
     """
     import subprocess
     from pool_config import image_encryption_map
@@ -387,17 +401,21 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
     enc_map = image_encryption_map(repositories or [])
 
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
-        ref = "manifests:" + image  # B7-5 短名归一在 pool_restore._full 完成
+        # B14/P0-3：--date/--tag 贯通——指定 tag 时固定引用 <image>-<tag>，
+        # 否则维持稳定 tag <image>（B7-5 短名归一在 pool_restore._full 完成）。
+        suffix = ("-" + str(tag).strip()) if str(tag or "").strip() else ""
+        ref = "manifests:" + image + suffix
+        meta_ref = "manifests:" + image + "-meta" + suffix
         cmd = [py, mirror_py, "--image", ref,
                "--mirror-root", landing_abs, "--jobs", str(max(1, int(jobs or 4)))]
         meta_required = bool(enc_map.get(image, False))
         if meta_required:
-            cmd += ["--meta", ref + "-meta"]
+            cmd += ["--meta", meta_ref]
         if need_key and key_file and meta_required:
             cmd += ["--key", key_file]
         if decoder and meta_required:
             cmd += ["--decoder", decoder]
-        print("apply[%s]: meta=%s → %s" % (image, meta_required, " ".join(cmd)), flush=True)
+        print("apply[%s]: meta=%s tag=%s → %s" % (image, meta_required, suffix or "stable", " ".join(cmd)), flush=True)
         subprocess.run(cmd, check=True, cwd=tools_abs)
 
     return _exec
@@ -426,6 +444,7 @@ def main(argv=None):
     pc.add_argument("--snapshot", required=True, help="快照 JSON 路径")
     pc.add_argument("--published", default="", help="逗号分隔已发布 tag（来自 registry tags/list）")
     pc.add_argument("--published-file", default="", help="已发布 tag 清单文件（每行一个，优先于 --published）")
+    pc.add_argument("--tag", default="", help="B14/P0-3：固定 tag 精确校验（如 ci123456-20261206；空=稳定 tag）")
 
     rn = sub.add_parser("run", help="B7-3：plan→apply→verify 全链（installer 透传调用）")
     rn.add_argument("--groups", default="", help="逗号分隔组名")
@@ -438,6 +457,7 @@ def main(argv=None):
                     help="kit=真实落位；noop=零下载演练（BDD/离线）")
     rn.add_argument("--jobs", type=int, default=4,
                     help="B10-1：pool_mirror 落位并发度（默认 4，目录隔离后安全）")
+    rn.add_argument("--tag", default="", help="B14/P0-3：固定镜像日期/ci tag（如 ci123456-20261206；空=稳定 tag）")
     rn.add_argument("--verify-only", action="store_true")
 
     args = p.parse_args(argv)
@@ -462,7 +482,7 @@ def main(argv=None):
                 encoding="utf-8").splitlines() if l.strip()]
         else:
             tags = [t.strip() for t in args.published.split(",") if t.strip()]
-        result = precheck_images(groups, data.get("repositories", []), tags)
+        result = precheck_images(groups, data.get("repositories", []), tags, tag=args.tag)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if not result["ok"]:
             # B10-3/P0：领域异常可读输出，禁止 traceback；impact 列出受影响仓。
@@ -483,11 +503,11 @@ def main(argv=None):
             _snap_repos = json_load(args.snapshot).get("repositories", [])
             executor = kit_executor_factory(args.tools_dir, args.landing_root,
                                             args.key, args.decoder, jobs=args.jobs,
-                                            repositories=_snap_repos)
+                                            repositories=_snap_repos, tag=args.tag)
         result = run(groups, args.snapshot, executor,
                      landing_root=args.landing_root, verify_only=args.verify_only,
-                     disk_verify=(args.executor != "noop"))  # B9-3：noop 演练不 stat 磁盘
-        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "ok")},
+                     disk_verify=(args.executor != "noop"), tag=args.tag)  # B9-3：noop 演练不 stat 磁盘
+        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "tag", "ok")},
                          ensure_ascii=False, indent=2))
         return 0 if result["ok"] else 3
     return 0

@@ -1,0 +1,14 @@
+# ruff 配置（B14/P1-2）：CI 门禁 `ruff check --select F,E4 tools/ tests/`。
+#
+# E402（module-level import not at top）在仓库 124 处均为"toolchain layering bootstrap"
+# 结构设计：每个工具脚本必须先把 tools 各子目录注入 sys.path，才能裸名 import 同链模块
+# （仓库多目录布局 / kit 扁平布局双兼容）。这是功能必需，不是疏漏，故全局放行 E402。
+# 注：per-file-ignores 在 ruff 0.6.3 对 tools/** 递归匹配不生效（实跑仍报 124），
+#     且仓库内 E402 无例外、全是 bootstrap，故直接用 lint.ignore 放行，效果等同且可靠。
+# 其余 F 类（未用 import / 重定义 / 未用变量）与 E401 一律不放行，已全部修掉。
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+ignore = ["E402"]

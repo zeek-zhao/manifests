@@ -129,12 +129,43 @@ if [ ! -t 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$LIST_ONLY" = 0 ] && [ "$PLAN_ONLY"
   exit 0
 fi
 
+# B14/P0-1（决定性根因）：执行代码来源反转——仓库内 tools/consume/* 优先，kit 仅 bootstrap 兜底。
+# 旧版 installer 用 $TOOLS_DIR（kit 解包目录）里的旧副本执行 plan/ManifestRepo，导致"仓库代码改对了、
+# 实际跑的还是旧的没 commit 的清单仓"。判定口径：installer 自身目录 _SELF_DIR 若是仓库 tools/consume
+# （含编排器+清单仓脚本）即用仓库代码；否则向上找仓库根；都不命中才用 kit 目录（离线消费者场景）。
+# 启动时打印来源 + git sha，一眼可见本次到底执行了谁的代码。
+_pick_code_dir() {
+  if [ -f "$_SELF_DIR/pool_orchestrator.py" ] && [ -f "$_SELF_DIR/pool_manifest_repo.py" ]; then
+    printf '%s' "$_SELF_DIR"; return 0
+  fi
+  local _d="$_SELF_DIR" _i=0
+  while [ "$_i" -lt 5 ]; do
+    if [ -d "$_d/.git" ] && [ -f "$_d/tools/consume/pool_orchestrator.py" ]; then
+      printf '%s' "$_d/tools/consume"; return 0
+    fi
+    _d="$(cd "$_d/.." 2>/dev/null && pwd)" || break
+    [ "$_d" = "/" ] && break
+    _i=$((_i+1))
+  done
+  printf '%s' "$TOOLS_DIR"   # 离线消费者：只有 kit 解包目录，无仓库
+}
+CODE_DIR="$(_pick_code_dir)"
+_CODE_SHA="$(git -C "$CODE_DIR" rev-parse --short HEAD 2>/dev/null || printf 'no-git(kit)')"
+echo "执行代码来源: $CODE_DIR（git $_CODE_SHA）"
+# B14/P0-1：python -c 裸名 import 的搜索路径——仓库代码链在前，kit 扁平目录兜底（离线消费者）。
+_PYPATH="$CODE_DIR"
+for _pd in "$CODE_DIR/../common" "$CODE_DIR/../consume" "$CODE_DIR/../generate" \
+           "$CODE_DIR/../build" "$CODE_DIR/../sync" "$TOOLS_DIR"; do
+  [ -d "$_pd" ] && _PYPATH="$_PYPATH:$_pd"
+done
+
 # B4.2：计划阶段零下载——--dry-run/--plan-only 直接调 pool_orchestrator plan 后退出。
 # 不拉 kit、不联网、不下载；同时输出组数/仓数/所需镜像与体积/是否需私钥/落位目录。
 # --list-only/--dry-run 不受“非交互必须 --group”校验拦截（B4.4）。
 if [ "$PLAN_ONLY" = 1 ]; then
   _orch=""; _snap=""
-  for _candidate in "$_SELF_DIR/pool_orchestrator.py" "$TOOLS_DIR/pool_orchestrator.py" "tools/consume/pool_orchestrator.py"; do
+  # B14/P0-1：仓库代码优先（CODE_DIR），kit 目录兜底；不再让陈旧 kit 副本抢先命中。
+  for _candidate in "$CODE_DIR/pool_orchestrator.py" "$_SELF_DIR/pool_orchestrator.py" "$TOOLS_DIR/pool_orchestrator.py" "tools/consume/pool_orchestrator.py"; do
     [ -f "$_candidate" ] && { _orch="$_candidate"; break; }
   done
   [ -n "$SNAPSHOT_ARG" ] && [ -f "$SNAPSHOT_ARG" ] && _snap="$SNAPSHOT_ARG"
@@ -289,7 +320,9 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
     [ -f "$TOOLS_DIR/.kit-digest" ] && _local_kit_digest="$(cat "$TOOLS_DIR/.kit-digest" 2>/dev/null || true)"
     if [ -n "$_remote_kit_digest" ]; then
       if [ "$_local_kit_digest" != "$_remote_kit_digest" ]; then
-        echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 ${_local_kit_digest:0:12:-无} / 远程 ${_remote_kit_digest:0:12}）"
+        # B14/P1-5：${_local_kit_digest:0:12:-无} 是非法 bash（子串与 :- 默认值不可叠加），每次运行刷红字。
+        _local_short="无"; [ -n "$_local_kit_digest" ] && _local_short="${_local_kit_digest:0:12}"
+        echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"
         FORCE=1
       fi
     elif [ -z "$_local_kit_digest" ]; then
@@ -453,7 +486,7 @@ rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt
 # registry --list-groups 仅作「哪些镜像已发布」的校验（写 .published.txt），不决定可选组。
 SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
 if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
-  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$TOOLS_DIR" python3 -c '
+  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
 import sys
 from pool_installer import snapshot_groups
 rows = snapshot_groups(sys.argv[1])
@@ -462,7 +495,7 @@ open(sys.argv[2], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
     :  # B7-2：快照派生组全集命中
   else
     # 快照不可读回退 config.yaml lists.groups（经 pool_config.groups()）
-    PYTHONPATH="$TOOLS_DIR" python3 -c '
+    PYTHONPATH="$_PYPATH" python3 -c '
 import sys
 from pool_config import groups
 open(sys.argv[1], "w", encoding="utf-8").write("\n".join(groups()) + "\n")
@@ -473,10 +506,10 @@ fi
 # --list-only 纯列组，零网络：直接退出，不触发任何 registry 探测（B10-3）。
 [ "$LIST_ONLY" = 1 ] && { echo "--list-only: 可选组（快照派生）:"; cat "$TOOLS_DIR/.groups.txt"; exit 0; }
 # 已发布镜像校验（仅提示，不作为可选组来源）——网络差时不阻断，短超时即放弃预检。
-GHCR_BASE="$GHCR_BASE" timeout 15 python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.published.txt" 2>/dev/null || true
+GHCR_BASE="$GHCR_BASE" timeout 15 python3 "$CODE_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.published.txt" 2>/dev/null || true
 # B10/[4/5]：菜单数据（仓数/估算体积/是否含私有仓）——快照派生，一次算好写 .menu.tsv。
 MENU_TSV="$TOOLS_DIR/.menu.tsv"; : > "$MENU_TSV"
-if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$TOOLS_DIR" python3 -c '
+if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
 import sys
 from pool_installer import snapshot_group_menu
 menu = snapshot_group_menu(sys.argv[1])
@@ -490,7 +523,7 @@ IDX=0
 for g in "${POOL_GROUPS[@]}"; do
   IDX=$((IDX+1))
   # T7：优先快照派生清单；快照缺该组时回退 registry --list（离线 kit 无 API 亦可展示）。
-  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$TOOLS_DIR" python3 -c '
+  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
 import sys
 from pool_installer import snapshot_group_listing
 rows = snapshot_group_listing(sys.argv[1], sys.argv[2])
@@ -498,7 +531,7 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
 ' "$SNAPSHOT_JSON" "$g" "$TOOLS_DIR/.list-$g.txt" 2>/dev/null && [ -s "$TOOLS_DIR/.list-$g.txt" ]; then
     :  # 快照命中，.list-$g.txt 已写
   else
-    GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
+    GHCR_BASE="$GHCR_BASE" python3 "$CODE_DIR/pool_restore.py" --image "manifests:$g" --list > "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true
   fi
   GROUP_COUNTS[$g]=$(grep -c "^  - " "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
   # 菜单行：编号) 组名  仓数  估算体积  是否含私有仓
@@ -541,7 +574,7 @@ else
       echo "all → 仅公开组：${picks// /,}"
     fi
     _pn="$(printf '%s' "$picks" | tr ',' ' ')"
-    SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$TOOLS_DIR" python3 -c 'import sys
+    SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$_PYPATH" python3 -c 'import sys
 from pool_installer import parse_group_selection
 groups = [l.strip() for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
 r, e = parse_group_selection(sys.argv[1], groups)
@@ -554,7 +587,9 @@ MULTI=0; [ "${#SELECTED[@]}" -gt 1 ] && MULTI=1
 [ "$MULTI" = 1 ] && echo "已选 ${#SELECTED[@]} 组：${SELECTED[*]}（整组还原，重复编号已去重）" || echo "当前组: ${SELECTED[0]}"
 
 echo "== [5/5] 计划 → 一次确认 → 执行 =="
-_ORCH="$TOOLS_DIR/pool_orchestrator.py"
+# B14/P0-1：编排器取仓库代码优先——这是"修好的代码没被执行"的决定性修复点。
+_ORCH="$CODE_DIR/pool_orchestrator.py"
+[ -f "$_ORCH" ] || _ORCH="$TOOLS_DIR/pool_orchestrator.py"
 [ -f "$_ORCH" ] || _ORCH="tools/consume/pool_orchestrator.py"
 GROUP_CSV=$(IFS=,; echo "${SELECTED[*]}")
 
@@ -584,7 +619,7 @@ fi
 # 不再拿组名比对（private 是桶不是组，查不出）；改用 ghcr 原始 tag 全集精确校验。
 # 禁止"将跳过继续跑"——链路不完整一律阻断，报领域可读错误，禁止 traceback。
 PUBLISHED_TAGS="$TOOLS_DIR/.published-tags.txt"
-GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$TOOLS_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
+GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$CODE_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
 if [ ! -s "$PUBLISHED_TAGS" ]; then
   fail 5 "无法从 registry 获取已发布镜像 tag 全集（链路不可达），阻断还原" \
     "下一步：检查网络/ghcr.io 可达性，或重新执行 CI 发布（group-pool.yml）"
@@ -593,6 +628,7 @@ fi
 _PRECHECK_OK=0
 GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" precheck \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --published-file "$PUBLISHED_TAGS" \
+  --tag "$DATE_TAG" \
   > "$TOOLS_DIR/.precheck.json" 2>"$TOOLS_DIR/.precheck.err" || _PRECHECK_OK=$?
 if [ "$_PRECHECK_OK" -ne 0 ]; then
   # 打印三件事：① 缺哪个桶 ② 影响哪些仓（≤10 + 省略号）③ 下一步该做什么。
@@ -668,6 +704,9 @@ fi
 _KEYF=""
 for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }; done
 [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
+# B14/P0-1：executor 的 cwd 会切到 CODE_DIR，key/decoder 必须是绝对路径才不会失效。
+[ -n "$_KEYF" ] && _KEYF="$(cd "$(dirname "$_KEYF")" 2>/dev/null && pwd)/$(basename "$_KEYF")"
+_DECODER_ABS="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)/$CTD"
 
 # ---- 一次确认 ----
 if [ "$ASSUME_YES" = 0 ]; then
@@ -677,15 +716,20 @@ fi
 
 # ---- 确认后：先落位（plan→apply→verify）；全部成功才写清单（B13/P0-2 顺序修正）----
 # 旧顺序先写清单后落位，落位失败（rc=7）会残留"清单声明了但磁盘没有"的脏清单，比直接失败更难查。
-_MREPO="$TOOLS_DIR/pool_manifest_repo.py"; [ -f "$_MREPO" ] || _MREPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pool_manifest_repo.py"
+# B14/P0-1：清单仓脚本取仓库代码优先（kit 副本没有 commit 逻辑，这正是 commit=? 的根因）。
+_MREPO="$CODE_DIR/pool_manifest_repo.py"; [ -f "$_MREPO" ] || _MREPO="$TOOLS_DIR/pool_manifest_repo.py"
+[ -f "$_MREPO" ] || _MREPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pool_manifest_repo.py"
 _MANIFEST_RESULT="$TOOLS_DIR/.manifest-result.json"
 _MANIFEST_DIR="$MIRROR_ROOT_ABS/manifest"
 
 set +e
+# B14/P0-1：--tools-dir 传仓库代码目录（pool_mirror.py 走仓库最新版，含 8 处 Accept 头）；
+# decoder/ctd-decoder 是编译产物，仅 kit 有，仍从 TOOLS_DIR 取。
 GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
-  --tools-dir "$TOOLS_DIR" --landing-root "$MIRROR_ROOT_ABS" \
-  --key "$_KEYF" --decoder "$TOOLS_DIR/$CTD" --jobs "$JOBS" >"$TOOLS_DIR/.orch-result.json" 2>"$TOOLS_DIR/.orch.err"
+  --tools-dir "$CODE_DIR" --landing-root "$MIRROR_ROOT_ABS" \
+  --key "$_KEYF" --decoder "$_DECODER_ABS" --jobs "$JOBS" --tag "$DATE_TAG" \
+  >"$TOOLS_DIR/.orch-result.json" 2>"$TOOLS_DIR/.orch.err"
 _orch_rc=$?
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
@@ -694,6 +738,9 @@ if [ "$_orch_rc" -ne 0 ]; then
     "$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"
 fi
 echo "== 落位完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="
+# B14/P0-3：把编排证据复制到落位根，供 e2e 断言"实际引用的 tag 含 ci tag"（防假绿）。
+cp "$TOOLS_DIR/.orch-result.json" "$MIRROR_ROOT_ABS/.orch-result.json" 2>/dev/null || true
+cp "$TOOLS_DIR/.orch.err" "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null || true
 
 # ---- 落位成功后才写清单（B13/P0-2）：先快照执行前状态，生成失败即回滚，绝不残留脏清单 ----
 if [ -f "$_MREPO" ]; then

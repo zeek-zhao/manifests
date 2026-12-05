@@ -73,6 +73,11 @@ lists:
     - name: AllOpenOS/linux0.11_note.git
       reason: repo-not-found
       detail: "github.com 404 且 gitee.com 404（2026-12-05 复核）"
+  # B14/P0-2：退役镜像白名单——历史发布过、现已不在 16 桶矩阵的镜像（如 smoke），
+  # verify-images 的 DRIFT 判定须忽略这些镜像的遗留 tag，避免 O6 死锁（smoke 遗留 tag
+  # 被判"矩阵外漂移"→ CI 红→ other/private 永不发布）。新增下线桶在此登记即可。
+  retired_images:
+    - smoke
   lfs_repos: []                     # 原 config/pool-lfs-whitelist.txt（空，降级预留）
   proxy_candidates:                 # 原 pool-mirrors.txt + installer 数组（C-2 单一来源）
     - host: ghcr.nju.edu.cn

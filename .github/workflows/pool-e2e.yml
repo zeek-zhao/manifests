@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: "逗号分隔桶名（默认小样本 esp,other,private）"
+        description: "逗号分隔目标桶名（quick 默认 esp 单桶；build 自动展开为组所需 image 闭包）"
         required: false
-        default: "esp,other,private"
+        default: "esp"
       mode:
         description: "quick|full（full=16 桶全量，耗时/磁盘大）"
         required: false
@@ -42,6 +42,7 @@ jobs:
       repo_count: ${{ steps.plan.outputs.repo_count }}
       ci_tag: ${{ steps.tag.outputs.ci_tag }}
       mode: ${{ steps.tag.outputs.mode }}
+      jwe_pub_b64: ${{ steps.jwe.outputs.pub_b64 }}
     steps:
       - uses: actions/checkout@v4
       - name: 确定模式与一次性 ci tag
@@ -60,12 +61,14 @@ jobs:
         id: plan
         run: |
           IMAGES="${{ inputs.images }}"
-          [ -n "$IMAGES" ] || IMAGES="esp,other,private"
+          [ -n "$IMAGES" ] || IMAGES="esp"   # B14/P0-4：quick 默认单桶 esp（旧 esp,other,private 必然红）
           MODE="${{ steps.tag.outputs.mode }}"
+          BUDGET=""
           if [ "$MODE" = "full" ]; then
             IMAGES="esp,ai,app,blog,devops,linux,log,openharmony,other,private,qt,raspberrypi,rk,robot,tools,vue"
+            BUDGET="--max-mb 13000"   # full 闭包约 10GB，放宽到 runner 14GB 上限内（诚实预算，不绕过）
           fi
-          python3 tools/tests/e2e_plan.py --images "$IMAGES" > e2e-plan.json
+          python3 tools/tests/e2e_plan.py --images "$IMAGES" $BUDGET > e2e-plan.json
           P=$(python3 -c "import json;d=json.load(open('e2e-plan.json'));print(','.join(d['images']))")
           G=$(python3 -c "import json;d=json.load(open('e2e-plan.json'));print(','.join(d['groups']))")
           N=$(python3 -c "import json;d=json.load(open('e2e-plan.json'));print(d['repo_count'])")
@@ -73,10 +76,31 @@ jobs:
           echo "groups=$G" >> "$GITHUB_OUTPUT"
           echo "repo_count=$N" >> "$GITHUB_OUTPUT"
           echo "计划: images=$P groups=$G repos=$N"
+      # B14/P0-5：full 模式生成临时 RSA 密钥对——公钥随 output 传 build（加密 private 桶），
+      # 私钥随 artifact 传 consume（解密真验）；quick=esp 纯明文桶无需密钥，跳过。
+      - name: 生成临时 JWE 密钥对（仅 full）
+        id: jwe
+        run: |
+          if [ "${{ steps.tag.outputs.mode }}" = "full" ]; then
+            mkdir -p e2e-jwe
+            openssl genrsa -out e2e-jwe/jwe.key 2048 2>/dev/null
+            openssl rsa -in e2e-jwe/jwe.key -pubout -out e2e-jwe/jwe.pub 2>/dev/null
+            PUB_B64=$(base64 -w0 e2e-jwe/jwe.pub)
+            echo "pub_b64=$PUB_B64" >> "$GITHUB_OUTPUT"
+            echo "prepare: 临时 JWE 密钥对已生成（full 模式验私有桶）"
+          else
+            echo "pub_b64=" >> "$GITHUB_OUTPUT"
+            echo "prepare: quick 模式（esp 明文桶）跳过临时密钥对"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: e2e-plan
           path: e2e-plan.json
+      - uses: actions/upload-artifact@v4
+        if: steps.tag.outputs.mode == 'full'
+        with:
+          name: e2e-jwe-key
+          path: e2e-jwe/jwe.key
 
   build:
     needs: prepare
@@ -86,6 +110,8 @@ jobs:
       tag: ${{ needs.prepare.outputs.ci_tag }}
       bootstrap: true
       tag_mode: ci
+      # B14/P0-5：临时公钥随 output 传给 build 的 encrypt 段；quick 为空=用生产公钥（明文桶无影响）。
+      jwe_pub_override: ${{ needs.prepare.outputs.jwe_pub_b64 }}
     secrets: inherit
 
   consume:
@@ -101,6 +127,13 @@ jobs:
       IMAGES: ${{ needs.prepare.outputs.images }}
     steps:
       - uses: actions/checkout@v4
+      # B14/P0-5：full 模式下载临时私钥，交给 installer --key-dir 真验私有桶解密。
+      - name: 下载临时 JWE 私钥（仅 full）
+        if: needs.prepare.outputs.mode == 'full'
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-jwe-key
+          path: ${{ runner.temp }}/e2e-jwe
       - name: 安装 repo（国内可用源）
         run: |
           mkdir -p ~/bin
@@ -108,14 +141,24 @@ jobs:
           echo "$HOME/bin" >> "$GITHUB_PATH"
           echo "REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo" >> "$GITHUB_ENV"
       - name: 一键还原（打到 runner 临时落位根，带 ci tag）
+        id: restore
         run: |
+          # B14/P0-5：full 模式带临时私钥解密私有桶；quick（esp 明文）无需 key。
+          KEY_ARG=""
+          if [ "${{ needs.prepare.outputs.mode }}" = "full" ] && [ -f "$RUNNER_TEMP/e2e-jwe/jwe.key" ]; then
+            KEY_ARG="--key-dir $RUNNER_TEMP/e2e-jwe"
+          fi
           bash tools/consume/pool-installer.sh --group "$GROUPS" --yes \
-            --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4
-      - name: 断言（落位 + 清单仓 + 结构）
+            --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4 $KEY_ARG
+      - name: 断言（落位 + 清单仓 + 结构 + tag 贯通 + 加密）
+        id: assert
         run: |
+          ENC_ARG=""
+          if [ "${{ needs.prepare.outputs.mode }}" = "full" ]; then ENC_ARG="--check-encryption"; fi
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
-            --groups "$GROUPS" --expect-images "$IMAGES"
+            --groups "$GROUPS" --expect-images "$IMAGES" --expect-tag "$CI_TAG" $ENC_ARG
       - name: 真实 repo init/sync + 路径一致性
+        id: checkout
         run: |
           mkdir -p "$RUNNER_TEMP/ws"
           cd "$RUNNER_TEMP/ws"
@@ -126,11 +169,16 @@ jobs:
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
             --groups "$GROUPS" --workspace "$RUNNER_TEMP/ws" --check-checkout
       - name: 幂等复跑（同组再跑一次，manifest 不变）
+        id: idem
         run: |
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
             --groups "$GROUPS" --idempotent-baseline "$RUNNER_TEMP/before.json"
+          KEY_ARG=""
+          if [ "${{ needs.prepare.outputs.mode }}" = "full" ] && [ -f "$RUNNER_TEMP/e2e-jwe/jwe.key" ]; then
+            KEY_ARG="--key-dir $RUNNER_TEMP/e2e-jwe"
+          fi
           bash tools/consume/pool-installer.sh --group "$GROUPS" --yes \
-            --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4
+            --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4 $KEY_ARG
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
             --groups "$GROUPS" --idempotent-before "$RUNNER_TEMP/before.json"
       - name: 上传证据 artifact
@@ -138,22 +186,35 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-evidence
+          # B14/P1-3：upload-artifact 不展开 $SHELL 变量且引号会被当字面量——用 runner.temp 上下文。
           path: |
-            "$RUNNER_TEMP/mirror/manifest/"
-            "$RUNNER_TEMP/mirror/mirror-manifest.txt"
+            ${{ runner.temp }}/mirror/manifest/
+            ${{ runner.temp }}/mirror/mirror-manifest.txt
       - name: summary
         if: always()
+        env:
+          # B14/P1-6：step 上下文里没有 job.status——用关键步骤 conclusion 汇总真实状态。
+          C_RESTORE: ${{ steps.restore.conclusion }}
+          C_ASSERT: ${{ steps.assert.conclusion }}
+          C_CHECKOUT: ${{ steps.checkout.conclusion }}
+          C_IDEM: ${{ steps.idem.conclusion }}
         run: |
+          STATUS=success
+          for c in "$C_RESTORE" "$C_ASSERT" "$C_CHECKOUT" "$C_IDEM"; do
+            [ "$c" = "success" ] || STATUS=failure
+          done
           {
             echo "## E2E 结果（${{ needs.prepare.outputs.mode }}）"
             echo "| 桶 | 仓数 | ci tag | 状态 |"
             echo "|---|---|---|---|"
-            echo "| ${{ needs.prepare.outputs.images }} | ${{ needs.prepare.outputs.repo_count }} | ${{ needs.prepare.outputs.ci_tag }} | ${{ job.status }} |"
+            echo "| ${{ needs.prepare.outputs.images }} | ${{ needs.prepare.outputs.repo_count }} | ${{ needs.prepare.outputs.ci_tag }} | $STATUS |"
+            echo ""
+            echo "步骤结论：restore=$C_RESTORE assert=$C_ASSERT checkout=$C_CHECKOUT idem=$C_IDEM"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ job.status }}" = "success" ]; then
+          if [ "$STATUS" = "success" ]; then
             echo "::notice::E2E PASS"
           else
-            echo "::error::E2E FAIL: consume"
+            echo "::error::E2E FAIL: consume（见上方步骤结论）"
           fi
 
   cleanup:

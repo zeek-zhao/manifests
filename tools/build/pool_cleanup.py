@@ -91,6 +91,58 @@ def cleanup_ci_tags(keep=2, dry_run=True, token=None):
     return plan
 
 
+def cleanup_retired(dry_run=True, token=None, retired=None):
+    """B14/P0-2：清理退役镜像的遗留 tag（默认 smoke 及其 meta/日期变体）。
+
+    只删除 tag 名命中退役名单前缀的版本，绝不碰 16 桶矩阵内镜像/kit/stable。
+    缺省 dry-run，--execute 才真删；失败只 warning。retired 名单从 config.yaml 派生。
+    """
+    import urllib.request
+    from pool_config import retired_images
+    names = list(retired if retired is not None else retired_images())
+    tok = (token or cred_ghcr_token() or "").strip()
+    if not tok:
+        print("::warning::retired 清理跳过：GH_PAT 未设置", file=sys.stderr)
+        return []
+    api = "https://api.github.com"
+    headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
+    prefixes = tuple(names)
+    versions, page = [], 1
+    while True:
+        req = urllib.request.Request(
+            api + "/user/packages/container/manifests/versions?per_page=100&page=%d" % page,
+            headers=headers)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            import json as _json
+            batch = _json.load(resp)
+        if not batch:
+            break
+        versions += batch
+        page += 1
+    plan = []
+    for v in versions:
+        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
+        hit = [t for t in tags if t.startswith(prefixes)]
+        if hit:
+            plan.append((",".join(hit)[:60], v["id"]))
+    print("retired 清理：名单=%s，命中 %d 个版本%s"
+          % (",".join(names), len(plan), "（dry-run）" if dry_run else ""))
+    if dry_run:
+        return plan
+    deleted = 0
+    for desc, vid in plan:
+        req = urllib.request.Request(api + "/user/packages/container/manifests/versions/%d" % vid,
+                                     method="DELETE", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                if resp.status == 204:
+                    deleted += 1
+        except Exception as e:  # noqa: BLE001
+            print("::warning::retired 删除失败 %s: %s" % (desc, e), file=sys.stderr)
+    print("retired 已删除 %d / %d" % (deleted, len(plan)))
+    return plan
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="ghcr 清理 CLI（TSK-034 N4）")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -109,11 +161,18 @@ def main(argv=None):
     c.add_argument("--keep", type=int, default=2, help="保留最新 ci 轮次数（默认 2）")
     c.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
 
+    r = sub.add_parser("retired", help="B14/P0-2：清理退役镜像遗留 tag（默认 smoke；dry-run 默认）")
+    r.add_argument("--names", default="", help="退役镜像名覆盖（逗号分隔；缺省从 config.yaml retired_images）")
+    r.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
+
     args = p.parse_args(argv)
     if args.cmd == "history":
         cleanup_history(keep=args.keep, dry_run=not args.execute)
     elif args.cmd == "ci-tags":
         cleanup_ci_tags(keep=args.keep, dry_run=not args.execute)
+    elif args.cmd == "retired":
+        names = [x.strip() for x in args.names.split(",") if x.strip()] or None
+        cleanup_retired(dry_run=not args.execute, retired=names)
     else:
         if not getattr(args, "group", None):
             p.error("after-build 必须指定 --image（或 --group）")

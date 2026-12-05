@@ -122,16 +122,32 @@ def _tag_to_image(tag):
     return t.strip("-")
 
 
-def _classify_images(published_csv):
-    """B13/P0-3：区分「首次引导 PENDING」与「发布漂移 DRIFT」。
+def _retired_set(extra=None):
+    """B14/P0-2：退役镜像集合 = config.yaml(retired_images) + 调用方额外传入。"""
+    try:
+        sys.path.insert(0, str(ROOT / "tools"))
+        from pool_config import retired_images
+        base = retired_images()
+    except Exception:
+        base = ["smoke"]
+    return set(str(x) for x in base) | set(str(x) for x in (extra or []) if str(x).strip())
+
+
+def _classify_images(published_csv, allow_retired=None):
+    """B13/P0-3 + B14/P0-2：区分「首次引导 PENDING」与「发布漂移 DRIFT」。
 
     输入 register tags/list 原始 tag 全集（也兼容裸 image 名逗号串）。
     返回 (published, pending, drift)：
     - published：矩阵内主 tag（<image> 或 <image>-YYYYMMDD）已存在；
     - pending ：矩阵内一个 tag 都没有（从未发布，本次要发，放行）；
     - drift   ：矩阵外镜像名，或矩阵内有 tag 但主 tag 缺失（只剩 meta / 格式异常）。
+
+    B14/P0-2：退役镜像（smoke 等）的遗留 tag 不再计入 drift——它们是历史下线桶，
+    不是本次要构建的桶，被判"矩阵外漂移"会让 O6 永远红，other/private 永不发布。
+    retired 名单从 config.yaml 派生，allow_retired 供 CLI/测试追加。
     """
     matrix = set(_snapshot_images())
+    retired = _retired_set(allow_retired)
     tags = [t.strip() for t in (published_csv or "").split(",") if t.strip()]
     tagset = set(tags)
     # 每个 tag 归一到 image（含矩阵外的）
@@ -157,19 +173,21 @@ def _classify_images(published_csv):
             published.append(image)
         else:
             drift.append(image)  # 有 tag 却无主 tag（只剩 meta 或异常）→ 漂移
-    # 矩阵外镜像名（如 esp32）→ 漂移
-    outside = sorted(im for im in seen_images if im and im != "kit" and im not in matrix)
+    # 矩阵外镜像名（如 esp32）→ 漂移；但退役白名单（smoke）的遗留 tag 忽略。
+    outside = sorted(im for im in seen_images
+                     if im and im != "kit" and im not in matrix and im not in retired)
     drift = sorted(set(drift) | set(outside))
     return published, pending, drift
 
 
-def verify_images(published_csv=None):
-    """B13/P0-3：bootstrap 语义——零 tag=PENDING 放行，异常=DRIFT 拦截。
+def verify_images(published_csv=None, allow_retired=None):
+    """B13/P0-3 + B14/P0-2：bootstrap 语义——零 tag=PENDING 放行，异常=DRIFT 拦截。
 
     兼容旧三元组返回签名：(published, pending, drift)。
     drift 非空才表示真正的发布漂移（调用方据此 rc≠0）。
+    retired（退役桶）的遗留 tag 从 drift 中排除。
     """
-    return _classify_images(published_csv)
+    return _classify_images(published_csv, allow_retired=allow_retired)
 
 
 def main() -> int:
@@ -192,14 +210,21 @@ def main() -> int:
         return 0
     if cmd == "verify-images":
         # B13/P0-3：三段输出——PENDING（首次引导，放行）/ DRIFT（真漂移，拦截）。
-        pub, pending, drift = verify_images(os.environ.get("PUBLISHED_GROUPS"))
+        # B14/P0-2：--allow-retired 追加退役白名单；O6 打印 drift 的具体 tag 列表（不再只打镜像名）。
+        allow = [x.strip() for x in os.environ.get("ALLOW_RETIRED", "").split(",") if x.strip()]
+        pub, pending, drift = verify_images(os.environ.get("PUBLISHED_GROUPS"), allow_retired=allow)
         print("IMAGES_PUBLISHED=" + ",".join(pub))
         print("IMAGES_PENDING=" + ",".join(pending))
         print("IMAGES_DRIFT=" + ",".join(drift))
         # bootstrap 开关：false（默认）只放行 PENDING，DRIFT 仍拦截；true 语义相同（PENDING 本就放行）。
         if drift:
+            # B14/P0-2：把矩阵外 drift 镜像对应的具体 tag 列出来，一眼看出是不是历史遗留。
+            all_tags = [t.strip() for t in (os.environ.get("PUBLISHED_GROUPS") or "").split(",") if t.strip()]
+            drift_tags = [t for t in all_tags if _tag_to_image(t) in drift]
             print("IMAGES_MISSING=" + ",".join(drift), file=sys.stderr)  # 兼容旧日志字段名
+            print("IMAGES_DRIFT_TAGS=" + ",".join(drift_tags), file=sys.stderr)
             print("校验失败：发布漂移（矩阵外镜像名或有 tag 却缺主 tag）: %s" % ",".join(drift), file=sys.stderr)
+            print("  对应 tag: %s" % (", ".join(drift_tags) or "(无)"), file=sys.stderr)
             return 4
         print("IMAGES_VERIFY_OK：%d 已发布 / %d 首次待发布(PENDING 放行) / 0 漂移"
               % (len(pub), len(pending)))

@@ -4,7 +4,13 @@
 规避国内 git 协议 502：只用 POST blobs/tree/commit + PATCH ref + GET ref。
 token 只经环境变量传递，绝不打印。blob 已存在时 API 返回 422/409 视为成功（内容一致）。
 """
-import base64, json, os, subprocess, time, urllib.request, urllib.error
+import base64
+import json
+import os
+import subprocess
+import time
+import urllib.request
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 OWNER = os.environ["OWNER"]

@@ -6,7 +6,6 @@
 import argparse
 import contextlib
 import io
-import importlib
 import json
 import unittest.mock as mock
 import re
@@ -1127,9 +1126,15 @@ def when_check_kit_files(ctx):
 
 @step("then", r"kit 清单含 (.+)")
 def then_kit_v2(ctx, blob):
+    # B14/P0-1：consumer-kit.yml 的 on.push.paths 改为目录级覆盖（tools/**），逐文件名
+    # 权威源转移到 config.yaml kit.files（单一来源）。故断言同时覆盖两处：workflow 文本
+    # 与 config.yaml 的 kit.files 清单——文件只要出现在任一处即视为被 kit 打包覆盖。
+    import yaml as _yaml
+    cfg = _yaml.safe_load((_ROOT / "config" / "config.yaml").read_text(encoding="utf-8"))
+    kitfiles = "\n".join(str(x) for x in (cfg.get("kit") or {}).get("files", []))
     want = [x.strip('"') for x in blob.split(" 且含 ")]
     for w in want:
-        assert w in ctx["kit"], "kit 缺 %s" % w
+        assert w in ctx["kit"] or w in kitfiles, "kit 缺 %s（workflow paths 与 config.yaml kit.files 均未覆盖）" % w
 
 
 # ---------- M24 安装器交互体验 ----------
@@ -2164,7 +2169,7 @@ def when_review_owner_flow(ctx):
 
 @step("then", r"owner 读 by-owner XML 且交互不做逐仓勾选且不强制问 PAT")
 def then_owner_converged(ctx):
-    sh, cfg, wf = ctx["_owner_sh"], ctx["_owner_cfg"], ctx["_owner_wf"]
+    sh = ctx["_owner_sh"]  # B14/P1-2：cfg/wf 未用（owner 特项已删），不再解包成未用变量
     # B10/D-L2：owner 特项彻底删除；by-owner XML 仅作生成物保留，不进交互/config/wf 分发。
     assert "parse_owner_xml" not in sh and "OWNER_MODE" not in sh, "B10：owner 交互残留"
     assert "请输入 GitHub PAT" not in sh, "T4：仍强制问 PAT"
@@ -3153,7 +3158,11 @@ def then_b10_wf(ctx):
 
 @step("then", r"verify-postpush 缺 base 或 meta tag 返回失败")
 def then_b10_postpush(ctx):
-    import subprocess as _sp, tempfile as _tf, json as _js, os as _os, pathlib as _pl
+    import subprocess as _sp
+    import tempfile as _tf
+    import json as _js
+    import os as _os
+    import pathlib as _pl
     imgs = sorted({r.get("image") for r in _js.load(open(_ROOT / "config" / "data" / "manifests-excel-snapshot.json"))["repositories"] if r.get("image")})
     td = _tf.mkdtemp(prefix="b10-post-")
     tags = []
@@ -3235,7 +3244,9 @@ def then_b12_fail(ctx):
 def then_b12_meta_wiring(ctx):
     m, e, b, i = ctx["b12_mirror"], ctx["b12_exec"], ctx["b12_build"], ctx["b12_inst"]
     assert "在线落位需要 --meta" not in m, "B12/P0-2：pool_mirror 仍硬性要求 --meta"
-    assert "enc_map.get(image" in e and '"--meta", ref + "-meta"' in e, "B12/P0-2：executor 未按桶判据传 meta"
+    # B14/P0-3：meta 引用改用 meta_ref 拼接（支持 --tag 后缀），断言兼容新旧两种写法。
+    _meta_ok = ('"--meta", ref + "-meta"' in e) or ('"--meta", meta_ref' in e)
+    assert "enc_map.get(image" in e and _meta_ok, "B12/P0-2：executor 未按桶判据传 meta"
     assert "has_encrypted" in b and "any(bool(e.get(\"encrypted\"))" in b, "B12/P0-2：构建侧未写 has_encrypted 到清单"
     assert "has_encrypted 决定是否需要 meta" in i, "B12/P0-2：installer 预检未按 has_encrypted 判据"
 
@@ -3405,7 +3416,120 @@ def then_b13_accept_header(ctx):
     n_accept = restore.count("application/octet-stream")
     assert n_accept >= 3, "pool_restore blob 请求带 Accept 头不足 3 处：%d" % n_accept
     # 不应再有「仅 Authorization、无 Accept」的裸 blob 请求（粗略：blobs/ 同行的 headers 单行）
-    import re as _re
     bad = [ln for ln in restore.splitlines()
            if "/blobs/" in ln and "Authorization" in ln and "Accept" not in ln]
     assert not bad, "仍有裸 blob 请求缺 Accept: %s" % bad[:3]
+
+
+# ---------- B14 32a4911 实测复核整改 ----------
+@step("when", r"审视 installer 与 consumer-kit 工作流")
+def when_b14_code_source(ctx):
+    ctx["b14_inst"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    ctx["b14_ck"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"installer 仓库代码优先且打印代码来源与 sha 且 kit 仅兜底")
+def then_b14_code_source(ctx):
+    s = ctx["b14_inst"]
+    assert "_pick_code_dir" in s and "CODE_DIR=" in s, "B14/P0-1：installer 未做仓库代码优先判定"
+    assert "执行代码来源" in s and "rev-parse --short HEAD" in s, "B14/P0-1：未打印代码来源与 git sha"
+    assert '_ORCH="$CODE_DIR/pool_orchestrator.py"' in s, "B14/P0-1：编排器未取仓库代码"
+    assert '_MREPO="$CODE_DIR/pool_manifest_repo.py"' in s, "B14/P0-1：清单仓脚本未取仓库代码"
+    assert '--tools-dir "$CODE_DIR"' in s, "B14/P0-1：落位 executor 未取仓库代码目录"
+
+
+@step("then", r"consumer-kit 工作流名为 group-pool 且 paths 目录级覆盖且失败显式告警")
+def then_b14_consumer_kit(ctx):
+    s = ctx["b14_ck"]
+    assert "workflows: [group-pool]" in s, "B14/P0-1：consumer-kit 仍未监听 group-pool"
+    assert "tools/**" in s, "B14/P0-1：paths 未做目录级覆盖"
+    assert "kit.files ↔ paths 覆盖一致性校验" in s, "B14/P0-1：缺 kit.files 覆盖一致性校验"
+    assert "勿用一键还原" in s, "B14/P0-1：回拉失败未显式提示勿用一键还原"
+
+
+@step("given", r"发布 tag 全集含 16 桶与 smoke 遗留 tag")
+def given_b14_tags(ctx):
+    tags = ["ai", "app", "blog", "devops", "esp", "linux", "log", "openharmony",
+            "other", "private", "qt", "raspberrypi", "rk", "robot", "tools", "vue"]
+    smoke = ["smoke", "smoke-20261203", "smoke-20261204", "smoke-meta",
+             "smoke-meta-20261203", "smoke-meta-20261204"]
+    ctx["b14_tags"] = ",".join(tags + smoke + ["kit"])
+
+
+@step("when", r"用该全集跑 verify-images")
+def when_b14_verify_images(ctx):
+    import sys
+    sys.path.insert(0, str(_ROOT / "tools" / "generate"))
+    import ci_matrix
+    ctx["b14_verify"] = ci_matrix.verify_images(ctx["b14_tags"])
+
+
+@step("then", r"退役桶 smoke 遗留 tag 被忽略且 rc 为 0")
+def then_b14_retired(ctx):
+    pub, pending, drift = ctx["b14_verify"]
+    assert not drift, "B14/P0-2：退役桶 smoke 遗留 tag 仍被判 drift：%s" % drift
+    assert "smoke" not in pub and "smoke" not in pending, "B14/P0-2：smoke 不应出现在矩阵桶分类中"
+
+
+@step("when", r"审视编排器与 e2e 断言脚本")
+def when_b14_tag(ctx):
+    ctx["b14_orch"] = (_ROOT / "tools" / "consume" / "pool_orchestrator.py").read_text(encoding="utf-8")
+    ctx["b14_assert"] = (_ROOT / "tools" / "tests" / "e2e_assert.py").read_text(encoding="utf-8")
+
+
+@step("then", r"executor 按 tag 拼镜像引用且 precheck 精确校验指定 tag")
+def then_b14_tag_wiring(ctx):
+    s = ctx["b14_orch"]
+    assert "meta_ref" in s and '"-" + wanted' in s, "B14/P0-3：executor/precheck 未贯通 tag"
+    assert '"--tag"' in s and "tag=args.tag" in s, "B14/P0-3：run 子命令未接 --tag"
+
+
+@step("then", r"e2e 断言校验实际引用含 ci tag")
+def then_b14_assert_tag(ctx):
+    s = ctx["b14_assert"]
+    assert "--expect-tag" in s and "check_tag_wiring" in s, "B14/P0-3：e2e 断言未校验 ci tag 引用"
+
+
+@step("when", r"用 esp,other,private 生成 e2e 计划")
+def when_b14_plan(ctx):
+    import sys
+    sys.path.insert(0, str(_ROOT / "tools" / "tests"))
+    import e2e_plan
+    ctx["b14_plan"] = e2e_plan.build_plan(["esp", "other", "private"])
+
+
+@step("then", r"images 等于组 image 闭包且 target_images 保留原始目标")
+def then_b14_closure(ctx):
+    p = ctx["b14_plan"]
+    assert p["target_images"] == ["esp", "other", "private"], "B14/P0-4：target_images 未保留原始目标"
+    # 闭包应严格大于原始目标桶（13 组横跨 12 桶 > 3 目标桶），且不含退役桶 smoke。
+    assert len(p["images"]) > len(p["target_images"]), "B14/P0-4：images 未展开为组闭包（应横跨更多桶）"
+    assert "smoke" not in p["images"], "B14/P0-4：退役桶 smoke 不应进闭包"
+    # 闭包桶须覆盖所有选中组的仓 image（真闭包，不是拍脑袋）。
+    import json
+    repos = json.loads((_ROOT / "config" / "data" / "manifests-excel-snapshot.json").read_text(
+        encoding="utf-8"))["repositories"]
+    groups = set(p["groups"])
+    expect = {str(r.get("image") or "").strip() for r in repos
+              if groups & set(r.get("groups") or []) and str(r.get("image") or "").strip()}
+    assert set(p["images"]) == expect, "B14/P0-4：images 不等于组 image 闭包（缺 %s）" % (expect - set(p["images"]))
+
+
+@step("then", r"quick 默认单桶 esp")
+def then_b14_quick(ctx):
+    inst = (_ROOT / "tools" / "tests" / "e2e_plan.py").read_text(encoding="utf-8")
+    assert "DEFAULT_IMAGES = [\"esp\"]" in inst, "B14/P0-4：quick 默认非单桶 esp"
+
+
+@step("when", r"审视 group-pool 与 pool-e2e 工作流")
+def when_b14_jwe(ctx):
+    ctx["b14_gp"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+    ctx["b14_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"encrypt 段带 jwe-pub 且 build 传 jwe_pub_override 且 full 生成临时密钥对")
+def then_b14_jwe(ctx):
+    gp, e2e = ctx["b14_gp"], ctx["b14_e2e"]
+    assert "$JWE_PUB_ARG" in gp and "jwe_pub_override" in gp, "B14/P0-5：encrypt 段未接 jwe-pub"
+    assert "jwe_pub_override: ${{ needs.prepare.outputs.jwe_pub_b64 }}" in e2e, "B14/P0-5：build 未传 jwe_pub_override"
+    assert "openssl genrsa" in e2e and "e2e-jwe-key" in e2e, "B14/P0-5：full 未生成/传递临时密钥对"

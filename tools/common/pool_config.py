@@ -119,6 +119,18 @@ def lfs_repos():
     return [str(x) for x in _g("lists", "lfs_repos", [])]
 
 
+def retired_images():
+    """B14/P0-2：退役镜像白名单（历史的、现已不在 16 桶矩阵的镜像名）。
+
+    verify-images 的 DRIFT 判定忽略这些镜像的遗留 tag，避免 O6 死锁。
+    PyYAML 不可用（离线 kit）时回退内置 ['smoke']，保证老 kit 也不会误判。
+    """
+    val = _g("lists", "retired_images", None)
+    if val is None:
+        return ["smoke"]
+    return [str(x) for x in val]
+
+
 # O2：离线 kit 场景（无 config.yaml）的代理兜底仅此一处定义，installer 不再内联第二份数组。
 _DEFAULT_PROXIES = [
     ("ghcr.nju.edu.cn", "南京大学镜像站（默认推荐）"),
