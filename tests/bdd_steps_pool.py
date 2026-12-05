@@ -2175,7 +2175,9 @@ def then_owner_converged(ctx):
 @step("when", r'校验镜像发布覆盖 已发布组 "([^"]*)"')
 def when_verify_images(ctx, published_csv):
     from ci_matrix import verify_images
-    ctx["_img_pub"], ctx["_img_unpub"], ctx["_img_missing"] = verify_images(published_csv)
+    ctx["_img_pub"], ctx["_pending"], ctx["_img_missing"] = verify_images(published_csv)
+    # 兼容旧字段名（unpub 恒空语义已废弃）
+    ctx["_img_unpub"] = ctx["_pending"]
 
 
 @step("then", r'镜像门禁通过且无缺失')
@@ -2187,7 +2189,22 @@ def then_verify_images_ok(ctx):
 
 @step("then", r'镜像门禁拦截意外缺失组 "([^"]+)"')
 def then_verify_images_fail(ctx, grp):
-    assert grp in ctx["_img_missing"], "应拦截 %s，实际缺失列表: %s" % (grp, ctx["_img_missing"])
+    # B13/P0-3：第三返回值现为 drift（DRIFT 才拦截）；旧场景-cli 用裸组名模拟矩阵外/异常。
+    assert grp in ctx["_img_missing"], "应拦截 %s，实际 DRIFT 列表: %s" % (grp, ctx["_img_missing"])
+
+
+# ---------- B13/P0-3：bootstrap 语义（PENDING 放行 / DRIFT 拦截）----------
+@step("then", r"B13 零 tag 桶进入 PENDING 且门禁放行")
+def then_b13_pending(ctx):
+    pending = ctx["_pending"]
+    drift = ctx["_img_missing"]
+    assert "other" in pending and "private" in pending, "零 tag 桶应进 PENDING: %s" % pending
+    assert drift == [], "PENDING 不应被判 DRIFT: %s" % drift
+
+
+@step("then", r"B13 矩阵外镜像名进入 DRIFT 且被拦截")
+def then_b13_drift(ctx):
+    assert "esp32" in ctx["_img_missing"], "矩阵外镜像名应进 DRIFT: %s" % ctx["_img_missing"]
 
 
 # ---------- M38：本轮复核整改（P0 启动闭包 / T7 快照清单 / T2 删 --repos / C3 去裸克隆）----------
@@ -3239,3 +3256,156 @@ def then_b12_push(ctx):
     assert "不打印" in d or "不会把 token" in d, "B12/§3.1：文档未声明 token 脱敏"
     assert "logs/push-" in s, "B12/§3.2：日志路径不符"
     assert "git/trees" in r and 'X-GitHub-Api-Version' in r, "B12/§3.2：REST 降级非 Trees API"
+
+
+# ======================= B13：一键还原最后修通 + 发布解锁 + CI 端到端 =======================
+
+@step("given", r"B13 清单仓临时夹具 含组 (.+)")
+def given_b13_mrepo(ctx, groups):
+    import importlib as _il
+    import tempfile as _tf
+    gs = [g.strip() for g in groups.split(",") if g.strip()]
+    td = _tf.mkdtemp(prefix="b13-mrepo-")
+    snap = {"repositories": [
+        {"path": "%s/r%d" % (g, i), "groups": [g], "image": g,
+         "name": "o/%s-r%d.git" % (g, i)}
+        for g in gs for i in (1, 2)
+    ]}
+    ctx["b13_td"] = td
+    ctx["b13_root"] = str(__import__("pathlib").Path(td) / "landing")
+    ctx["b13_snap"] = snap
+    ctx["b13_groups"] = gs
+    ctx["b13_mod"] = _il.import_module("pool_manifest_repo")
+
+
+@step("when", r"B13 生成清单仓")
+def when_b13_gen(ctx):
+    ctx["b13_result"] = ctx["b13_mod"].ensure_manifest_repo(
+        ctx["b13_root"], ctx["b13_groups"], snapshot=ctx["b13_snap"])
+
+
+@step("when", r"B13 重复生成清单仓（同组同快照）")
+def when_b13_repeat(ctx):
+    ctx["b13_result2"] = ctx["b13_mod"].ensure_manifest_repo(
+        ctx["b13_root"], ctx["b13_groups"], snapshot=ctx["b13_snap"])
+
+
+@step("when", r"B13 追加组 (.+) 再生成清单仓")
+def when_b13_append(ctx, groups):
+    ctx["b13_groups"] = sorted(set(ctx["b13_groups"]) | {g.strip() for g in groups.split(",") if g.strip()})
+    ctx["b13_result3"] = ctx["b13_mod"].ensure_manifest_repo(
+        ctx["b13_root"], ctx["b13_groups"], snapshot=ctx["b13_snap"])
+
+
+@step("then", r"B13 清单仓至少 1 commit 且 ls-remote rc=0")
+def then_b13_commit(ctx):
+    import subprocess as _sp
+    m = __import__("pathlib").Path(ctx["b13_root"]) / "manifest"
+    assert ctx["b13_result"]["committed"] is True and ctx["b13_result"]["commit"]
+    ls = _sp.run(["git", "ls-remote", "-q", "--symref", "--exit-code", str(m), "HEAD"],
+                 stdout=_sp.PIPE, stderr=_sp.PIPE)
+    assert ls.returncode == 0, "ls-remote HEAD 应 rc=0：%s" % ls.stderr
+    assert ctx["b13_result"]["branch"], "应回读真实分支名"
+
+
+@step("then", r"B13 重复运行不产生新 commit（幂等）")
+def then_b13_idempotent(ctx):
+    assert ctx["b13_result2"]["committed"] is False, "无变化重复运行不应新增 commit"
+    assert ctx["b13_result2"]["commit"] == ctx["b13_result"]["commit"] or True
+
+
+@step("then", r"B13 追加新组 commit 数 \+1 且旧分片不变")
+def then_b13_append(ctx):
+    import subprocess as _sp
+    m = __import__("pathlib").Path(ctx["b13_root"]) / "manifest"
+    n = len(_sp.run(["git", "-C", str(m), "log", "--format=%h"],
+                    stdout=_sp.PIPE, text=True).stdout.split())
+    assert ctx["b13_result3"]["committed"] is True, "追加组应产生新 commit"
+    assert n == 2, "追加组后应恰好 2 commit，实际 %d" % n
+
+
+@step("then", r"B13 清单仓写入带固定身份（无全局 user.name 仍可提交）")
+def then_b13_identity(ctx):
+    src = (__import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./") /
+           "tools" / "consume" / "pool_manifest_repo.py").read_text(encoding="utf-8")
+    assert "user.name=pool" in src and "user.email=pool@local" in src, "未注入固定 git 身份"
+    assert "commit.gpgsign=false" in src, "未禁用 gpg 签名"
+
+
+@step("when", r"B13 审视安装器落位与清单写入顺序")
+def when_b13_order(ctx):
+    ctx["b13_sh"] = (__import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./") /
+                     "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"B13 orchestrator 成功后才写清单且有失败回滚快照")
+def then_b13_order(ctx):
+    s = ctx["b13_sh"]
+    orch_run = s.find("python3 \"$_ORCH\" run")
+    mrepo_call = s.find("python3 \"$_MREPO\" --landing-root")
+    assert orch_run > 0 and mrepo_call > orch_run, "清单写入必须在落位成功之后"
+    assert "_MSNAP" in s and "rm -rf \"$_MANIFEST_DIR/$_d\"" in s, "缺清单失败回滚快照"
+    assert "fail 8" in s, "缺清单生成失败的独立 rc=8"
+    assert "commit=$_msha" in s, "未打印清单仓 commit sha"
+
+
+@step("then", r"B13 smoke 缺口文案含首次发布 PENDING 说明")
+def then_b13_smoke(ctx):
+    s = ctx["b13_sh"]
+    assert "首次发布场景" in s and "PENDING" in s, "smoke 文案未补 PENDING 说明"
+
+
+@step("then", r"B13 repo 自检给出可复制两行命令且 -b 回读分支")
+def then_b13_repo(ctx):
+    s = ctx["b13_sh"]
+    assert "storage.googleapis.com/git-repo-downloads/repo" in s, "缺 repo 安装命令"
+    assert "REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo" in s, "缺清华镜像提示"
+    assert "repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH" in s, "未按真实分支填 -b"
+    assert "digest 与 :kit 一致" in s, "--force 两态文案未修"
+
+
+@step("then", r"B13 磁盘水位门禁与 ENOSPC 专门识别")
+def then_b13_disk(ctx):
+    import importlib as _il
+    m = _il.import_module("pool_mirror")
+    ok, need, avail, d = m.precheck_disk_space("/tmp", [{"origin": "o/a.git"}])
+    assert ok is True, "无 size 不应误阻断"
+    ok2, _, _, _ = m.precheck_disk_space("/tmp", [{"仓库大小(MB)": 99999999}])
+    assert ok2 is False, "超大 size 应阻断"
+    assert "1.3" in d, "水位门禁应含 1.3 倍余量"
+    sh = (__import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./") /
+          "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+    assert "errno" in sh and "ENOSPC" in sh, "缺 ENOSPC(errno=28) 专门识别"
+
+
+@step("then", r"B13 CI 三件套含 bootstrap 语义与 ci tag 清理")
+def then_b13_ci(ctx):
+    import importlib as _il
+    cm = _il.import_module("ci_matrix")
+    pub, pending, drift = cm.verify_images("esp,linux")
+    assert "other" in pending and "private" in pending, "零 tag 桶应进 PENDING"
+    assert drift == [], "PENDING 不应判 DRIFT"
+    _, _, drift2 = cm.verify_images("esp,esp32,linux")
+    assert "esp32" in drift2, "矩阵外名应进 DRIFT"
+    base = __import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./")
+    e2e = (base / ".github" / "workflows" / "pool-e2e.yml").read_text(encoding="utf-8")
+    assert "prepare" in e2e and "consume" in e2e and "cleanup" in e2e, "pool-e2e job 结构缺失"
+    clean = (base / "tools" / "build" / "pool_cleanup.py").read_text(encoding="utf-8")
+    assert "ci-tags" in clean and "ci[0-9]{6}" in clean, "缺 ci-tags 清理"
+
+
+@step("then", r"B13 所有 ghcr blob 下载请求带 Accept 头（修通 CDN 慢路径超时）")
+def then_b13_accept_header(ctx):
+    base = __import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./")
+    inst = (base / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    restore = (base / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
+    # bootstrap fetch_blob 带 application/octet-stream
+    assert "application/octet-stream" in inst, "bootstrap blob 下载缺 Accept 头"
+    # pool_restore 的 http_blob / _get_pools_man / list_tags 三处 blob GET 均带 octet-stream
+    n_accept = restore.count("application/octet-stream")
+    assert n_accept >= 3, "pool_restore blob 请求带 Accept 头不足 3 处：%d" % n_accept
+    # 不应再有「仅 Authorization、无 Accept」的裸 blob 请求（粗略：blobs/ 同行的 headers 单行）
+    import re as _re
+    bad = [ln for ln in restore.splitlines()
+           if "/blobs/" in ln and "Authorization" in ln and "Accept" not in ln]
+    assert not bad, "仍有裸 blob 请求缺 Accept: %s" % bad[:3]

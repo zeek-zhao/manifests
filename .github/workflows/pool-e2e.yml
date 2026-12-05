@@ -1,0 +1,170 @@
+# pool-e2e.yml — B13/§11 CI 端到端自测：生成 + 使用全在 CI 跑完。
+# 用户只看 CI 页面即可判断这套东西能不能用：Excel→清单→构建→推送→拉取→还原→repo init/sync→断言→清理。
+name: pool-e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: "逗号分隔桶名（默认小样本 esp,other,private）"
+        required: false
+        default: "esp,other,private"
+      mode:
+        description: "quick|full（full=16 桶全量，耗时/磁盘大）"
+        required: false
+        default: "quick"
+        type: choice
+        options: [quick, full]
+  workflow_run:
+    workflows: ["group-pool"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  schedule:
+    - cron: "0 21 * * 1"   # 每周一 05:00 UTC+8，比 group-pool 晚 2 小时（full）
+
+permissions:
+  contents: read
+  packages: write
+
+# push 触发的 quick 与 workflow_run 触发可能撞车：只保留最新一次。
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+      groups: ${{ steps.plan.outputs.groups }}
+      repo_count: ${{ steps.plan.outputs.repo_count }}
+      ci_tag: ${{ steps.tag.outputs.ci_tag }}
+      mode: ${{ steps.tag.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 确定模式与一次性 ci tag
+        id: tag
+        run: |
+          MODE="${{ inputs.mode }}"
+          [ -n "$MODE" ] || MODE="quick"
+          # workflow_run / schedule / push 触发无 inputs → 默认 quick（schedule 用 full）
+          if [ "${{ github.event_name }}" = "schedule" ]; then MODE="full"; fi
+          RUN6="$(printf '%s' "${{ github.run_id }}" | tail -c 6)"
+          CI_TAG="ci${RUN6}-$(date -u +%Y%m%d)"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "ci_tag=$CI_TAG" >> "$GITHUB_OUTPUT"
+          echo "prepare: mode=$MODE ci_tag=$CI_TAG"
+      - name: e2e 计划（images 反查最小组组合 + 预算门禁）
+        id: plan
+        run: |
+          IMAGES="${{ inputs.images }}"
+          [ -n "$IMAGES" ] || IMAGES="esp,other,private"
+          MODE="${{ steps.tag.outputs.mode }}"
+          if [ "$MODE" = "full" ]; then
+            IMAGES="esp,ai,app,blog,devops,linux,log,openharmony,other,private,qt,raspberrypi,rk,robot,tools,vue"
+          fi
+          python3 tools/tests/e2e_plan.py --images "$IMAGES" > e2e-plan.json
+          P=$(python3 -c "import json;d=json.load(open('e2e-plan.json'));print(','.join(d['images']))")
+          G=$(python3 -c "import json;d=json.load(open('e2e-plan.json'));print(','.join(d['groups']))")
+          N=$(python3 -c "import json;d=json.load(open('e2e-plan.json'));print(d['repo_count'])")
+          echo "images=$P" >> "$GITHUB_OUTPUT"
+          echo "groups=$G" >> "$GITHUB_OUTPUT"
+          echo "repo_count=$N" >> "$GITHUB_OUTPUT"
+          echo "计划: images=$P groups=$G repos=$N"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-plan
+          path: e2e-plan.json
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/group-pool.yml
+    with:
+      images: ${{ needs.prepare.outputs.images }}
+      tag: ${{ needs.prepare.outputs.ci_tag }}
+      bootstrap: true
+      tag_mode: ci
+    secrets: inherit
+
+  consume:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
+      CI_TAG: ${{ needs.prepare.outputs.ci_tag }}
+      GROUPS: ${{ needs.prepare.outputs.groups }}
+      IMAGES: ${{ needs.prepare.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 repo（国内可用源）
+        run: |
+          mkdir -p ~/bin
+          curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          echo "REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo" >> "$GITHUB_ENV"
+      - name: 一键还原（打到 runner 临时落位根，带 ci tag）
+        run: |
+          bash tools/consume/pool-installer.sh --group "$GROUPS" --yes \
+            --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4
+      - name: 断言（落位 + 清单仓 + 结构）
+        run: |
+          python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
+            --groups "$GROUPS" --expect-images "$IMAGES"
+      - name: 真实 repo init/sync + 路径一致性
+        run: |
+          mkdir -p "$RUNNER_TEMP/ws"
+          cd "$RUNNER_TEMP/ws"
+          repo init -u "file://$RUNNER_TEMP/mirror/manifest" -m default.xml \
+            --reference="$RUNNER_TEMP/mirror/.repo/project-objects" --no-clone-bundle
+          repo sync -j4
+          cd "$GITHUB_WORKSPACE"
+          python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
+            --groups "$GROUPS" --workspace "$RUNNER_TEMP/ws" --check-checkout
+      - name: 幂等复跑（同组再跑一次，manifest 不变）
+        run: |
+          python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
+            --groups "$GROUPS" --idempotent-baseline "$RUNNER_TEMP/before.json"
+          bash tools/consume/pool-installer.sh --group "$GROUPS" --yes \
+            --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4
+          python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
+            --groups "$GROUPS" --idempotent-before "$RUNNER_TEMP/before.json"
+      - name: 上传证据 artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-evidence
+          path: |
+            "$RUNNER_TEMP/mirror/manifest/"
+            "$RUNNER_TEMP/mirror/mirror-manifest.txt"
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "## E2E 结果（${{ needs.prepare.outputs.mode }}）"
+            echo "| 桶 | 仓数 | ci tag | 状态 |"
+            echo "|---|---|---|---|"
+            echo "| ${{ needs.prepare.outputs.images }} | ${{ needs.prepare.outputs.repo_count }} | ${{ needs.prepare.outputs.ci_tag }} | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "::notice::E2E PASS"
+          else
+            echo "::error::E2E FAIL: consume"
+          fi
+
+  cleanup:
+    needs: [prepare, consume]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 清理旧 ci tag（保留最新 2 轮；失败只 warning）
+        run: |
+          python3 tools/build/pool_cleanup.py ci-tags --keep 2 --execute \
+            || echo "::warning::ci tag 清理失败，不影响 E2E 结论"

@@ -26,7 +26,69 @@ import argparse
 import sys
 
 from pool_build import cleanup_after_build, cleanup_history
-from pool_config import KEEP_VERSIONS  # C1：保留版本数唯一来源（config.yaml retention.keep_versions）
+from pool_config import KEEP_VERSIONS, cred_ghcr_token  # C1：保留版本数唯一来源
+
+
+def cleanup_ci_tags(keep=2, dry_run=True, token=None):
+    """B13/§11.1-cleanup：只清理 e2e 临时 ci tag（^ci[0-9]{6}-\\d{8}$），保留最新 2 个。
+
+    - 只匹配 ci 前缀 tag，主/meta/日期/meta-日期四类一起算同一「轮次」；
+    - 每轮次取 ciXXXXXX 编号降序，保留最新 keep 个轮次的全部版本，其余删除；
+    - 不碰 stable / 普通日期 tag / kit；
+    - 缺省 dry-run，--execute 才真删；失败只 warning 不抛（不阻塞 e2e 结论）。
+    """
+    import re
+    import urllib.error
+    import urllib.request
+    tok = (token or cred_ghcr_token() or "").strip()
+    if not tok:
+        print("::warning::ci-tags 清理跳过：GH_PAT 未设置", file=sys.stderr)
+        return []
+    api = "https://api.github.com"
+    headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
+    ci_re = re.compile(r"^(ci[0-9]{6})-(?:.*)$")  # ciXXXXXX-日期(/meta 变体) 前缀
+    versions, page = [], 1
+    while True:
+        req = urllib.request.Request(
+            api + "/user/packages/container/manifests/versions?per_page=100&page=%d" % page,
+            headers=headers)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            import json as _json
+            batch = _json.load(resp)
+        if not batch:
+            break
+        versions += batch
+        page += 1
+    by_run = {}
+    for v in versions:
+        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
+        runs = {m.group(1) for t in tags for m in [ci_re.match(t)] if m}
+        if runs:
+            run = sorted(runs)[0]
+            by_run.setdefault(run, []).append(v)
+    runs_sorted = sorted(by_run, reverse=True)  # ciXXXXXX 字典序≈时间序
+    stale_runs = set(runs_sorted[keep:])
+    plan = []
+    for run in sorted(stale_runs):
+        for v in by_run[run]:
+            tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
+            plan.append(("%s:%s" % (run, ",".join(tags)[:60]), v["id"]))
+    print("ci-tags 清理：共 %d 轮 ci*，保留最新 %d 轮，计划删除 %d 个版本%s"
+          % (len(by_run), keep, len(plan), "（dry-run）" if dry_run else ""))
+    if dry_run:
+        return plan
+    deleted = 0
+    for desc, vid in plan:
+        req = urllib.request.Request(api + "/user/packages/container/manifests/versions/%d" % vid,
+                                     method="DELETE", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                if resp.status == 204:
+                    deleted += 1
+        except Exception as e:  # 清理失败只 warning，不阻塞结论
+            print("::warning::ci-tags 删除失败 %s: %s" % (desc, e), file=sys.stderr)
+    print("ci-tags 已删除 %d / %d" % (deleted, len(plan)))
+    return plan
 
 
 def main(argv=None):
@@ -43,9 +105,15 @@ def main(argv=None):
     a.add_argument("--group", dest="group", help=argparse.SUPPRESS)
     a.add_argument("--keep", type=int, default=KEEP_VERSIONS, help="保留的最近日期版本数（默认 %d）" % KEEP_VERSIONS)
 
+    c = sub.add_parser("ci-tags", help="B13/§11：清理 e2e 临时 ci* tag（保留最新 2 轮，dry-run 默认）")
+    c.add_argument("--keep", type=int, default=2, help="保留最新 ci 轮次数（默认 2）")
+    c.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
+
     args = p.parse_args(argv)
     if args.cmd == "history":
         cleanup_history(keep=args.keep, dry_run=not args.execute)
+    elif args.cmd == "ci-tags":
+        cleanup_ci_tags(keep=args.keep, dry_run=not args.execute)
     else:
         if not getattr(args, "group", None):
             p.error("after-build 必须指定 --image（或 --group）")

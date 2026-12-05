@@ -19,15 +19,41 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
+import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 # 与 pool_mirror.LOCAL_REMOTE_NAMES 保持同一常量（不 import 以免 bootstrap 依赖）。
 REMOTE_NAMES = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
 XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>'
 DEFAULT_REMOTE = REMOTE_NAMES[0]
+
+# B13/P0-1：清单仓「生成即提交」——注入固定身份，不依赖用户全局 git 配置，禁用 gpg 签名。
+_GIT_IDENTITY = ["-c", "user.name=pool", "-c", "user.email=pool@local",
+                 "-c", "commit.gpgsign=false"]
+
+
+class ManifestCommitError(RuntimeError):
+    """清单仓提交或 ls-remote 自检失败（B13/P0-1）；CLI 映射为 rc=8。"""
+
+
+def _git(mdir: Path, args: list, check: bool = True) -> subprocess.CompletedProcess:
+    """在清单仓内执行带固定身份的 git 子命令。"""
+    cmd = ["git", "-C", str(mdir)] + _GIT_IDENTITY + args
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if check and r.returncode != 0:
+        raise ManifestCommitError("git %s 失败: %s" % (
+            " ".join(args), (r.stderr or r.stdout).strip()[:300]))
+    return r
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """临时文件 + os.replace 原子替换，杜绝半写 default.xml/include（B13/P0-2）。"""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(str(tmp), str(path))
 
 
 def _include_name(group: str) -> str:
@@ -134,10 +160,13 @@ def ensure_manifest_repo(landing_root: str, groups: list,
                          kit_dir: str = "", snapshot: dict = None) -> dict:
     """生成/追加 <landing>/manifest/ 本地清单仓（幂等并集）。
 
-    返回：{"manifest_dir", "groups", "added", "reused", "created_files", "git_init"}
+    返回：{"manifest_dir", "groups", "added", "reused", "created_files", "git_init",
+          "committed", "commit", "branch"}
     - added：本次新 include 的组；reused：已在 default.xml 里、未重建的组。
     - created_files：本次新建/重写的相对文件名列表（分片已存在时不入列）。
     - git_init：是否本次执行了 git init（已存在 .git 则为 False）。
+    - committed：本次是否产生新 commit；commit：HEAD sha；branch：当前分支名（不写死 master/main）。
+    B13/P0-1：每次调用都保证 HEAD 有 commit（repo init 需要 ls-remote HEAD 非空）。
     """
     root = Path(str(landing_root)).expanduser().resolve()
     mdir = root / "manifest"
@@ -167,36 +196,67 @@ def ensure_manifest_repo(landing_root: str, groups: list,
             for sd in src_dirs:
                 cand = sd / ("group-%s.xml" % g)
                 if cand.is_file():
-                    shutil.copyfile(cand, dest)
+                    _atomic_write(dest, cand.read_text(encoding="utf-8"))
                     copied = True
                     break
             if not copied:
-                dest.write_text(_render_group_from_snapshot(g, snap), encoding="utf-8")
+                _atomic_write(dest, _render_group_from_snapshot(g, snap))
             created_files.append("include/group-%s.xml" % g)
 
     # remotes-local.xml：四个原名 remote；已存在则不重写（幂等）。
     remotes_xml = rem / "remotes-local.xml"
     if not remotes_xml.exists():
-        remotes_xml.write_text(_render_remotes_xml(fetch), encoding="utf-8")
+        _atomic_write(remotes_xml, _render_remotes_xml(fetch))
         created_files.append("remotes/remotes-local.xml")
 
     # default.xml：按并集重写 include 行（排序保证幂等；分片不动）。
-    default_xml.write_text(_render_default_xml(union, fetch), encoding="utf-8")
-    if "default.xml" not in created_files:
-        created_files.append("default.xml")
+    # B13/P0-2：内容无变化时不重写（保留 mtime），避免无谓的 commit 漂移。
+    new_default = _render_default_xml(union, fetch)
+    if not default_xml.exists() or default_xml.read_text(encoding="utf-8") != new_default:
+        _atomic_write(default_xml, new_default)
+        if "default.xml" not in created_files:
+            created_files.append("default.xml")
 
-    # git init 成清单仓（幂等：已有 .git 跳过）。
+    # B13/P0-1：清单仓三步原子动作——git init → git add -A → git commit。
+    # 幂等：git status --porcelain 为空则跳过 commit（无变化不产生新提交）。
     git_init = False
     if not (mdir / ".git").exists():
-        try:
-            subprocess.run(["git", "init", "-q", str(mdir)], check=False,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            git_init = True
-        except (OSError, subprocess.SubprocessError):
-            git_init = False
+        r = subprocess.run(["git", "init", "-q", str(mdir)], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True)
+        if r.returncode != 0:
+            raise ManifestCommitError("git init 失败: %s" % (r.stderr or r.stdout).strip()[:300])
+        git_init = True
+
+    # 清单仓 .gitignore（B13/P1-5）：忽略 Windows 侧编辑脏文件，避免 commit 内容漂移。
+    gi = mdir / ".gitignore"
+    if not gi.exists():
+        _atomic_write(gi, "*.swp\n.DS_Store\n*.tmp\n")
+
+    committed = False
+    status = _git(mdir, ["status", "--porcelain"]).stdout.strip()
+    if status:
+        _git(mdir, ["add", "-A"])
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        msg = "pool manifest: %s %s" % (",".join(union) or "-", ts)
+        _git(mdir, ["commit", "-qm", msg])
+        committed = True
+    # 无论是否新提交，都确保 HEAD 已有 commit（首次运行必然 committed=True）。
+    head = _git(mdir, ["rev-parse", "--verify", "HEAD"], check=False)
+    if head.returncode != 0:
+        raise ManifestCommitError("清单仓 HEAD 无 commit（git log 为空，repo init 将失败）")
+    commit_sha = head.stdout.strip()
+    branch = _git(mdir, ["rev-parse", "--abbrev-ref", "HEAD"], check=False).stdout.strip() or "master"
+
+    # B13/P0-1-④：提交后自检 ls-remote -q --symref --exit-code <mdir> HEAD 必须 rc=0。
+    ls = subprocess.run(["git", "ls-remote", "-q", "--symref", "--exit-code", str(mdir), "HEAD"],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if ls.returncode != 0:
+        raise ManifestCommitError("清单仓提交后 ls-remote HEAD 自检失败（rc=%d）：%s"
+                                  % (ls.returncode, (ls.stderr or ls.stdout).strip()[:300]))
 
     return {"manifest_dir": str(mdir), "groups": union, "added": added,
-            "reused": reused, "created_files": created_files, "git_init": git_init}
+            "reused": reused, "created_files": created_files, "git_init": git_init,
+            "committed": committed, "commit": commit_sha, "branch": branch}
 
 
 def _selftest() -> int:
@@ -213,6 +273,17 @@ def _selftest() -> int:
         assert (d / "default.xml").is_file() and (d / ".git").is_dir()
         assert (d / "remotes" / "remotes-local.xml").is_file()
         assert 'remote="pool"' not in (d / "default.xml").read_text(encoding="utf-8")
+        # B13/P0-1 BDD：清单仓至少 1 commit + ls-remote rc=0（无全局身份时 -c 注入生效）
+        assert r1["committed"] is True and r1["commit"], "首次生成应产生 commit"
+        assert r1["branch"], "应回读真实分支名"
+        def _ncommit():
+            return len(subprocess.run(["git", "-C", str(d), "log", "--format=%h"],
+                                      stdout=subprocess.PIPE, text=True).stdout.split())
+        n1 = _ncommit()
+        assert n1 == 1, "首次应恰好 1 commit，实际 %d" % n1
+        ls = subprocess.run(["git", "ls-remote", "-q", "--symref", "--exit-code", str(d), "HEAD"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert ls.returncode == 0, "ls-remote HEAD 应 rc=0：%s" % ls.stderr
         g2 = d / "include" / "group-g2.xml"
         mt = g2.stat().st_mtime_ns
         r2 = ensure_manifest_repo(td, ["g1", "g3"], snapshot=snap)  # 追加 g3
@@ -220,8 +291,13 @@ def _selftest() -> int:
         assert r2["added"] == ["g3"] and "g2" in r2["reused"], r2
         assert g2.stat().st_mtime_ns == mt, "已有分片被重写（mtime 变化）"
         assert r2["git_init"] is False, "重复运行不应再 git init"
+        assert r2["committed"] is True and _ncommit() == n1 + 1, "追加新组 commit 数应 +1"
         inc_count = (d / "default.xml").read_text(encoding="utf-8").count("<include ")
         assert inc_count == 3, inc_count
+        # BDD：无变化重复运行 → 不产生新 commit（幂等）
+        r3 = ensure_manifest_repo(td, ["g1", "g3"], snapshot=snap)
+        assert r3["committed"] is False, "无变化重复运行不应新增 commit"
+        assert _ncommit() == n1 + 1, "幂等重复运行 commit 数不应变化"
     return 0
 
 
@@ -239,7 +315,11 @@ def main(argv=None) -> int:
     if a.snapshot and Path(a.snapshot).is_file():
         snap = json.loads(Path(a.snapshot).read_text(encoding="utf-8"))
     groups = [g.strip() for g in a.groups.split(",") if g.strip()]
-    result = ensure_manifest_repo(a.landing_root, groups, a.kit_dir, snap)
+    try:
+        result = ensure_manifest_repo(a.landing_root, groups, a.kit_dir, snap)
+    except ManifestCommitError as e:
+        print("清单仓提交失败：%s" % e, file=sys.stderr)
+        return 8  # B13/P0-1：清单仓 commit/ls-remote 自检失败的独立错误码
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

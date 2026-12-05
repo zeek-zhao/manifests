@@ -106,18 +106,70 @@ def verify_groups(snapshot_path=None):
     return counts, empty
 
 
-def verify_images(published_csv=None):
-    """B2/D13：矩阵内镜像必须存在，缺失即 fail（unpublished_groups 已删除）。
+def _tag_to_image(tag):
+    """把 ghcr tag 归一到 image 名；非本池 tag（kit/日期孤立/meta）返回 image 或 ''。
 
-    published_csv: 线上已发布镜像名（逗号分隔；CI 从 registry tags/list 产出经
-    PUBLISHED_GROUPS env 传入）。矩阵 = 快照派生的 image 集合。
-    返回 (已发布, 已知待发布(恒空，兼容返回签名), 意外缺失)。
+    <image> / <image>-YYYYMMDD / <image>-meta / <image>-meta-YYYYMMDD → <image>。
+    裸 image 名（BDD 传入）原样返回。
+    """
+    import re
+    t = str(tag or "").strip()
+    if not t:
+        return ""
+    t = re.sub(r"-meta-\d{8}$", "", t)
+    t = re.sub(r"-\d{8}$", "", t)
+    t = re.sub(r"-meta$", "", t)
+    return t.strip("-")
+
+
+def _classify_images(published_csv):
+    """B13/P0-3：区分「首次引导 PENDING」与「发布漂移 DRIFT」。
+
+    输入 register tags/list 原始 tag 全集（也兼容裸 image 名逗号串）。
+    返回 (published, pending, drift)：
+    - published：矩阵内主 tag（<image> 或 <image>-YYYYMMDD）已存在；
+    - pending ：矩阵内一个 tag 都没有（从未发布，本次要发，放行）；
+    - drift   ：矩阵外镜像名，或矩阵内有 tag 但主 tag 缺失（只剩 meta / 格式异常）。
     """
     matrix = set(_snapshot_images())
-    published = {g.strip() for g in (published_csv or "").split(",") if g.strip()}
-    known_unpub = []  # B2：unpublished_groups 删除，恒空
-    missing = sorted(matrix - published)
-    return sorted(published & matrix), known_unpub, missing
+    tags = [t.strip() for t in (published_csv or "").split(",") if t.strip()]
+    tagset = set(tags)
+    # 每个 tag 归一到 image（含矩阵外的）
+    seen_images = set()
+    for t in tags:
+        im = _tag_to_image(t)
+        if im:
+            seen_images.add(im)
+    published, pending, drift = [], [], []
+    for image in sorted(matrix):
+        meta = image + "-meta"
+        related = [t for t in tagset if t == image or t.startswith(image + "-")]
+        if not related:
+            pending.append(image)  # 零 tag → 首次发布场景，放行
+            continue
+        base_ok = image in tagset or any(
+            t.startswith(image + "-") and t != meta and not t.startswith(meta + "-")
+            and len(t) == len(image) + 9 and t[len(image) + 1:].isdigit() for t in tagset)
+        # 兼容裸 image 名（BDD 传入）：related 仅含 image 本身即视为 base_ok
+        if image in tagset:
+            base_ok = True
+        if base_ok:
+            published.append(image)
+        else:
+            drift.append(image)  # 有 tag 却无主 tag（只剩 meta 或异常）→ 漂移
+    # 矩阵外镜像名（如 esp32）→ 漂移
+    outside = sorted(im for im in seen_images if im and im != "kit" and im not in matrix)
+    drift = sorted(set(drift) | set(outside))
+    return published, pending, drift
+
+
+def verify_images(published_csv=None):
+    """B13/P0-3：bootstrap 语义——零 tag=PENDING 放行，异常=DRIFT 拦截。
+
+    兼容旧三元组返回签名：(published, pending, drift)。
+    drift 非空才表示真正的发布漂移（调用方据此 rc≠0）。
+    """
+    return _classify_images(published_csv)
 
 
 def main() -> int:
@@ -139,14 +191,18 @@ def main() -> int:
         print("GROUPS_VERIFY_OK：%d 组均登记有仓" % len(counts))
         return 0
     if cmd == "verify-images":
-        pub, unpub, missing = verify_images(os.environ.get("PUBLISHED_GROUPS"))
+        # B13/P0-3：三段输出——PENDING（首次引导，放行）/ DRIFT（真漂移，拦截）。
+        pub, pending, drift = verify_images(os.environ.get("PUBLISHED_GROUPS"))
         print("IMAGES_PUBLISHED=" + ",".join(pub))
-        print("IMAGES_UNPUBLISHED=" + ",".join(unpub))
-        if missing:
-            print("IMAGES_MISSING=" + ",".join(missing), file=sys.stderr)
-            print("校验失败：矩阵内镜像缺失（B2/D13 缺失即 fail）: %s" % ",".join(missing), file=sys.stderr)
+        print("IMAGES_PENDING=" + ",".join(pending))
+        print("IMAGES_DRIFT=" + ",".join(drift))
+        # bootstrap 开关：false（默认）只放行 PENDING，DRIFT 仍拦截；true 语义相同（PENDING 本就放行）。
+        if drift:
+            print("IMAGES_MISSING=" + ",".join(drift), file=sys.stderr)  # 兼容旧日志字段名
+            print("校验失败：发布漂移（矩阵外镜像名或有 tag 却缺主 tag）: %s" % ",".join(drift), file=sys.stderr)
             return 4
-        print("IMAGES_VERIFY_OK：%d 镜像已发布，矩阵内无缺失" % len(pub))
+        print("IMAGES_VERIFY_OK：%d 已发布 / %d 首次待发布(PENDING 放行) / 0 漂移"
+              % (len(pub), len(pending)))
         return 0
     if cmd == "verify-postpush":
         # B10-4/P0：CI 全量推送后回拉校验——每个派生 image 的 base 与 -meta tag 必须真实存在。

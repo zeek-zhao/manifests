@@ -61,7 +61,7 @@ LANDING_ROOT_EXPLICIT=0
 LANDING_MARK=".landing-root"
 
 # B12/P0-1：统一失败出口——任何阻断都走这里，保证"原因 + 原始日志 + 固定退出码"。
-# 退出码语义：0 成功 / 2 参数错 / 5 依赖镜像缺失 / 6 缺私钥 / 7 落位校验失败 / 1 其它。
+# 退出码语义：0 成功 / 2 参数错 / 5 依赖镜像缺失 / 6 缺私钥 / 7 落位校验失败 / 8 清单仓提交失败 / 1 其它。
 # 用法：fail <rc> <一句话原因> [补充行...]
 fail() {
   local rc="$1"; shift
@@ -170,6 +170,16 @@ for c in curl python3; do
 done
 command -v git >/dev/null || echo "警告: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"
 echo "OK: curl/python3（kit 解包走 registry API）"
+# B13/P0-4：repo 前置墙——repo init 第一步要拉 git-repo 源码，墙外环境报
+# "double check your --repo-rev setting"，用户常误以为是 manifest 问题。这里提前自检并给可直接复制的两行命令。
+if command -v repo >/dev/null 2>&1; then
+  echo "OK: repo（$(repo --version 2>/dev/null | head -1)）"
+else
+  echo "提示: 未找到 repo（② 检出需要）。国内请按以下两行安装/配置，再重跑本安装器：" >&2
+  echo '  1) curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo' >&2
+  echo '  2) export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo' >&2
+  echo "  （repo 源码源实测 502 时用清华镜像；gitee 镜像需鉴权不可用。不影响 ① 之前的落位流程。）" >&2
+fi
 
 # 密钥环节（M27 目录化：只读引用用户给的目录，不复制不移动）
 # K-3：探测函数保留在此，但“是否询问 JWE 私钥”后移到选组之后——仅当还原范围含加密仓时才问。
@@ -207,6 +217,7 @@ elif probe ""; then
   pick=0
 else
   echo "探测: ghcr.io 直连不可用"
+  echo "提示: 国内镜像代理的 token 端点常返回 502（如 ghcr.nju.edu.cn），不要据此判定 ghcr 故障；优先直连 ghcr.io（实测 200/0.5s）"
   if [ "${#MIRROR_CANDIDATES[@]}" -eq 0 ]; then
     echo "未配置任何代理（POOL_PROXIES 为空）——继续尝试直连，失败会在工具包阶段报错"
     pick=0
@@ -327,11 +338,16 @@ if "manifests" in man:
     if len(cand) != 1: raise SystemExit("kit index 无法唯一定位平台层")
     man = fetch(base + "/v2/%s/manifests/%s" % (repo, cand[0]["digest"]), tok)
 def fetch_blob(url, retries=10, timeout=40):
-    """B12：blob 下载同样带短超时+快速重试——国内链路对大 blob 的 502 更频繁。"""
+    """B12：blob 下载同样带短超时+快速重试——国内链路对大 blob 的 502 更频繁。
+    B13/P0：实测 ghcr 对「不带 Accept 头」的 GET 会走 CDN 慢路径稳定读超时（带 Accept 200/0.5s），
+    故 blob 下载也带 Accept（application/octet-stream），与 token/manifest 请求口径一致。"""
     last = None
     for i in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+            req = urllib.request.Request(url, headers={
+                "Authorization": "Bearer " + tok,
+                "Accept": "application/octet-stream",
+            })
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read()
         except Exception as e:
@@ -419,13 +435,14 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
     printf '%s\n' "$_new_kit_digest" > "$TOOLS_DIR/.kit-digest"
     printf 'version=%s ref=%s\n' "$VERSION" "$IMG_REF" > "$TOOLS_DIR/.kit-version"
   fi
-  echo "工具已就绪: $TOOLS_DIR"
+  echo "更新 $TOOLS_DIR（:kit digest 变了或首次拉取，已重取）"
   # 密钥保留提示（M26-03：解包为合并拷贝，用户放置的 key 不受影响）
   if [ -f "$TOOLS_DIR/key.txt" ] || [ -f "$TOOLS_DIR/jwe.key" ]; then
     echo "密钥保留: $TOOLS_DIR 中的 key.txt / jwe.key 未被覆盖——加密仓可还原"
   fi
 else
-  echo "复用 $TOOLS_DIR（--force 重取）"
+  # B13/P1-3：两态文案——复用时明确「digest 一致」，不再自相矛盾说「--force 重取」。
+  echo "复用 $TOOLS_DIR（digest 与 :kit 一致）"
 fi
 
 echo "== [4/5] 选组（唯一需要人工的一步；17 组编号连续）=="
@@ -610,6 +627,7 @@ PY
 )
   fail 5 "依赖镜像预检未通过（组→仓→image 链路不完整）" \
     "${_precheck_msg:-见 .precheck.err}" \
+    "这些桶从未发布过，属首次发布场景（O6 bootstrap 放行 PENDING，见 group-pool.yml §3）" \
     "下一步：重新执行 CI 发布缺失的桶（group-pool.yml，images 留空=全量 16 桶）"
 fi
 echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted 决定是否需要 meta）"
@@ -657,17 +675,11 @@ if [ "$ASSUME_YES" = 0 ]; then
   case "$_confirm" in n|N|no|NO) echo "已取消。"; exit 0 ;; esac
 fi
 
-# ---- 确认后：生成清单仓（B10 追加并集幂等）→ apply → verify ----
+# ---- 确认后：先落位（plan→apply→verify）；全部成功才写清单（B13/P0-2 顺序修正）----
+# 旧顺序先写清单后落位，落位失败（rc=7）会残留"清单声明了但磁盘没有"的脏清单，比直接失败更难查。
 _MREPO="$TOOLS_DIR/pool_manifest_repo.py"; [ -f "$_MREPO" ] || _MREPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pool_manifest_repo.py"
 _MANIFEST_RESULT="$TOOLS_DIR/.manifest-result.json"
-if [ -f "$_MREPO" ]; then
-  python3 "$_MREPO" --landing-root "$MIRROR_ROOT_ABS" --groups "$GROUP_CSV" \
-    --kit-dir "$TOOLS_DIR" --snapshot "$SNAPSHOT_JSON" > "$_MANIFEST_RESULT" 2>"$TOOLS_DIR/.manifest.err" || {
-      echo "错误：清单仓生成失败"; cat "$TOOLS_DIR/.manifest.err" >&2; exit 1; }
-  echo "清单仓已生成/追加: $MIRROR_ROOT_ABS/manifest/（default.xml + include/ + remotes/，repo init -u file:// 可用）"
-else
-  echo "警告: 未找到 pool_manifest_repo.py，跳过清单仓生成（用 kit 内 manifests/）"
-fi
+_MANIFEST_DIR="$MIRROR_ROOT_ABS/manifest"
 
 set +e
 GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
@@ -677,24 +689,60 @@ GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
 _orch_rc=$?
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
-  fail 7 "orchestrator plan→apply→verify 未通过（落位/校验失败，rc=$_orch_rc）" \
+  fail 7 "orchestrator plan→apply→verify 未通过（落位/校验失败，rc=$_orch_rc；未写清单，磁盘无脏清单）" \
     "原始错误（.orch.err 末 8 行）：" \
     "$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"
 fi
-echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="
+echo "== 落位完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="
+
+# ---- 落位成功后才写清单（B13/P0-2）：先快照执行前状态，生成失败即回滚，绝不残留脏清单 ----
+if [ -f "$_MREPO" ]; then
+  _MSNAP="$TOOLS_DIR/.manifest-snap"
+  rm -rf "$_MSNAP"; mkdir -p "$_MSNAP"
+  for _f in default.xml .gitignore; do
+    [ -f "$_MANIFEST_DIR/$_f" ] && cp -a "$_MANIFEST_DIR/$_f" "$_MSNAP/$_f"
+  done
+  for _d in include remotes; do
+    [ -d "$_MANIFEST_DIR/$_d" ] && cp -a "$_MANIFEST_DIR/$_d" "$_MSNAP/$_d"
+  done
+  _manifest_rc=0
+  python3 "$_MREPO" --landing-root "$MIRROR_ROOT_ABS" --groups "$GROUP_CSV" \
+    --kit-dir "$TOOLS_DIR" --snapshot "$SNAPSHOT_JSON" > "$_MANIFEST_RESULT" 2>"$TOOLS_DIR/.manifest.err" || _manifest_rc=$?
+  if [ "$_manifest_rc" -ne 0 ]; then
+    # 回滚：还原执行前的清单文件（不动 .git 与已落位数据；pool_manifest_repo 内部已用原子写防半写）
+    for _f in default.xml .gitignore; do
+      if [ -f "$_MSNAP/$_f" ]; then cp -a "$_MSNAP/$_f" "$_MANIFEST_DIR/$_f"; else rm -f "$_MANIFEST_DIR/$_f"; fi
+    done
+    for _d in include remotes; do
+      rm -rf "$_MANIFEST_DIR/$_d"
+      [ -d "$_MSNAP/$_d" ] && cp -a "$_MSNAP/$_d" "$_MANIFEST_DIR/$_d"
+    done
+    fail 8 "清单仓生成失败（已回滚到执行前状态，落位数据保留）" \
+      "原始错误（.manifest.err）：" "$(tail -6 "$TOOLS_DIR/.manifest.err" 2>/dev/null)"
+  fi
+  _msha=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('commit','?')[:12])" "$_MANIFEST_RESULT" 2>/dev/null || echo '?')
+  echo "清单仓已生成/追加: $_MANIFEST_DIR/（commit=$_msha，default.xml + include/ + remotes/，repo init -u file:// 可用）"
+  rm -rf "$_MSNAP"
+else
+  echo "警告: 未找到 pool_manifest_repo.py，跳过清单仓生成（用 kit 内 manifests/）"
+fi
+echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify + 清单仓 commit 全部通过 =="
 
 # ---- B10/P1-1 + P1-9：两条可复制命令 + 被跳过仓汇总（按实际产物，路径只拼一层）----
 echo ""
 echo "落位目录: $MIRROR_ROOT_ABS/.repo/project-objects/（裸仓真身，origin 唯一键）"
 echo "本地清单仓: $MIRROR_ROOT_ABS/manifest/（default.xml + include/ + remotes/remotes-local.xml）"
+# B13/P1-6：回读清单仓真实分支名填 -b（git 版本不同默认分支可能是 master/main，不写死）。
+_MBRANCH=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('branch','master') or 'master')" "$_MANIFEST_RESULT" 2>/dev/null || echo master)
 echo "① 初次检出（直接读本地清单，零网络）："
-echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -m default.xml --reference=$MIRROR_ROOT_ABS/.repo/project-objects --no-clone-bundle && repo sync -j4"
+echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH -m default.xml --reference=$MIRROR_ROOT_ABS/.repo/project-objects --no-clone-bundle && repo sync -j4"
 echo "② 更新（已有工作区）："
 echo "   cd <工作区> && repo sync -j4    # 先重新运行本安装器落位新 tag，清单仓自动追加并集"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
 fi
 echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
+echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/.repo/project-objects/<owner>/<仓>.git"
 echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
 echo "完成。落位产物: $MIRROR_ROOT_ABS/.repo/project-objects/ + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"

@@ -19,6 +19,22 @@ on:
         description: "镜像日期 tag（缺省 UTC 当日）"
         required: false
         default: ""
+      bootstrap:
+        description: "B13：首次引导放行 PENDING（零 tag 桶），仅 DRIFT 阻断"
+        required: false
+        type: boolean
+        default: false
+      tag_mode:
+        description: "date=8位日期 / ci=e2e 临时 tag（如 ci123456-20260101，跳过日期校验）"
+        required: false
+        type: choice
+        default: "date"
+        options: [date, ci]
+      jwe_pub_override:
+        description: "e2e 临时公钥路径（覆盖 config/keys/jwe.pub；空=用仓库公钥）"
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       images:
@@ -26,6 +42,21 @@ on:
         type: string
         default: ""
       tag:
+        required: false
+        type: string
+        default: ""
+      bootstrap:
+        description: "B13：首次引导放行 PENDING"
+        required: false
+        type: boolean
+        default: false
+      tag_mode:
+        description: "date|ci"
+        required: false
+        type: string
+        default: "date"
+      jwe_pub_override:
+        description: "e2e 临时公钥路径"
         required: false
         type: string
         default: ""
@@ -84,31 +115,33 @@ jobs:
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
         run: python3 tools/generate/ci_matrix.py verify-groups
 
-      - name: O6 校验兜底（每组有镜像或显式 unpublished）
+      - name: O6 校验兜底（B13/bootstrap：零 tag=PENDING 放行，仅 DRIFT 阻断）
+        # 修复 bootstrap 死锁：旧逻辑把「从未发布」当「发布漂移」拦截，导致 16 桶永远发不出来。
+        # 直连 ghcr.io（token 端点实测 200/0.55s）；禁止用 ghcr.nju.edu.cn 代理（其 token 端点 502）。
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
+          POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
         run: |
-          # 线上已发布组：registry tags/list（匿名优先，失败则跳过——本地/无网络时只校验声明完整性）
           PUBLISHED="$(python3 - <<'PY' || true
           import json, os, urllib.request
           owner = os.environ.get("POOL_OWNER", "zeek-zhao")
           repo = "%s/manifests" % owner
+          base = os.environ.get("GHCR_BASE", "https://ghcr.io").rstrip("/")
           try:
               tok = json.load(urllib.request.urlopen(
-                  "https://ghcr.io/token?service=ghcr.io&scope=repository:%s:pull" % repo, timeout=20))["token"]
+                  "%s/token?service=ghcr.io&scope=repository:%s:pull" % (base, repo), timeout=20))["token"]
               tags = json.load(urllib.request.urlopen(urllib.request.Request(
-                  "https://ghcr.io/v2/%s/tags/list" % repo,
+                  "%s/v2/%s/tags/list" % (base, repo),
                   headers={"Authorization": "Bearer " + tok}), timeout=20)).get("tags", [])
               print(",".join(sorted(set(tags))))
           except Exception as e:
-              import sys; print("WARN: registry tags/list 失败，跳过镜像校验: %s" % e, file=sys.stderr)
+              import sys; print("WARN: ghcr.io 直连 tags/list 失败: %s" % e, file=sys.stderr)
           PY
           )"
-          if [ -n "$PUBLISHED" ]; then
-            PUBLISHED_GROUPS="$PUBLISHED" python3 tools/generate/ci_matrix.py verify-images
-          else
-            echo "::warning::线上镜像清单不可用，O6 镜像校验跳过（verify-groups 仍生效）"
-          fi
+          # bootstrap=true 或 registry 不可达时：仍跑 verify-images 的 DRIFT 判定（本地零 tag 放行）。
+          # registry 完全不可达（PUBLISHED 空）时传空串 → 全部 PENDING 放行，不阻断首次发布。
+          PUBLISHED_GROUPS="$PUBLISHED" python3 tools/generate/ci_matrix.py verify-images
+          echo "O6 通过：PENDING（首次发布桶）放行，pool 矩阵照常构建全部 16 桶"
 
   pool:
     needs: plan

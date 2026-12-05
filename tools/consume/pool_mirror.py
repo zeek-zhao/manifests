@@ -70,6 +70,35 @@ def project_objects_path(root, origin):
     return str(Path(root) / PROJECT_OBJECTS / origin)
 
 
+def precheck_disk_space(root, entries, factor=1.3):
+    """B13/P1-1：落位前磁盘水位门禁。
+
+    用本次待落位 entry 的 size 估计（仓库大小(MB)/size_bytes/size）求和，乘以 factor
+    （默认 1.3，留出解包/工作目录余量）与磁盘可用空间比对。拿不到 size 时按 0 计（不误阻断）。
+    返回 (ok, need_bytes, avail_bytes, detail)。
+    """
+    total_mb = 0.0
+    for e in entries or []:
+        v = e.get("size_bytes") or e.get("仓库大小(MB)") or e.get("size") or 0
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            v = 0.0
+        # size_bytes 是字节，仓库大小(MB)/size 视为 MB
+        total_mb += v / (1024 * 1024) if ("size_bytes" in e and e.get("size_bytes")) else v
+    need = int(total_mb * 1024 * 1024 * factor)
+    try:
+        avail = shutil.disk_usage(str(root)).free
+    except OSError:
+        return True, need, 0, "无法读取磁盘可用空间（跳过水位门禁）"
+    ok = avail >= need
+    detail = ("需要 %.2f GB（含 %.1f 倍余量），可用 %.2f GB；"
+              % (need / (1024 ** 3), factor, avail / (1024 ** 3)))
+    if not ok:
+        detail += "建议换 --landing-root 到大盘或清理空间"
+    return ok, need, avail, detail
+
+
 def route_by_image(image_to_repos):
     """B3.2：按仓的 image 路由——输入 {image: [origin,...]}，输出 {origin: image}。
 
@@ -333,6 +362,12 @@ def main(argv=None):
         state = PoolState(json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else None)
     finally:
         os.umask(old_umask)
+    # B13/P1-1：落位前磁盘水位预检（entry 带 size 时生效；无 size 不误阻断）。
+    _disk_ok, _need, _avail, _disk_detail = precheck_disk_space(root, list(by_origin.values()))
+    print("DISK_PRECHECK: %s" % _disk_detail, flush=True)
+    if not _disk_ok:
+        raise PoolError("磁盘水位门禁失败：%s" % _disk_detail)
+
     work = tempfile.mkdtemp(prefix="pool-mirror-work-")
     done, reused, failed = [], [], []
 
@@ -380,6 +415,14 @@ def main(argv=None):
                 _, _, m, dec_tar = fetch_repo_tar(img_ref, meta_ref, entry.get("name"),
                                                   key=args.key, decoder=args.decoder,
                                                   work=str(repo_work), quiet=True)
+            except OSError as e:
+                # B13/P1-2：ENOSPC(errno=28) 单独识别——明确「磁盘不足，非网络/密钥问题」，
+                # 已落位仓可重跑续做（PoolState 命中跳过），避免 20 行 tarfile 堆栈。
+                if getattr(e, "errno", None) == 28:
+                    return "failed", None, (
+                        "MIRROR_ENOSPC %s：磁盘空间不足（不是网络/密钥问题）；"
+                        "请换 --landing-root 到大盘或清理空间后重跑，已落位仓会自动续做" % origin)
+                return "failed", None, "MIRROR_SKIP %s：%s" % (origin, str(e)[:160])
             except RuntimeError as e:
                 return "failed", None, "MIRROR_SKIP %s：%s" % (origin, str(e)[:160])
             _materialize(dec_tar, dest, m.get("head", ""))

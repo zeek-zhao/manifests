@@ -86,7 +86,18 @@ stdin 无交互输入（如管道、未指定分组的自动化环境）时，�
 ## 7. 产物说明
 
 - 落位目录：默认 `./.repo-mirror/`（`--landing-root` 可改）。裸仓真身在项目根 `./.repo-mirror/.repo/project-objects/<owner>/<repo>.git`（origin 唯一键，单份拷贝）。
-- 本地清单仓：`./.repo-mirror/manifest/`，含 `default.xml`（只 include 选中的组）、`include/group-<组>.xml`、`remotes/remotes-local.xml`（四个原名 remote，fetch 绝对路径由生成时注入）。可被 `repo init -u file://$PWD/.repo-mirror/manifest -m default.xml` 直接使用；再次选组时对 `default.xml` 做并集追加，已有分片不动。
+- 本地清单仓：`./.repo-mirror/manifest/`，含 `default.xml`（只 include 选中的组）、`include/group-<组>.xml`、`remotes/remotes-local.xml`（四个原名 remote，fetch 绝对路径由生成时注入）。清单仓生成后**立即 commit**（带固定身份 `pool`，可用 `git -C .../manifest log` 与 `git ls-remote file://.../manifest HEAD` 核对版本），因此 `repo init` 可用。再次选组时对 `default.xml` 做并集追加，已有分片不动、幂等不重复 commit。① 命令里的 `-b <分支>` 为清单仓真实分支（回读，非写死 master/main）。
+
+## 7.1 repo 前置准备（首次 repo init 需下载 repo 源码）
+
+`repo init` 第一步会拉取 git-repo 源码；国内直连 `gerrit.googlesource.com` 常报 502 或 `fatal: double check your --repo-rev setting`，易被误认为清单问题。安装器 `[1/5] 环境自检` 会提前检查 `repo` 并给出可直接复制的两行命令：
+
+```bash
+curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo
+export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo
+```
+
+（`REPO_URL` 用清华源，gitee 源需鉴权不可用；repo 源码源不通时不影响本地落位，只影响 ② 检出。）
 - 落位标记：`./.repo-mirror/.landing-root`（记录绝对路径与创建时间），防止误指两个位置造成半套 mirror。
 - 成功输出：结束语给出两条可复制命令（初次检出 / 更新）与被跳过仓汇总。
 

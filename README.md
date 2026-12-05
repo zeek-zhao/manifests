@@ -33,7 +33,7 @@ repo sync -j30
 
 ## 目录说明
 
-- `config/`：工程配置单一入口——`config.yaml`（运行时唯一权威配置源：registry/owner/并发/退避/阈值/清单/路径/凭证变量名）；`data/`（`manifests.xlsx` 单一事实来源 + `manifests-excel-snapshot.json` 机器可读快照）；`keys/`（`jwe.pub` 构建侧公钥 + `jwe.key.placeholder` 私钥占位说明，私钥内容绝不入库）
+- `config/`：工程配置单一入口——`config.yaml`（运行时唯一权威配置源：registry/owner/并发/退避/阈值/清单/路径/凭证变量名）；`data/`（`manifests.xlsx` 单一事实来源 + `manifests-excel-snapshot.json` 机器可读快照）；`keys/`（`jwe.pub` 构建侧公钥 + `jwe.key.example` 私钥占位说明，私钥内容绝不入库）
 - `manifests/generated/`：生成后的 repo XML 清单（`by-platform/`、`by-owner/`、`by-language/`、`by-topic/` 四维；可见性用 `repo sync -g visibility-public/visibility-private` 派生，不再单列 by-visibility 文件）；`manifests/examples/` 为最小示例；共享 `_remotes.xml`/`_base.xml`
 - `tools/`：按五条链分层——`generate/`（生成校验）/ `sync/`（GitHub 事实同步）/ `build/`（镜像构建）/ `consume/`（还原落位）/ `common/`（共享库）/ `tests/`（单测）；统一配置经 `common/pool_config.py`
 - `manifests/`：生成物根目录（repo XML 清单）

@@ -120,7 +120,9 @@ def http_blob(url, token, dest, resume=True, _retry=1):
     """
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + ".part")
-    headers = {"Authorization": "Bearer %s" % token}
+    # B13/P0：实测 ghcr 对「不带 Accept 头」的 blob GET 走 CDN 慢路径稳定读超时
+    # （带 Accept: application/octet-stream 则 200/0.5s）——这是 B12 卡整轮的真根因，非纯网络 502。
+    headers = {"Authorization": "Bearer %s" % token, "Accept": "application/octet-stream"}
     offset = 0
     if resume and part.exists():
         offset = part.stat().st_size
@@ -593,7 +595,8 @@ def _meta_entries(image, meta_image, token):
         man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, cand[0]["digest"]), token, accept=accept)
     # P0 修复：清单层可能被后续 locked.xml 抢占尾层——从后往前扫，首个含清单的层即命中。
     for layer in reversed(man.get("layers", [])):
-        req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), headers={"Authorization": "Bearer %s" % token})
+        req = _Req(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
+                   headers={"Authorization": "Bearer %s" % token, "Accept": "application/octet-stream"})
         with _urlopen(req, timeout=TIMEOUT_SYNC) as resp:
             raw = resp.read()
         data = _gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
@@ -650,7 +653,8 @@ def _list_manifest(image, owner=None):
     with _tf.TemporaryDirectory(prefix="pool-list-") as td:
         for layer in reversed(man.get("layers", [])):
             blob = _rq.urlopen(_rq.Request(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
-                                           headers={"Authorization": "Bearer " + tok})).read()
+                                           headers={"Authorization": "Bearer " + tok,
+                                                    "Accept": "application/octet-stream"})).read()
             blob_path = Path(td) / "probe.tgz"
             blob_path.write_bytes(blob)
             with _tarf.open(blob_path) as tf:

@@ -83,7 +83,7 @@
 ## 2. 密钥与公钥路径约定
 
 - **公钥**（`config/keys/jwe.pub`）：可入库，构建侧加密 private 内容时用。
-- **私钥**（`jwe.key` / `key.txt`）：**绝不入库**。由用户通过 `--key-dir` / `--key` 参数传入，只读引用、不复制，权限 600。`config/keys/jwe.key.placeholder` 仅占位说明。
+- **私钥**（`jwe.key` / `key.txt`）：**绝不入库**。由用户通过 `--key-dir` / `--key` 参数传入，只读引用、不复制，权限 600。`config/keys/jwe.key.example` 仅占位说明。
 - YAML 的 `paths.jwe_private_key` 只是路径占位声明，不参与运行时读取——实际路径一律以参数为准。
 
 ## 3. env 覆写速查
