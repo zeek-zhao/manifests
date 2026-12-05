@@ -37,6 +37,7 @@ for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -337,7 +338,12 @@ def main(argv=None):
         return str(entry.get("origin") or entry.get("name") or "").strip()
 
     def _place_one(origin, entry):
-        """单仓落位到 <root>/.repo/project-objects/<owner>/<repo>.git。"""
+        """单仓落位到 <root>/.repo/project-objects/<owner>/<repo>.git。
+
+        B10-1/P0：每个仓一个独立工作子目录 <work>/<sha1(origin)[:12]>/，
+        fetch_repo_tar 写死的 tail.tar/meta.tar/enc-layer.bin/plain-layer.bin/
+        dec-layer.tar/extracted/ 全在各自子目录内，互不干扰；用完只清自己的子目录。
+        """
         dest = Path(project_objects_path(root, origin))
         head = entry.get("head", "")
         digest = entry.get("digest") or head or "unknown"
@@ -362,17 +368,24 @@ def main(argv=None):
         if dest.exists() and not args.fresh and head and _git_head(dest) == head:
             return "done", {"origin": origin, "dest": str(dest), "head": head}, (
                 "SKIP_MIRROR %s（已落位同 HEAD）" % origin)
+        # B10-1/P0：独立子目录，sha1(origin)[:12] 稳定且按仓唯一（重跑命中同一目录）。
+        repo_work = Path(work) / hashlib.sha1(origin.encode("utf-8")).hexdigest()[:12]
         try:
-            img_ref = entry.get("image_ref") or (args.image or (args.images or "").split(",")[0])
-            meta_ref = args.meta
-            _, _, m, dec_tar = fetch_repo_tar(img_ref, meta_ref, entry.get("name"),
-                                              key=args.key, decoder=args.decoder,
-                                              work=work, quiet=True)
-        except RuntimeError as e:
-            return "failed", None, "MIRROR_SKIP %s：%s" % (origin, str(e)[:160])
-        _materialize(dec_tar, dest, m.get("head", ""))
-        return "done", {"origin": origin, "dest": str(dest), "head": m.get("head", "")}, (
-            "MIRROR_OK %s -> %s" % (origin, dest))
+            repo_work.mkdir(parents=True, exist_ok=True)
+            try:
+                img_ref = entry.get("image_ref") or (args.image or (args.images or "").split(",")[0])
+                meta_ref = args.meta
+                _, _, m, dec_tar = fetch_repo_tar(img_ref, meta_ref, entry.get("name"),
+                                                  key=args.key, decoder=args.decoder,
+                                                  work=str(repo_work), quiet=True)
+            except RuntimeError as e:
+                return "failed", None, "MIRROR_SKIP %s：%s" % (origin, str(e)[:160])
+            _materialize(dec_tar, dest, m.get("head", ""))
+            return "done", {"origin": origin, "dest": str(dest), "head": m.get("head", "")}, (
+                "MIRROR_OK %s -> %s" % (origin, dest))
+        finally:
+            # 异常/中断兜底：只清本仓子目录，不动共享 work 与其他线程。
+            shutil.rmtree(repo_work, ignore_errors=True)
 
     # route 表：{origin: image}（B3.2），供 entry 未带 image 时兜底
     route = {}

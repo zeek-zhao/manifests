@@ -92,6 +92,56 @@ def plan_from_snapshot(groups: Iterable[str], snapshot_path: str,
     return plan(groups, data.get("repositories", []), landing_root=landing_root)
 
 
+class ImageNotPublished(RuntimeError):
+    """B10-3/P0：依赖镜像未在 ghcr 发布（404/403/人工删 tag）——领域异常，链路破坏阻断。"""
+
+
+def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, List[str]]:
+    """B10-3/P0：选中组 → 归属仓 → 路由出完整 image 集合（去重）。
+
+    路由规则已固化在快照的 image 列（Excel 机器列，生成时按私有→private、
+    否则 topic、无 topic→other、超大仓独立桶算好），此处直接取用并按 image 分组。
+    返回 {image: [origin,...]}（origin 去重排序）。
+    """
+    sel = set(g.strip() for g in (groups or []) if str(g).strip())
+    out: Dict[str, List[str]] = defaultdict(list)
+    for r in repositories:
+        if not (sel & set(r.get("groups") or [])):
+            continue
+        image = str(r.get("image") or "").strip() or "other"
+        origin = _origin(r)
+        if origin and origin not in out[image]:
+            out[image].append(origin)
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
+def precheck_images(groups: Iterable[str], repositories: List[Dict],
+                    published_tags: Iterable[str]) -> Dict:
+    """B10-3/P0：逐桶校验 <image> 与 <image>-meta 均已发布，任一缺失即阻断。
+
+    published_tags: registry tags/list 得到的 tag 全集（含稳定 tag 与日期 tag）。
+    返回 {"ok": bool, "required": [image,...], "missing": [image,...],
+          "impact": {image: [origin,...]}, "detail": {image: {"base":bool,"meta":bool}}}。
+    """
+    routed = route_images(groups, repositories)
+    tags = {str(t).strip() for t in (published_tags or []) if str(t).strip()}
+    required = sorted(routed)
+    missing, detail = [], {}
+    for image in required:
+        # 稳定 tag <image> 或任一日期 tag <image>-YYYYMMDD 均视为 base 已发布；
+        # meta 同理（<image>-meta 或 <image>-meta-YYYYMMDD）。
+        base_ok = image in tags or any(
+            t == image or t.startswith(image + "-") and not t.startswith(image + "-meta")
+            for t in tags)
+        meta_tag = image + "-meta"
+        meta_ok = meta_tag in tags or any(t.startswith(meta_tag + "-") for t in tags)
+        detail[image] = {"base": base_ok, "meta": meta_ok}
+        if not (base_ok and meta_ok):
+            missing.append(image)
+    return {"ok": not missing, "required": required, "missing": missing,
+            "impact": routed, "detail": detail}
+
+
 def json_load(path: str) -> Dict:
     import json
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -123,26 +173,36 @@ def render_plan_text(plan_data: Dict) -> str:
 
 
 def write_local_manifest(plan_data: Dict) -> Optional[str]:
-    """B9-2/P0-6：apply 后接线生成本地清单 + repo 铺清单仓。
+    """B10-2/P0：只保留一套清单 —— <landing_root>/manifest/（由 pool_manifest_repo.py 生成）。
 
-    - <landing_root>/local-manifest.xml：四个原名 remote 的 fetch 全指向
-      file://<abs landing_root>/.repo/project-objects，绝不再产出 remote="pool"。
-    - <landing_root>/.repo/manifests/：铺一份清单仓副本，保证 ③ repo init --reference 可用。
-    返回 local-manifest.xml 绝对路径；失败由调用方感知（不让假 executor 测试静默崩）。
+    本函数不再自己拼 XML、不再产出独立的 local-manifest.xml；仅当 --reference 需要
+    .repo/manifests 时，把 <landing_root>/manifest/ 复制/软链过去（同一份 default.xml，
+    避免第二套清单口径）。manifest/ 不存在时（如假 executor 单元测试）返回 None，不报错。
+
+    返回 <landing_root>/manifest/default.xml 绝对路径（存在时），否则 None。
     """
-    from pool_mirror import render_local_manifest, LOCAL_REMOTE_NAMES
     root = Path(str(plan_data.get("landing_root") or "mirror")).expanduser().resolve()
-    fetch_base = "file://%s/.repo/project-objects" % root
-    xml_text = render_local_manifest(plan_data.get("origins", []), fetch_base=fetch_base,
-                                     remotes=LOCAL_REMOTE_NAMES)
-    out = root / "local-manifest.xml"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(xml_text, encoding="utf-8")
-    # repo 铺清单仓：把 local-manifest.xml 复制为 default.xml，保证 repo init -m/-u 可用。
+    mdir = root / "manifest"
+    src = mdir / "default.xml"
+    if not src.is_file():
+        return None
+    # --reference 需要 .repo/manifests：复用 manifest/ 这一份，不再自己拼 XML。
     manifests_dir = root / ".repo" / "manifests"
-    manifests_dir.mkdir(parents=True, exist_ok=True)
-    (manifests_dir / "default.xml").write_text(xml_text, encoding="utf-8")
-    return str(out)
+    try:
+        manifests_dir.parent.mkdir(parents=True, exist_ok=True)
+        if manifests_dir.is_symlink() or manifests_dir.is_file():
+            manifests_dir.unlink()
+        elif manifests_dir.is_dir():
+            import shutil
+            shutil.rmtree(manifests_dir, ignore_errors=True)
+        try:
+            manifests_dir.symlink_to(mdir, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            import shutil
+            shutil.copytree(mdir, manifests_dir)
+    except OSError:
+        pass  # 铺 .repo/manifests 失败不阻断落位；manifest/ 仍是权威清单
+    return str(src)
 
 
 def apply(plan_data: Dict, executor: Callable[[str, List[str], bool], None]) -> List[str]:
@@ -292,10 +352,12 @@ def run(groups: Iterable[str], snapshot_path: str,
 
 
 def kit_executor_factory(tools_dir: str, landing_root: str,
-                         key_file: str = "", decoder: str = "") -> Callable[[str, List[str], bool], None]:
+                         key_file: str = "", decoder: str = "",
+                         jobs: int = 4) -> Callable[[str, List[str], bool], None]:
     """B7-3：真实 executor——按 image 调用 pool_mirror 落位（短名由 pool_restore 归一）。
 
     executor 零交互：key 由上层一次性取得后注入；每个镜像只调一次（E2）。
+    B10-1/P0：jobs 透传给 pool_mirror --jobs（目录隔离后并发安全，默认 4）。
     """
     import subprocess
 
@@ -309,7 +371,7 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
         ref = "manifests:" + image  # B7-5 短名归一在 pool_restore._full 完成
         cmd = [py, mirror_py, "--image", ref, "--meta", ref + "-meta",
-               "--mirror-root", landing_abs]
+               "--mirror-root", landing_abs, "--jobs", str(max(1, int(jobs or 4)))]
         if need_key and key_file:
             cmd += ["--key", key_file]
         if decoder:
@@ -338,6 +400,12 @@ def main(argv=None):
     vf.add_argument("--plan", required=True, help="计划 JSON 路径")
     vf.add_argument("--landed", default="", help="逗号分隔已落位 origin")
 
+    pc = sub.add_parser("precheck", help="B10-3：组→仓→image 集合，逐桶校验 ghcr tag 存在")
+    pc.add_argument("--groups", default="", help="逗号分隔组名")
+    pc.add_argument("--snapshot", required=True, help="快照 JSON 路径")
+    pc.add_argument("--published", default="", help="逗号分隔已发布 tag（来自 registry tags/list）")
+    pc.add_argument("--published-file", default="", help="已发布 tag 清单文件（每行一个，优先于 --published）")
+
     rn = sub.add_parser("run", help="B7-3：plan→apply→verify 全链（installer 透传调用）")
     rn.add_argument("--groups", default="", help="逗号分隔组名")
     rn.add_argument("--snapshot", required=True, help="快照 JSON 路径")
@@ -347,6 +415,8 @@ def main(argv=None):
     rn.add_argument("--decoder", default="ctd-decoder")
     rn.add_argument("--executor", choices=["kit", "noop"], default="kit",
                     help="kit=真实落位；noop=零下载演练（BDD/离线）")
+    rn.add_argument("--jobs", type=int, default=4,
+                    help="B10-1：pool_mirror 落位并发度（默认 4，目录隔离后安全）")
     rn.add_argument("--verify-only", action="store_true")
 
     args = p.parse_args(argv)
@@ -363,6 +433,24 @@ def main(argv=None):
         data = json_load(args.plan)
         landed = [x.strip() for x in args.landed.split(",") if x.strip()]
         print(json.dumps(verify(data, landed), ensure_ascii=False, indent=2))
+    elif args.cmd == "precheck":
+        groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+        data = json_load(args.snapshot)
+        if args.published_file and Path(args.published_file).is_file():
+            tags = [l.strip() for l in Path(args.published_file).read_text(
+                encoding="utf-8").splitlines() if l.strip()]
+        else:
+            tags = [t.strip() for t in args.published.split(",") if t.strip()]
+        result = precheck_images(groups, data.get("repositories", []), tags)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        if not result["ok"]:
+            # B10-3/P0：领域异常可读输出，禁止 traceback；impact 列出受影响仓。
+            for image in result["missing"]:
+                origins = result["impact"].get(image, [])
+                print("依赖镜像 %s 缺失（影响 %d 仓：%s），链路不完整，阻断还原；请重新执行 CI 发布。"
+                      % (image, len(origins), ", ".join(origins)), file=sys.stderr)
+            return 5
+        return 0
     elif args.cmd == "run":
         groups = [g.strip() for g in args.groups.split(",") if g.strip()]
         if args.executor == "noop":
@@ -371,7 +459,7 @@ def main(argv=None):
             executor = _noop
         else:
             executor = kit_executor_factory(args.tools_dir, args.landing_root,
-                                            args.key, args.decoder)
+                                            args.key, args.decoder, jobs=args.jobs)
         result = run(groups, args.snapshot, executor,
                      landing_root=args.landing_root, verify_only=args.verify_only,
                      disk_verify=(args.executor != "noop"))  # B9-3：noop 演练不 stat 磁盘

@@ -31,3 +31,28 @@
   场景: SC-B10-04 构建侧 remotes-local 模板四原名
     假如 审视 B10 构建侧本地清单渲染
     那么 remotes-local 模板含四原名且无 remote="pool"
+
+  @SC-B10-05
+  场景: SC-B10-05 并发落位每仓独立临时子目录（P0-1）
+    假如 审视 B10 并发隔离实现
+    那么 每仓临时子目录按 origin sha1 唯一且并发写同名文件不撞名
+    而且 http_blob 的 rename 对 FileNotFoundError 兜底重试
+
+  @SC-B10-06
+  场景: SC-B10-06 动态分片 project 按 platform 映射 remote（P0-2）
+    假如 B10 快照夹具含私有与各平台仓
+    当 从快照动态生成 group 分片
+    那么 分片 remote 无 image 名且 project 带 path 与 revision 与 dest-branch
+    而且 编排层统一清单只用 manifest 目录不再自拼 local-manifest
+
+  @SC-B10-07
+  场景: SC-B10-07 预检组到仓到镜像集合缺 tag 阻断（P0-3）
+    假如 B10 快照夹具含私有与各平台仓
+    当 预检依赖镜像缺失 meta tag
+    那么 预检返回不通过且列出受影响仓与阻断文案
+
+  @SC-B10-08
+  场景: SC-B10-08 CI 后置回拉校验缺 tag 即失败（P0-4）
+    假如 审视 B10 CI 后置回检配置
+    那么 workflow 含 verify 作业且 needs pool
+    而且 verify-postpush 缺 base 或 meta tag 返回失败

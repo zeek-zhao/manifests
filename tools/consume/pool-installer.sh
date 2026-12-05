@@ -50,6 +50,7 @@ if [ -n "${POOL_PROXIES:-}" ]; then
 fi
 MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools"
 PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
+JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
 # B4：dry-run / plan-only 相关状态（计划阶段零下载）
 DRY_RUN=0 PLAN_ONLY=0 SNAPSHOT_ARG=""
 # B10/D-L1：落位根与 registry 代理彻底分离——LANDING_ROOT 默认 ./.repo-mirror（当前工作目录/项目根，
@@ -76,6 +77,7 @@ pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
   --group <g[,g...]>      选择组（多组逗号分隔或空格；非交互模式必填）
   --snapshot <file>       指定本地快照 JSON（默认用 kit 内 manifests-excel-snapshot.json）
   --key-dir <dir>         JWE 私钥目录/文件路径（jwe.key 或 key.txt）
+  --jobs <n>              落位并发度（默认 4；每仓独立临时子目录，并发安全）
   --landing-root <dir>    裸仓落位根目录（默认 ./.repo-mirror，落在项目根；须在 kit 解包目录之外）
   --registry-base <prefix> 镜像代理前缀（registry API 前缀；--mirror 为其兼容别名）
   --mirror <prefix>       --registry-base 的兼容别名（registry 代理前缀，非落位目录）
@@ -102,6 +104,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --snapshot) SNAPSHOT_ARG="$2"; shift;;
   --group) GROUP_ARG="$2"; shift;;
   --registry-base|--mirror) MIRROR="$2"; shift;; --date) DATE_TAG="$2"; shift;; --yes) ASSUME_YES=1;;
+  --jobs) JOBS="$2"; shift;;
   --landing-root) LANDING_ROOT="$2"; LANDING_ROOT_EXPLICIT=1; shift;;
   --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
@@ -338,6 +341,14 @@ case "$(cd "$TOOLS_DIR" 2>/dev/null && pwd || echo "$TOOLS_DIR")" in
     echo "错误：--landing-root 不得位于 kit 解包目录内（$TOOLS_DIR）。" >&2
     exit 1 ;;
 esac
+# B10-5/P1：落位根内已有仓时，--force 严禁暴力清空——提示数据保留/迁移，绝不 rm -rf。
+if [ "$FORCE" = 1 ] && [ -d "$LANDING_ROOT/.repo/project-objects" ]; then
+  _landed_cnt=$(find "$LANDING_ROOT/.repo/project-objects" -name HEAD -type f 2>/dev/null | wc -l)
+  if [ "${_landed_cnt:-0}" -gt 0 ]; then
+    echo "提示：落位根 $LANDING_ROOT 已存在 $_landed_cnt 个裸仓；--force 仅重拉工具包，不会删除已落位数据。"
+    echo "       如需迁移到新目录请用 --landing-root <dir>（PoolState 命中会跳过未变仓）。"
+  fi
+fi
 
 if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
   mkdir -p "$TOOLS_DIR"
@@ -501,16 +512,28 @@ if [ "$ASSUME_YES" = 0 ]; then
   python3 "$_ORCH" plan --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --landing-root "$MIRROR_ROOT_ABS" --text
 fi
 
-# ---- P1-6：镜像未发布预检——plan 阶段查 tag 存在性，缺失即提示将跳过 ----
-SKIP_PUBLISHED=""
-if [ -s "$TOOLS_DIR/.published.txt" ]; then
-  for g in "${SELECTED[@]}"; do
-    grep -Fxq "$g" "$TOOLS_DIR/.published.txt" 2>/dev/null || SKIP_PUBLISHED="$SKIP_PUBLISHED $g"
-  done
+# ---- B10-3/P0：预检链路 组→仓→image 集合，逐桶查 <image>/<image>-meta，缺失即阻断 ----
+# 不再拿组名比对（private 是桶不是组，查不出）；改用 ghcr 原始 tag 全集精确校验。
+# 禁止"将跳过继续跑"——链路不完整一律阻断，报领域可读错误，禁止 traceback。
+PUBLISHED_TAGS="$TOOLS_DIR/.published-tags.txt"
+GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$TOOLS_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
+_PRECHECK_OK=0
+if [ -s "$PUBLISHED_TAGS" ]; then
+  GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" precheck \
+    --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --published-file "$PUBLISHED_TAGS" \
+    > "$TOOLS_DIR/.precheck.json" 2>"$TOOLS_DIR/.precheck.err"
+  _PRECHECK_OK=$?
+else
+  echo "错误：无法从 registry 获取已发布镜像 tag（链路破坏/不可达），阻断还原；请检查网络或重新执行 CI 发布。" >&2
+  cat "$TOOLS_DIR/.pubtags.err" >&2 2>/dev/null || true
+  exit 1
 fi
-if [ -n "$(echo "$SKIP_PUBLISHED" | tr -d ' ')" ]; then
-  echo "提示: 以下桶未发布，将跳过（pull 阶段不会请求）: ${SKIP_PUBLISHED// /,}"
+if [ "$_PRECHECK_OK" -ne 0 ]; then
+  echo "== 依赖镜像预检未通过 ==" >&2
+  cat "$TOOLS_DIR/.precheck.err" >&2 2>/dev/null || true
+  exit 1
 fi
+echo "依赖镜像预检通过（组→仓→image 集合，<image>/<image>-meta 均在 ghcr 存在）"
 
 # ---- 私钥：跨所有选中组一次判定；整段只问一次；回车=跳过加密仓并列出 N 仓 ----
 _NEED_KEY=0
@@ -567,7 +590,7 @@ set +e
 GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
   --tools-dir "$TOOLS_DIR" --landing-root "$MIRROR_ROOT_ABS" \
-  --key "$_KEYF" --decoder "$TOOLS_DIR/$CTD" >"$TOOLS_DIR/.orch-result.json" 2>"$TOOLS_DIR/.orch.err"
+  --key "$_KEYF" --decoder "$TOOLS_DIR/$CTD" --jobs "$JOBS" >"$TOOLS_DIR/.orch-result.json" 2>"$TOOLS_DIR/.orch.err"
 _orch_rc=$?
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
@@ -585,9 +608,6 @@ echo "① 初次检出（直接读本地清单，零网络）："
 echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -m default.xml --reference=$MIRROR_ROOT_ABS/.repo/project-objects --no-clone-bundle && repo sync -j4"
 echo "② 更新（已有工作区）："
 echo "   cd <工作区> && repo sync -j4    # 先重新运行本安装器落位新 tag，清单仓自动追加并集"
-if [ -n "$(echo "$SKIP_PUBLISHED" | tr -d ' ')" ]; then
-  echo "未还原（桶未发布）: ${SKIP_PUBLISHED// /,}"
-fi
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
 fi

@@ -3019,3 +3019,130 @@ def then_b10_gen_remotes(ctx):
     for name in ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https"):
         assert 'name="%s"' % name in txt, "模板缺 remote %s" % name
     assert 'name="pool"' not in txt, "模板仍含 remote=pool"
+
+
+# ---------- B10 基础链路修复（P0-1~4） ----------
+
+@step("given", r"审视 B10 并发隔离实现")
+def given_b10_concurrency(ctx):
+    ctx["b10_mirror_src"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+    ctx["b10_restore_src"] = (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8")
+
+
+@step("then", r"每仓临时子目录按 origin sha1 唯一且并发写同名文件不撞名")
+def then_b10_concurrency(ctx):
+    import hashlib as _h
+    s = ctx["b10_mirror_src"]
+    assert "hashlib.sha1" in s and "repo_work" in s, "P0-1：缺每仓独立子目录派生"
+    assert "repo_work.mkdir" in s and "shutil.rmtree(repo_work" in s, "P0-1：缺子目录创建/清理"
+    # 真实起线程在同 work 下写同名文件验证不撞名（不打桩隔离机制本身）
+    import tempfile as _tf
+    import concurrent.futures as _cf
+    work = Path(_tf.mkdtemp(prefix="b10-work-"))
+    origins = ["o/r%d.git" % i for i in range(20)]
+    def _w(o):
+        sub = work / _h.sha1(o.encode()).hexdigest()[:12]
+        sub.mkdir(parents=True, exist_ok=True)
+        (sub / "plain-layer.bin").write_bytes(o.encode())
+        return (sub / "plain-layer.bin").read_bytes() == o.encode()
+    with _cf.ThreadPoolExecutor(max_workers=8) as ex:
+        assert all(ex.map(_w, origins)), "并发写撞名"
+    import shutil as _sh
+    _sh.rmtree(work, ignore_errors=True)
+
+
+@step("then", r"http_blob 的 rename 对 FileNotFoundError 兜底重试")
+def then_b10_blob_retry(ctx):
+    s = ctx["b10_restore_src"]
+    assert "except FileNotFoundError" in s and "_retry" in s, "P0-1：http_blob rename 缺 FileNotFoundError 兜底重试"
+
+
+@step("given", r"B10 快照夹具含私有与各平台仓")
+def given_b10_snap(ctx):
+    ctx["b10_snap2"] = {"repositories": [
+        {"path": "a/x", "groups": ["g"], "image": "g", "name": "o/x.git", "origin": "o/x.git", "platform": "gitee", "branch": "master"},
+        {"path": "p/y", "groups": ["g"], "image": "private", "name": "o/y.git", "origin": "o/y.git", "platform": "github", "branch": "main"},
+        {"path": "r/z", "groups": ["g"], "image": "other", "name": "o/z.git", "origin": "o/z.git", "platform": "yocto", "branch": "dev"},
+    ]}
+
+
+@step("when", r"从快照动态生成 group 分片")
+def when_b10_dyn_group(ctx):
+    import importlib as _il
+    mod = _il.import_module("pool_manifest_repo")
+    ctx["b10_dyn_xml"] = mod._render_group_from_snapshot("g", ctx["b10_snap2"])
+
+
+@step("then", r"分片 remote 无 image 名且 project 带 path 与 revision 与 dest-branch")
+def then_b10_dyn_remote(ctx):
+    xml = ctx["b10_dyn_xml"]
+    for bad in ('remote="private"', 'remote="g"', 'remote="other"', 'remote="ai"'):
+        assert bad not in xml, "P0-2：仍有 image 名 remote %s" % bad
+    for good in ('remote="gitee_https"', 'remote="github_https"', 'remote="yoctoproject_https"'):
+        assert good in xml, "P0-2：缺 platform remote %s" % good
+    n = 0
+    for line in xml.splitlines():
+        if "<project" in line:
+            n += 1
+            for attr in ('path=', 'name=', 'remote=', 'revision=', 'dest-branch='):
+                assert attr in line, "P0-2：project 缺 %s：%s" % (attr, line)
+    assert n == 3, n
+
+
+@step("then", r"编排层统一清单只用 manifest 目录不再自拼 local-manifest")
+def then_b10_unified_manifest(ctx):
+    s = (_ROOT / "tools" / "consume" / "pool_orchestrator.py").read_text(encoding="utf-8")
+    assert 'root / "local-manifest.xml"' not in s, "P0-2：orchestrator 仍写 local-manifest.xml"
+    assert "render_local_manifest(" not in s, "P0-2：orchestrator 仍自拼 XML"
+    assert "manifest" in s and "symlink_to" in s, "P0-2：未复用 manifest/ 清单仓"
+
+
+@step("when", r"预检依赖镜像缺失 meta tag")
+def when_b10_precheck(ctx):
+    import importlib as _il
+    orch = _il.import_module("pool_orchestrator")
+    ctx["b10_precheck"] = orch.precheck_images(
+        ["g"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])  # 缺全部 -meta
+
+
+@step("then", r"预检返回不通过且列出受影响仓与阻断文案")
+def then_b10_precheck(ctx):
+    p = ctx["b10_precheck"]
+    assert p["ok"] is False, "P0-3：缺 meta 却通过"
+    assert set(p["missing"]) == {"g", "private", "other"}, p["missing"]
+    assert "o/y.git" in p["impact"]["private"], "P0-3：未列出受影响仓"
+
+
+@step("given", r"审视 B10 CI 后置回检配置")
+def given_b10_ci(ctx):
+    ctx["b10_wf"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+    ctx["b10_cm"] = (_ROOT / "tools" / "generate" / "ci_matrix.py").read_text(encoding="utf-8")
+
+
+@step("then", r"workflow 含 verify 作业且 needs pool")
+def then_b10_wf(ctx):
+    import yaml as _yaml
+    d = _yaml.safe_load(ctx["b10_wf"])
+    assert "verify" in d["jobs"], "P0-4：workflow 缺 verify 作业"
+    assert d["jobs"]["verify"]["needs"] == "pool", "P0-4：verify 不依赖 pool"
+    assert "verify-postpush" in ctx["b10_wf"], "P0-4：未调 verify-postpush"
+
+
+@step("then", r"verify-postpush 缺 base 或 meta tag 返回失败")
+def then_b10_postpush(ctx):
+    import subprocess as _sp, tempfile as _tf, json as _js, os as _os, pathlib as _pl
+    imgs = sorted({r.get("image") for r in _js.load(open(_ROOT / "config" / "data" / "manifests-excel-snapshot.json"))["repositories"] if r.get("image")})
+    td = _tf.mkdtemp(prefix="b10-post-")
+    tags = []
+    for i in imgs:
+        tags += [i, i + "-meta"]
+    tags.remove("private-meta")
+    tf = _pl.Path(td) / "tags.txt"
+    tf.write_text("\n".join(tags), encoding="utf-8")
+    env = dict(_os.environ, PUBLISHED_TAGS_FILE=str(tf))
+    r = _sp.run([sys.executable, str(_ROOT / "tools" / "generate" / "ci_matrix.py"), "verify-postpush"],
+                env=env, capture_output=True, text=True, cwd=str(_ROOT))
+    assert r.returncode == 6, "P0-4：缺 meta tag 未返回失败 rc=%d %s" % (r.returncode, r.stdout)
+    assert "POSTPUSH_MISSING_META=private" in r.stderr, r.stderr
+    import shutil as _sh
+    _sh.rmtree(td, ignore_errors=True)

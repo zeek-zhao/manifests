@@ -4,3 +4,6 @@ __pycache__/
 .venv/
 tmp/
 out/
+# B10-5/P1：落地目录可能数 GB，防止误提交
+.repo-mirror/
+pool-tools/

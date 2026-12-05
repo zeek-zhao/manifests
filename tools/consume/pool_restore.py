@@ -110,10 +110,14 @@ def ghcr_token(image_repo):
         raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
 
 
-def http_blob(url, token, dest, resume=True):
+def http_blob(url, token, dest, resume=True, _retry=1):
     """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
     服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
-    下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。"""
+    下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。
+
+    B10-1/P0：part.replace() 在并发/外部清理下可能抛 FileNotFoundError（另一线程已
+    rename 或 part 被清）——兜底重下一次，绝不把该异常直接抛成 traceback。
+    """
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + ".part")
     headers = {"Authorization": "Bearer %s" % token}
@@ -129,7 +133,21 @@ def http_blob(url, token, dest, resume=True):
             mode = "wb"  # 200 全量（或不支持 Range）回退重头
         with open(part, mode) as fh:
             shutil.copyfileobj(resp, fh, 1 << 20)
-    part.replace(dest)
+    try:
+        part.replace(dest)
+    except FileNotFoundError:
+        # B10-1/P0：目标已由并发线程 rename 完成 → 视为成功；否则清 part 重下一次。
+        if dest.is_file():
+            return
+        if part.exists():
+            try:
+                part.unlink()
+            except OSError:
+                pass
+        if _retry > 0:
+            http_blob(url, token, dest, resume=False, _retry=_retry - 1)
+        else:
+            raise RuntimeError("blob 落盘失败（rename 重试后仍缺）: %s" % dest)
 
 
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
@@ -372,6 +390,8 @@ def main(argv=None):
     p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；--list 模式可省）")
     p.add_argument("--list", action="store_true", help="只列组/仓清单（名称/用途/加密标记），不还原")
     p.add_argument("--list-groups", action="store_true", help="只打印组名全集（每行一个，供 installer 使用）")
+    p.add_argument("--list-tags", action="store_true",
+                   help="B10-3：打印 ghcr 原始 tag 全集（每行一个，供 precheck 逐桶校验 image/-meta 存在）")
     p.add_argument("--owner", default=None, help="--list 时按 owner 前缀过滤（如 zeek-zhao）")
     p.add_argument("--check-key", action="store_true",
                    help="校验密钥可用性：试解整组首个加密层，全明文则跳过；不落盘还原。"
@@ -388,13 +408,22 @@ def main(argv=None):
     p.add_argument("--manifest-branch", default=None, help="manifest 分支（repo init -b 参数来源）")
     args = p.parse_args(argv)
 
-    if not args.image and not args.list_groups:
-        _fail("--image 必填（或使用 --list-groups / --list）")
+    if not args.image and not args.list_groups and not args.list_tags:
+        _fail("--image 必填（或使用 --list-groups / --list-tags / --list）")
         return 2
 
     if args.list_groups:
         for g in list_groups():
             print(g)
+        return 0
+
+    if args.list_tags:
+        # B10-3/P0：原始 tag 全集（含 -meta/日期 tag），供 precheck 精确校验每个 image 与 -meta。
+        repo_path = OWNER + "/manifests"
+        tok, _mode = ghcr_token(repo_path)
+        data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
+        for tag in sorted(set(data.get("tags", []))):
+            print(tag)
         return 0
 
     if args.list:

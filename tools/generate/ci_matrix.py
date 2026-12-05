@@ -135,7 +135,38 @@ def main() -> int:
             return 4
         print("IMAGES_VERIFY_OK：%d 镜像已发布，矩阵内无缺失" % len(pub))
         return 0
-    print("用法: ci_matrix.py plan | verify-groups | verify-images", file=sys.stderr)
+    if cmd == "verify-postpush":
+        # B10-4/P0：CI 全量推送后回拉校验——每个派生 image 的 base 与 -meta tag 必须真实存在。
+        # 数据源必须是路由出的 image 名（快照 image 列），不是组名。
+        tag_file = os.environ.get("PUBLISHED_TAGS_FILE", "")
+        if tag_file and Path(tag_file).is_file():
+            tags = [l.strip() for l in Path(tag_file).read_text(encoding="utf-8").splitlines() if l.strip()]
+        else:
+            tags = [t.strip() for t in os.environ.get("PUBLISHED_TAGS", "").split(",") if t.strip()]
+        tagset = set(tags)
+        imgs = _snapshot_images()
+        missing_base, missing_meta = [], []
+        for image in imgs:
+            meta = image + "-meta"
+            base_ok = image in tagset or any(
+                t.startswith(image + "-") and not t.startswith(meta + "-") and t != meta for t in tagset)
+            meta_ok = meta in tagset or any(t.startswith(meta + "-") for t in tagset)
+            if not base_ok:
+                missing_base.append(image)
+            if not meta_ok:
+                missing_meta.append(image)
+        print("POSTPUSH_IMAGES=%d" % len(imgs))
+        print("POSTPUSH_TAGS=%d" % len(tagset))
+        if missing_base or missing_meta:
+            if missing_base:
+                print("POSTPUSH_MISSING_BASE=" + ",".join(missing_base), file=sys.stderr)
+            if missing_meta:
+                print("POSTPUSH_MISSING_META=" + ",".join(missing_meta), file=sys.stderr)
+            print("回拉校验失败：推送后 ghcr 缺 base/meta tag（B10-4 任一缺失 CI 红）", file=sys.stderr)
+            return 6
+        print("POSTPUSH_VERIFY_OK：%d 镜像 base+meta 均在 ghcr 确认存在" % len(imgs))
+        return 0
+    print("用法: ci_matrix.py plan | verify-groups | verify-images | verify-postpush", file=sys.stderr)
     return 2
 
 

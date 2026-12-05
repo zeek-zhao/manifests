@@ -77,16 +77,45 @@ def _render_remotes_xml(fetch: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+# B10-2/P0：platform → 四原名 remote（永远不用 image 名）；unknown 回退 github_https。
+_PLATFORM_REMOTE = {
+    "github": "github_https",
+    "gitee": "gitee_https",
+    "gitlab": "gitlab_https",
+    "yocto": "yoctoproject_https",
+    "yoctoproject": "yoctoproject_https",
+}
+
+
+def remote_for_platform(platform: str) -> str:
+    """B10-2/P0：按 platform 映射原名 remote，绝不返回 image 名（private/ai 等）。"""
+    return _PLATFORM_REMOTE.get(str(platform or "").strip().lower(), DEFAULT_REMOTE)
+
+
 def _render_group_from_snapshot(group: str, snapshot: dict) -> str:
-    """kit/仓库无该组分片时，从快照动态生成 group-<g>.xml（快照=唯一人工源）。"""
+    """kit/仓库无该组分片时，从快照动态生成 group-<g>.xml（快照=唯一人工源）。
+
+    B10-2/P0：project 必须同时带 path/name/remote（platform 原名）/
+    revision=refs/heads/<branch> / dest-branch=<branch>；remote 永不用 image 名。
+    """
     projects = [r for r in snapshot.get("repositories", [])
                 if group in (r.get("groups") or [])]
     lines = [XML_DECL, "<manifest>"]
     for r in projects:
-        lines.append(
-            '    <project path="%s" remote="%s" groups="%s" name="%s" />'
-            % (r.get("path", ""), r.get("image") or DEFAULT_REMOTE,
-               ",".join(r.get("groups") or []), r.get("name", "")))
+        branch = str(r.get("branch") or "").strip()
+        revision = ("refs/heads/%s" % branch) if branch else (r.get("head") or "HEAD")
+        remote = remote_for_platform(r.get("platform"))
+        attrs = [
+            ('path', r.get("path", "")),
+            ('remote', remote),
+            ('groups', ",".join(r.get("groups") or [])),
+            ('name', r.get("name", "")),
+            ('revision', revision),
+        ]
+        if branch:
+            attrs.append(('dest-branch', branch))
+        lines.append("    <project %s />" % " ".join(
+            '%s="%s"' % (k, v) for k, v in attrs))
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
 

@@ -228,3 +228,45 @@ jobs:
           echo "IMAGE=$IMAGE TAG=$TAG"
           echo "主镜像: $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$IMAGE-$TAG（固定 $IMAGE）"
           echo "meta  : $GHCR_BASE/$POOL_OWNER/$IMAGE_NAME:$IMAGE-meta-$TAG（固定 $IMAGE-meta）"
+
+  # B10-4/P0：全量推送完成后回拉校验——逐桶确认 ghcr 上每个 <image> 与 <image>-meta
+  # 真实存在（数据源=快照派生的 image 名，非组名）；任一缺失即 CI 红，不允许部分发布。
+  verify:
+    needs: pool
+    runs-on: ubuntu-latest
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 回拉 ghcr tag 列表（全量推送后）
+        run: |
+          python3 - <<'PY' > published-tags.txt
+          import json, os, urllib.request
+          owner = os.environ.get("POOL_OWNER", "zeek-zhao")
+          repo = "%s/manifests" % owner
+          base = os.environ.get("GHCR_BASE", "https://ghcr.io").rstrip("/")
+          try:
+              tok = json.load(urllib.request.urlopen(
+                  "%s/token?service=ghcr.io&scope=repository:%s:pull" % (base, repo), timeout=30))["token"]
+              tags = json.load(urllib.request.urlopen(urllib.request.Request(
+                  "%s/v2/%s/tags/list" % (base, repo),
+                  headers={"Authorization": "Bearer " + tok}), timeout=30)).get("tags", [])
+              for t in sorted(set(tags)):
+                  print(t)
+          except Exception as e:
+              # 回检拉取失败即 CI 红（不允许静默跳过——B10-4：缺一个 tag 就失败）
+              raise SystemExit("ERROR: 回拉 ghcr tags/list 失败，无法确认发布完整性: %s" % e)
+          PY
+          echo "回拉 tag 数: $(wc -l < published-tags.txt)"
+          if [ ! -s published-tags.txt ]; then
+            echo "::error::回拉 tag 列表为空，发布完整性校验失败"; exit 1
+          fi
+
+      - name: 逐桶校验 base + meta tag（缺口即 CI 红）
+        run: |
+          PUBLISHED_TAGS_FILE="$PWD/published-tags.txt" python3 tools/generate/ci_matrix.py verify-postpush
