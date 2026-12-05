@@ -259,7 +259,7 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
     # 远程取不到（离线/代理故障）时仅告警不强制，保证离线仍可用；缺 .kit-digest 的旧缓存保守重取。
     _remote_kit_digest=""
     if [ -f "$TOOLS_DIR/kit_pull.py" ]; then
-      _remote_kit_digest=$(python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
+      _remote_kit_digest=$(timeout 12 python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
     fi
     _local_kit_digest=""
     [ -f "$TOOLS_DIR/.kit-digest" ] && _local_kit_digest="$(cat "$TOOLS_DIR/.kit-digest" 2>/dev/null || true)"
@@ -403,9 +403,10 @@ open(sys.argv[1], "w", encoding="utf-8").write("\n".join(groups()) + "\n")
   fi
   mapfile -t POOL_GROUPS < "$TOOLS_DIR/.groups.txt"
 fi
+# --list-only 纯列组，零网络：直接退出，不触发任何 registry 探测（B10-3）。
+[ "$LIST_ONLY" = 1 ] && { echo "--list-only: 可选组（快照派生）:"; cat "$TOOLS_DIR/.groups.txt"; exit 0; }
 # 已发布镜像校验（仅提示，不作为可选组来源）——网络差时不阻断，短超时即放弃预检。
 GHCR_BASE="$GHCR_BASE" timeout 15 python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.published.txt" 2>/dev/null || true
-[ "$LIST_ONLY" = 1 ] && { echo "--list-only: 可选组（快照派生）:"; cat "$TOOLS_DIR/.groups.txt"; echo "（已发布镜像见 .published.txt，仅校验用）"; exit 0; }
 # B10/[4/5]：菜单数据（仓数/估算体积/是否含私有仓）——快照派生，一次算好写 .menu.tsv。
 MENU_TSV="$TOOLS_DIR/.menu.tsv"; : > "$MENU_TSV"
 if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$TOOLS_DIR" python3 -c '
