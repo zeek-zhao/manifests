@@ -181,6 +181,27 @@ def snapshot_group_listing(snapshot_path, group):
     return rows
 
 
+def snapshot_groups(snapshot_path):
+    """B7-2：从快照派生组全集（菜单来源，不再以 registry tag 当组清单）。
+
+    仅统计 repositories[].groups 实际出现的组（含 zeek/other）；按字母序返回。
+    快照不可读 → 返回 []（installer 回退 config.yaml lists.groups）。
+    """
+    import json
+    from pathlib import Path as _Path
+    try:
+        data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    groups = set()
+    for r in data.get("repositories", []):
+        for g in (r.get("groups") or []):
+            gs = str(g).strip()
+            if gs:
+                groups.add(gs)
+    return sorted(groups)
+
+
 def group_menu(listing):
     """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
     if isinstance(listing, dict):

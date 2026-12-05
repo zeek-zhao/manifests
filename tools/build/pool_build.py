@@ -53,7 +53,7 @@ from pathlib import Path
 from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
 from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
 
-from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BIG_REPO_MB, BUILD_CTX,
+from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BUILD_CTX,
                          JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH,
                          lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name,
                          IMAGE_SPLIT_GB)
@@ -673,7 +673,8 @@ def main(argv=None):
     p.add_argument("--ctx", default=BUILD_CTX)
     p.add_argument("--tag", default=DEFAULT_TAG, help="日期 tag（缺省 UTC 当日）")
     p.add_argument("--jwe-pub", default=JWE_PUBLIC_KEY)
-    p.add_argument("--big-mb", type=float, default=BIG_REPO_MB, help="超大仓阈值（D3，config.yaml）")
+    p.add_argument("--big-mb", type=float, default=IMAGE_SPLIT_GB * 1024,
+                   help="桶拆分阈值（D7，config.yaml image_split_gb × 1024，默认 %.0f MB）" % (IMAGE_SPLIT_GB * 1024))
     p.add_argument("--stage", default="all", help=",".join(STAGES) + " 或 all")
     p.add_argument("--ctr-enc", default=CTR_ENC)
     p.add_argument("--address", default=CONTAINERD_SOCKET)
@@ -812,84 +813,9 @@ def prune_stale_tags(group, keep=3, pat=None, repo=None):
     return deleted
 
 
-# ---- M20 D3 大仓独立镜像（浅仓；公开仓明文直推）--------------------------
-
-def big_whitelist(text):
-    """白名单行 '组:owner/repo.git' -> [{group, path, image}]（image=组-纯名-big）。"""
-    out = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        group, path = line.split(":", 1)
-        pure = path.strip().rsplit("/", 1)[-1]
-        pure = pure[:-4] if pure.endswith(".git") else pure
-        out.append({"group": group.strip(), "path": path.strip(),
-                    "image": "%s-%s-big" % (group.strip(), pure)})
-    return out
-
-
-def big_tags(group, name, date_tag):
-    """大仓镜像双 tag：日期 + 固定。"""
-    return {"date": "%s-%s-big-%s" % (group, name, date_tag),
-            "stable": "%s-%s-big" % (group, name)}
-
-
-def big_manifest_entry(entry_in, date_tag):
-    """大仓 pools-manifest 条目：浅仓（仅 default 分支当前版本）、公开仓明文。"""
-    return {"group": entry_in["group"], "name": entry_in["name"],
-            "head": entry_in["head"], "date_tag": date_tag,
-            "shallow": True, "encrypted": False}
-
-
-def big_build(entry, date_tag, ctx_dir, jwe_pub=None):
-    """D3 大仓独立镜像构建（浅 clone default 分支 -> 裸仓 tar -> FROM scratch -> docker push）。
-    仅支持公开仓（明文直推）；返回 (镜像全名, pools-manifest dict)。"""
-    group, name = entry["group"], entry["name"]
-    url, _ = repo_url({"origin": entry["path"], "path": entry["path"]})
-    default = sh(["git", "ls-remote", "--symref", url, "HEAD"], capture=True)
-    branch = [ln.split("ref: refs/heads/")[1].split()[0] for ln in default.splitlines()
-              if "ref: refs/heads/" in ln][0]
-    bare = Path(ctx_dir) / name / "bare.git"
-    bare.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ,
-               GIT_CONFIG_COUNT="3",
-               GIT_CONFIG_KEY_0="filter.lfs.process", GIT_CONFIG_VALUE_0="",
-               GIT_CONFIG_KEY_1="filter.lfs.smudge", GIT_CONFIG_VALUE_1="cat",
-               GIT_CONFIG_KEY_2="filter.lfs.required", GIT_CONFIG_VALUE_2="false")
-    sh(["git", "clone", "--depth", "1", "--single-branch", "--branch", branch,
-        url, str(bare)], env=env)
-    head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True).strip()
-    tars = Path(ctx_dir) / name / "pools" / ("%s-%s-big" % (group, name))
-    tars.mkdir(parents=True, exist_ok=True)
-    tar_p = tars / ("%s.tar" % name)
-    sh(["tar", "-C", str(bare), "-cf", str(tar_p), "."], capture=True)
-    sha = hashlib.sha256(tar_p.read_bytes()).hexdigest()
-    tags = big_tags(group, name, date_tag)
-    base = IMAGE_REPO
-    image = "%s:%s" % (base, tags["date"])
-    man = {
-        "group": "%s-%s-big" % (group, name), "image": image,
-        "format": "git-mirror", "shallow": True,
-        "jwe_recipient": None,
-        "repos": [{"name": name, "path": "%s/%s" % (group, name), "path_name": name,
-                   "head": head, "sha256": sha, "size_bytes_est": tar_p.stat().st_size,
-                   "encrypted": False, "lfs_policy": "指针随池（浅仓）",
-                   "origin": entry["path"], "big": True}],
-    }
-    (tars / "pools-manifest.json").write_text(json.dumps(man, indent=1, ensure_ascii=False),
-                                              encoding="utf-8")
-    df = Path(ctx_dir) / name / "Dockerfile"
-    df.write_text("FROM scratch\n"
-                  "COPY pools/%s-%s-big/%s.tar /pools/\n"
-                  "COPY pools/%s-%s-big/pools-manifest.json /pools/\n"
-                  % (group, name, name, group, name), encoding="utf-8")
-    sh(["docker", "build", "-q", "-f", str(df), "-t", image, str(Path(ctx_dir) / name)])
-    stable = "%s:%s" % (base, tags["stable"])
-    sh(["docker", "tag", image, stable])
-    sh(["docker", "push", image])
-    sh(["docker", "push", stable])
-    return image, man
+# B7-5：旧「大仓独立镜像（浅仓）」实现 big_whitelist/big_tags/big_manifest_entry/
+# big_build 已删除——D7 桶拆分（>5GB 摘最大仓、全量克隆）+ D8 禁用浅仓已取代旧语义，
+# 且 config.yaml lists.big_repos 一并删除。见 load_group / split_oversized_bucket。
 
 
 def cleanup_after_build(group, keep=3):

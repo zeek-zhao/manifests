@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:960b783a325a1732251c8b48fb29ca894154b04361b1cfca7bbf2616fbc0c5d8",
-  "generated_at": "2026-12-04T14:45:59Z",
+  "source_digest": "sha256:980b69acfe7d5ed33e0334f0be217e9019877aa741e2a65fbcb700a79ecc4b3d",
+  "generated_at": "2026-12-05T03:18:14Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -19,7 +19,7 @@
       "contents": "教程例程与工程模板",
       "relations": "esp 组教程线；与 AngelLiang/ESP8266-Demos 对照（ESP 双平台）",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "46.8",
       "suggested_action": "",
       "note": "",
       "image": "esp"
@@ -107,7 +107,7 @@
       "contents": "完整内核树",
       "relations": "kernel 学习线；与 linux0.11_note 衔接（0.11→2.6）",
       "标签分类": "学习与示例",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "51.3",
       "suggested_action": "",
       "note": "",
       "image": "linux"
@@ -151,7 +151,7 @@
       "contents": "board/config 定制",
       "relations": "IMX6ULL/MP157 教程体系；与自研 poky/yp-distro 构建思路对照",
       "标签分类": "Yocto与嵌入式构建",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "11.3",
       "suggested_action": "",
       "note": "",
       "image": "linux"
@@ -217,7 +217,7 @@
       "contents": "课程/实验资料",
       "relations": "与 kernel_liteos_a_note 源码注解互补",
       "标签分类": "学习与示例",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "817.3",
       "suggested_action": "",
       "note": "",
       "image": "openharmony"
@@ -239,7 +239,7 @@
       "contents": "qemu 镜像与启动脚本",
       "relations": "IMX6ULL 教程线（配合裸机/驱动仓库使用）",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "44.9",
       "suggested_action": "",
       "note": "",
       "image": "other"
@@ -349,7 +349,7 @@
       "contents": "固件/示例",
       "relations": "awesome 列表配套；Python 学习与嵌入式交叉点",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "2",
       "suggested_action": "",
       "note": "",
       "image": "raspberrypi"
@@ -525,7 +525,7 @@
       "contents": "Vue 插件",
       "relations": "datav-vue 大屏配套",
       "标签分类": "Web与前端",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "3.4",
       "suggested_action": "",
       "note": "",
       "image": "vue"
@@ -1141,7 +1141,7 @@
       "contents": "Rockchip port",
       "relations": "Firefly RK 三件套之一（kernel/buildroot/manifests）",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "142",
       "suggested_action": "",
       "note": "",
       "image": "rk"
@@ -1185,7 +1185,7 @@
       "contents": "board/config",
       "relations": "kernel/u-boot 配套",
       "标签分类": "Yocto与嵌入式构建",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "534",
       "suggested_action": "",
       "note": "",
       "image": "rk"
@@ -1207,7 +1207,7 @@
       "contents": "default.xml 等清单",
       "relations": "与本项目 manifests 工程同类（对照学习）；kernel/u-boot/buildroot 检出清单",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "0.8",
       "suggested_action": "",
       "note": "",
       "image": "rk"
@@ -1251,7 +1251,7 @@
       "contents": "固件文档",
       "relations": "docs 配套",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "0.2",
       "suggested_action": "",
       "note": "",
       "image": "rk"
@@ -1317,7 +1317,7 @@
       "contents": "bitbake+layers",
       "relations": "自研 poky（Vela）与 yp-distro 的上游基座；meta-yocto 内置",
       "标签分类": "Yocto与嵌入式构建",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "247.2",
       "suggested_action": "",
       "note": "",
       "image": "linux"
@@ -1339,7 +1339,7 @@
       "contents": "contrib 分支流",
       "relations": "poky 的伴生仓（补丁/CI 状态）",
       "标签分类": "Yocto与嵌入式构建",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "642.2",
       "suggested_action": "",
       "note": "",
       "image": "linux"
@@ -1361,7 +1361,7 @@
       "contents": "文档树",
       "relations": "poky 使用说明的官方来源",
       "标签分类": "Yocto与嵌入式构建",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "116",
       "suggested_action": "",
       "note": "",
       "image": "linux"
@@ -1383,7 +1383,7 @@
       "contents": "meta-yocto(-bsp)",
       "relations": "poky 配套层；自研 DISTRO=vela 的参考",
       "标签分类": "Yocto与嵌入式构建",
-      "仓库大小(MB)": "",
+      "仓库大小(MB)": "4.2",
       "suggested_action": "",
       "note": "",
       "image": "linux"

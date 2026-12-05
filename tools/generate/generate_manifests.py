@@ -56,7 +56,10 @@ REPO_COLUMNS = [
     "name", "path", "branch", "platform", "仓库属性", "topic", "language",
     "groups", "linkfiles", "description", "purpose", "contents", "relations",
     "标签分类", "仓库大小(MB)", "suggested_action", "note",
+    "image",  # B7-1/D2：机器列（纯生成、禁止人工修改），生成器每次重算覆盖
 ]
+# B7-1：机器列集合（--writeback 前允许缺失，由 writeback 补齐）
+MACHINE_COLUMNS = {"image"}
 # 三行结构（TSK-009 D-2）：第 1 行表头、第 2 行列说明、第 3 行起数据。
 # DATA_START_ROW 已由 config.yaml 经 pool_config 注入（C-1）。
 REMOTE_COLUMNS = ["platform", "https_url", "git_url", "proxy_https_url"]
@@ -127,26 +130,27 @@ def derive_groups(repo: Dict, self_owner: str) -> List[str]:
 
 
 def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
-    """B0.4 数据门禁。返回 (errors, warnings)。
+    """B0.4 / B7-1 数据门禁。返回 (errors, warnings)。
 
     errors（构建中断）：origin 空 / origin 重复且 branch 相同 / path 重复 /
       image 不在构建矩阵 / 私有仓 image!=private / 公开仓 image==private /
-      单镜像预演体积>image_split_gb 且未按 D7 拆分。
-    warnings（不中断）：size 缺失或≤0——当前 21 仓均为 gitee/gitlab/yocto 平台，
-      无法经 GitHub API 补齐；沙箱网络不通，故降级为告警，绝不编造 size。
+      每仓至少 1 组 / size 缺失或≤0（B7-1：由 WARN 升为 error）。
+    warnings（不中断）：保留签名兼容；当前无降级项（size 不再降级，绝不编造）。
+
+    B7-1：size 必须真实存在且>0（29 仓经 git/GitHub API 实测补齐），缺失即中断，
+    不再以"平台无 API"为由编造或降级。
     """
     errors: List[str] = []
     warnings: List[str] = []
     matrix = set(build_matrix or [])
     seen_origin_branch: Dict[Tuple[str, str], int] = {}
     seen_path: Dict[str, int] = {}
-    image_mb: Dict[str, float] = defaultdict(float)
-    image_repos: Dict[str, List[str]] = defaultdict(list)
     for i, r in enumerate(repositories):
         origin = str(r.get("name") or "").strip()
         branch = str(r.get("branch") or "").strip()
         path = str(r.get("path") or "").strip()
         image = str(r.get("image") or "").strip()
+        groups = r.get("groups") or []
         private = str(r.get("仓库属性") or "").strip() == "private"
         if not origin:
             errors.append("row %d: origin（name）为空" % (i + 1))
@@ -166,16 +170,18 @@ def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[s
             errors.append("row %d: 私有仓 image 必须为 private，实际 %s" % (i + 1, image))
         if not private and image == IMAGE_PRIVATE:
             errors.append("row %d: 公开仓 image 不得为 private：%s" % (i + 1, origin))
+        # B7-1：每仓至少 1 组（derive_groups 保证 all-empty → other，此处防人工清空）
+        if not groups:
+            errors.append("row %d: 每仓至少 1 组（groups 为空）：%s" % (i + 1, origin))
+        # B7-1：size 缺失或≤0 → error（不再 WARN）
         size_raw = r.get("仓库大小(MB)")
         try:
             size = float(size_raw)
         except (TypeError, ValueError):
             size = 0.0
         if size <= 0:
-            warnings.append("row %d: size 缺失或≤0：%s（平台 %s，告警不中断）"
-                            % (i + 1, origin, r.get("platform", "")))
-        image_mb[image] += size
-        image_repos[image].append(origin)
+            errors.append("row %d: size 缺失或≤0（B7-1 中断）：%s（平台 %s）"
+                          % (i + 1, origin, r.get("platform", "")))
     return errors, warnings
 
 
@@ -235,11 +241,17 @@ def _split_linkfiles(value: str, row_no: int, errors: List[str]) -> List[Dict[st
     return items
 
 
-def load_from_excel(xlsx_path: Path) -> Dict:
+def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
+                    skip_gate: bool = False) -> Dict:
     """Load the 4-sheet workbook into the generator's merged-catalog shape.
 
     Data source per DSN-20261128-001 (D1/D2); validation rules per DSN §9.
     Raises ValueError listing every violation with its Excel row number.
+
+    B7-1：allow_missing_machine_cols=True 时容忍缺少 image 机器列（该列由
+    --writeback 补齐；补列前的首次写回需要先读入旧表），缺失列按空串处理。
+    skip_gate=True 跳过 B0 数据门禁（--writeback 修数据阶段门禁可能尚未满足，
+    写回完成后的正式 --check 才是门禁落点）。
     """
     if _load_xlsx is None:
         raise RuntimeError("openpyxl is required for --excel mode (pip install openpyxl)")
@@ -277,8 +289,12 @@ def load_from_excel(xlsx_path: Path) -> Dict:
         header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
         missing = [c for c in REPO_COLUMNS if c not in header]
         if missing:
-            raise ValueError(f"repos 表缺少列: {missing}")
-        idx = {name: header.index(name) for name in REPO_COLUMNS}
+            if allow_missing_machine_cols and all(c in MACHINE_COLUMNS for c in missing):
+                # B7-1：仅允许缺 image 机器列（writeback 前首次读入），人工列缺失仍报错
+                pass
+            else:
+                raise ValueError(f"repos 表缺少列: {missing}")
+        idx = {name: header.index(name) for name in REPO_COLUMNS if name in header}
         repositories: List[Dict] = []
         seen_paths: Dict[str, int] = {}
         slug_seen: Dict[str, Dict[str, str]] = {"topic": {}, "language": {}}
@@ -289,6 +305,10 @@ def load_from_excel(xlsx_path: Path) -> Dict:
                 name: (_s(row[i]) if i < len(row) and row[i] is not None else "")
                 for name, i in idx.items()
             }
+            # B7-1：缺 machine 列（writeback 前）补空串，保证后续派生逻辑字段齐全
+            for name in REPO_COLUMNS:
+                if name not in cells:
+                    cells[name] = ""
             if not any(cells.values()):
                 continue
             if cells["name"] == "合计":
@@ -356,12 +376,17 @@ def load_from_excel(xlsx_path: Path) -> Dict:
 
         # B0：派生 image 机器列 + groups 补组（zeek/other），写回内存 catalog，
         # 供 export_snapshot 落盘到快照 JSON（运行时只读 JSON，D1）。
+        # B7-1/D2：image 为纯机器列——无论 Excel 中该列被填了什么，一律用派生值覆盖，
+        # 禁止人工修改（下次生成即纠正）。
         for r in repositories:
             r["image"] = derive_image(r, self_owner)
             r["groups"] = derive_groups(r, self_owner)
         # B0.4 数据门禁：image 构建矩阵来自派生结果的唯一集合（D4：topic+other+private）。
         build_matrix = sorted({r["image"] for r in repositories})
-        gate_errors, gate_warnings = data_gate(repositories, build_matrix)
+        if skip_gate:
+            gate_errors, gate_warnings = [], []
+        else:
+            gate_errors, gate_warnings = data_gate(repositories, build_matrix)
         if gate_errors:
             raise ValueError("B0 数据门禁失败（构建中断）:\n" + "\n".join(gate_errors))
         for w in gate_warnings:
@@ -624,6 +649,59 @@ def export_snapshot(merged: Dict, out_path: Path) -> None:
     )
 
 
+def writeback_machine_columns(xlsx_path: Path, merged: Dict,
+                              size_overrides: Dict[str, float] = None) -> List[str]:
+    """B7-1：把派生 image 列（+ 可选 size 实测值）回写进 xlsx 的 repos 表。
+
+    - image 列：机器生成，值=derive_image 结果；表头保持纯 'image'，
+      「机器生成，请勿修改」说明写在第 2 行列说明行（避免破坏列名精确匹配）。
+    - size_overrides：{origin(name): 实测 MB}，仅当键存在且值>0 时覆盖仓库大小(MB)列；
+      用于把缺 size 仓的真实测量值写入唯一人工源（D1），绝不编造。
+    返回被写入的仓库名列表（供日志/校验）。写回后需重新 export_snapshot 以刷新 digest。
+    """
+    if _load_xlsx is None:
+        raise RuntimeError("openpyxl is required for --writeback (pip install openpyxl)")
+    from openpyxl import load_workbook as _lw
+    size_overrides = size_overrides or {}
+    wb = _lw(xlsx_path)
+    try:
+        ws = wb["repos"]
+        header = [c.value for c in ws[1]]
+        # 定位/追加 image 列（放 note 之后，作为最后一列）
+        if "image" in header:
+            img_col = header.index("image") + 1
+        else:
+            img_col = ws.max_column + 1
+            ws.cell(row=1, column=img_col).value = "image"
+        # B7-1：表头保持纯 'image'（load_from_excel 精确匹配列名）；
+        # "机器生成"说明写到第 2 行列说明，不改表头（否则重读报缺列）
+        ws.cell(row=1, column=img_col).value = "image"
+        size_col = header.index("仓库大小(MB)") + 1 if "仓库大小(MB)" in header else None
+        name_col = header.index("name") + 1 if "name" in header else 1
+        # 第 2 行列说明
+        ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = "机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改"
+        by_name = {str(r.get("name") or "").strip(): r for r in merged.get("repositories", [])}
+        touched: List[str] = []
+        for row in range(DATA_START_ROW, ws.max_row + 1):
+            nm = str(ws.cell(row=row, column=name_col).value or "").strip()
+            if not nm or nm == "合计":
+                continue
+            repo = by_name.get(nm)
+            if not repo:
+                continue
+            ws.cell(row=row, column=img_col).value = repo.get("image", "")
+            if nm in size_overrides and float(size_overrides[nm]) > 0 and size_col:
+                ws.cell(row=row, column=size_col).value = float(size_overrides[nm])
+            touched.append(nm)
+        wb.save(xlsx_path)
+        return touched
+    finally:
+        wb.close()
+
+
+DOCS_ROW_FALLBACK = 2
+
+
 def write_plan(root: Path, plan: Dict[str, str]) -> None:
     for relative_path, content in plan.items():
         target = root / relative_path
@@ -664,6 +742,14 @@ def parse_args() -> argparse.Namespace:
         "--bucket-report", action="store_true",
         help="B0/B1 验收：输出 origin 唯一性 + image 分桶体积报告（requires --excel）",
     )
+    parser.add_argument(
+        "--writeback", action="store_true",
+        help="B7-1：把派生 image 列（+ --size-overrides 实测值）回写进 xlsx（requires --excel）",
+    )
+    parser.add_argument(
+        "--size-overrides", type=Path, default=None,
+        help='B7-1：实测体积 JSON（{"name": mb}），配合 --writeback 写入缺 size 仓',
+    )
     return parser.parse_args()
 
 
@@ -671,7 +757,24 @@ def main() -> int:
     args = parse_args()
     try:
         if args.excel:
-            merged = load_from_excel(args.xlsx)
+            # B7-1：--writeback 前 Excel 可能尚无 image 列，容忍读入（缺失列视为空）；
+            # 修数据阶段跳过门禁（size 待回填），正式 --check 才是门禁落点
+            merged = load_from_excel(args.xlsx, allow_missing_machine_cols=args.writeback,
+                                     skip_gate=args.writeback)
+            if args.writeback:
+                overrides = {}
+                if args.size_overrides and args.size_overrides.is_file():
+                    payload = json.loads(args.size_overrides.read_text(encoding="utf-8"))
+                    overrides = payload.get("sizes", payload)
+                touched = writeback_machine_columns(args.xlsx, merged, overrides)
+                # 写回后重读，确保快照 digest 基于最终 Excel 内容（含实测 size）；
+                # 修数据阶段跳过门禁（size 可能仍缺，正式 --check 才是门禁落点）
+                merged = load_from_excel(args.xlsx, skip_gate=True)
+                if args.export_json:
+                    export_snapshot(merged, Path(args.export_json))
+                print("B7-1 writeback: %d 仓 image 列已回写，size 实测覆盖 %d 仓，快照已刷新"
+                      % (len(touched), len(overrides)))
+                return 0
             if args.bucket_report:
                 repos = merged.get("repositories", [])
                 report = image_bucket_report(repos)

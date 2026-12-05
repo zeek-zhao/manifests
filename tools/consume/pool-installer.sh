@@ -3,7 +3,8 @@
 # 依赖：bash + curl + python3（落位另需 git）；kit 解包统一走 kit_pull.py（registry HTTP API）。
 # B4：本脚本降为启动器（bootstrap + 参数透传）；业务逻辑 plan→apply→verify 在 pool_orchestrator.py。
 # 完整用法见 -h / --help（与 docs/GUIDE-restore-oneclick 命令示例一致）。
-# T2：installer 不暴露 --repos（整组还原）；底层 pool_restore/pool_mirror 仍保留 --repo/--repos 供 CI/脚本直调。
+# B7-5：installer 与底层 pool_restore/pool_mirror 均已删除 --repo/--repos/--flat；
+# 整组还原，落位固定 .repo/project-objects/<owner>/<repo>.git（D10）。
 set -euo pipefail
 # unbound 兜底（M25-01：外部可选变量统一默认值，禁裸引用）
 JWE_KEY="${JWE_KEY:-}"
@@ -305,15 +306,30 @@ echo "== [4/6] 仓库清单（本地快照优先，registry 回退）=="
 # O5：复用目录可能残留上次运行的陈旧缓存清单——每次启动先清理，杜绝 stale 读取
 rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
       "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true
-# T7：清单读本地快照（manifests-excel-snapshot.json 随 kit 分发），不动态逐组拉 registry。
-# 组全集仍走 registry --list-groups（1 次 API，判断哪些组实际有镜像，避免展示未发布组）。
+# B7-2：菜单组来源 = 快照组全集（Excel/快照唯一人工源），不再以 registry tag 当组清单。
+# registry --list-groups 仅作「哪些镜像已发布」的校验（写 .published.txt），不决定可选组。
 SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
 if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
-  GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.groups.txt" 2>"$TOOLS_DIR/.groups.err" || {
-    echo "组清单获取失败："; cat "$TOOLS_DIR/.groups.err"; exit 1; }
+  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$TOOLS_DIR" python3 -c '
+import sys
+from pool_installer import snapshot_groups
+rows = snapshot_groups(sys.argv[1])
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows else ""))
+' "$SNAPSHOT_JSON" "$TOOLS_DIR/.groups.txt" 2>/dev/null && [ -s "$TOOLS_DIR/.groups.txt" ]; then
+    :  # B7-2：快照派生组全集命中
+  else
+    # 快照不可读回退 config.yaml lists.groups（经 pool_config.groups()）
+    PYTHONPATH="$TOOLS_DIR" python3 -c '
+import sys
+from pool_config import groups
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(groups()) + "\n")
+' "$TOOLS_DIR/.groups.txt" 2>/dev/null || { echo "组清单获取失败（快照与配置均不可读）"; exit 1; }
+  fi
   mapfile -t POOL_GROUPS < "$TOOLS_DIR/.groups.txt"
 fi
-[ "$LIST_ONLY" = 1 ] && { echo "--list-only: 结束"; exit 0; }
+# 已发布镜像校验（仅提示，不作为可选组来源）
+GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.published.txt" 2>/dev/null || true
+[ "$LIST_ONLY" = 1 ] && { echo "--list-only: 可选组（快照派生）:"; cat "$TOOLS_DIR/.groups.txt"; echo "（已发布镜像见 .published.txt，仅校验用）"; exit 0; }
 declare -A GROUP_COUNTS=()
 declare -A GROUP_REPOS=()
 IDX=0
@@ -405,9 +421,9 @@ for GROUP in "${SELECTED[@]}"; do
   echo "-- $GROUP 组仓库清单（本地快照）--"
   cat "$TOOLS_DIR/.list-$GROUP.txt" 2>/dev/null || echo "（无缓存清单）"
 
-  echo "== [5/6] 还原范围（T2：整组还原，installer 不暴露 --repos）=="
-  # T2：installer 一律整组还原，不暴露 --repos 子集；owner 模式例外——REPOS_ARG 为
-  # by-owner XML 白名单内部过滤结果（非用户传参），仍透传给底层 pool_restore/mirror。
+  echo "== [5/6] 还原范围（T2：整组还原）=="
+  # T2：installer 以组为选择单位，不做逐仓子集选择；owner 模式下 REPOS_ARG 为
+  # by-owner XML 白名单的内部过滤结果（非用户传参），仅用于 key 需求判定与留档。
   if [ -n "${OWNER_MODE:-}" ]; then
     REPOS_ARG="${GROUP_REPOS[$GROUP]:-}"
   else
@@ -545,63 +561,49 @@ else
   echo "（非交互模式：跳过 manifest 对齐问询，产物保持池目录结构）"
 fi
 
-echo "== [6/6] 还原与落位 =="
+done   # B7-3：展示/key/manifest 对齐循环结束（不再逐组还原，统一交给 orchestrator）
+
+echo "== [6/6] 还原与落位（orchestrator plan → apply → verify，零交互）=="
 _KEYF=""
 for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do
   [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }
 done
 [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
-# M31-06 / K-1 / K-2：下载前按还原范围校验密钥；退出码 2=密钥不可用(终止)、3=缺 key(跳过加密仓)。
-_CHECK_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --check-key --decoder "$TOOLS_DIR/$CTD")
-[ -n "$REPOS_ARG" ] && _CHECK_ARGS+=(--repos "$REPOS_ARG")
-[ -n "$_KEYF" ] && _CHECK_ARGS+=(--key "$_KEYF")
+
+# B7-3：installer 只做 bootstrap + 参数透传，业务逻辑全部在 pool_orchestrator.py。
+#   plan 阶段零下载（组/仓/镜像/体积/是否需 key/落位目录）；
+#   apply 按 image 路由逐镜像落位（PoolState 命中跳过，可重放/续跑，零交互）；
+#   verify 已落位 origin 覆盖计划集合，缺漏不得宣告完成。
+_ORCH="$TOOLS_DIR/pool_orchestrator.py"
+[ -f "$_ORCH" ] || _ORCH="tools/consume/pool_orchestrator.py"
+MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"
+GROUP_CSV=$(IFS=,; echo "${SELECTED[*]}")
 set +e
-GHCR_BASE="$GHCR_BASE" python3 "$TOOLS_DIR/pool_restore.py" "${_CHECK_ARGS[@]}"
-_check_rc=$?
+GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
+  --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
+  --tools-dir "$TOOLS_DIR" --landing-root "$MIRROR_ROOT_ABS" \
+  --key "$_KEYF" --decoder "$TOOLS_DIR/$CTD" >"$TOOLS_DIR/.orch-result.json" 2>"$TOOLS_DIR/.orch.err"
+_orch_rc=$?
 set -e
-case "$_check_rc" in
-  0) : ;;  # 全 public 子集或试解通过
-  3) echo "提示：$GROUP 组缺 JWE 私钥——本次跳过加密仓、仅还原公开仓（可用 --key-dir 提供密钥后重跑）" ;;
-  *) echo "错误：$GROUP 组密钥校验未通过（密钥不可用/损坏）——终止（请核对密钥后重跑）"; exit 1 ;;
-esac
-RESTORE_ARGS=(--image "manifests:$GROUP" --meta "manifests:$GROUP-meta" --out "$TOOLS_DIR/restore/$GROUP" --jobs 4)
-[ -n "$REPOS_ARG" ] && RESTORE_ARGS+=(--repos "$REPOS_ARG")
-[ -n "$MANIFEST_URL" ] && RESTORE_ARGS+=(--manifest-url "$MANIFEST_URL" --manifest-xml "$MANIFEST_XML" --manifest-branch "$MANIFEST_BRANCH")
-[ -n "$_KEYF" ] && RESTORE_ARGS+=(--key "$_KEYF" --decoder "$TOOLS_DIR/$CTD")
-python3 "$TOOLS_DIR/pool_restore.py" "${RESTORE_ARGS[@]}"
-  # C2：逐组小结仓数读 [4/6] 已缓存的清单，不再发第三次 registry --list API。
-  _gok=${GROUP_COUNTS[$GROUP]:-0}
-  echo "[$GROUP 逐组小结] 还原产物: $TOOLS_DIR/restore/$GROUP（仓数 $_gok，读本地缓存）"
-  _ok_sum=$((_ok_sum+1))
-done
-echo "== 汇总：完成 $_ok_sum/${#SELECTED[@]} 组 =="
-if [ "$ASSUME_YES" = 0 ]; then
-  while :; do
-    ask "是否将还原产物落位为裸仓（目标目录 $TOOLS_DIR/mirror/，repo file:// 可用）? [y/n，请输入]: " yn
-    case "$yn" in y|Y|n|N) break ;; *) echo "无效，请输入 y 或 n";; esac
-  done
-else
-  yn=y
+if [ "$_orch_rc" -ne 0 ]; then
+  echo "错误：orchestrator plan→apply→verify 未通过（rc=$_orch_rc）"
+  cat "$TOOLS_DIR/.orch.err" >&2
+  exit 1
 fi
+echo "[逐组小结] 计划组: $GROUP_CSV（镜像路由/体积见 .orch-result.json 的 plan 字段）"
+echo "== 汇总：orchestrator 完成 ${#SELECTED[@]} 组 plan→apply→verify =="
+# B7-3：落位已由 orchestrator apply 完成（.repo/project-objects/<owner>/<repo>.git）。
+# 以下仅保留消费提示（BDD 审视文本）：repo 在 WSL 挂载盘 init 受限、mirror 更新、回推指引。
+MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"
 if [ -d "$MANIFEST_GIT" ]; then
-  rm -rf "$TOOLS_DIR/restore/manifests.git"
-  mv "$MANIFEST_GIT" "$TOOLS_DIR/restore/manifests.git"
+  mv "$MANIFEST_GIT" "$TOOLS_DIR/restore/manifests.git" 2>/dev/null || true
   echo "manifest 仓已落盘: $TOOLS_DIR/restore/manifests.git"
 fi
-if [ "${yn:-n}" = y ]; then
-  MIRROR_ROOT_ABS="$(cd "$TOOLS_DIR" && pwd)/mirror"
-  for g in "${SELECTED[@]}"; do
-    echo "-- 落位 $g 组（复用还原产物，零二次下载）--"
-    _mr=()
-    [ -n "${GROUP_REPOS[$g]:-}" ] && _mr=(--repos "${GROUP_REPOS[$g]}")
-    python3 "$TOOLS_DIR/pool_mirror.py" --from-restore "$TOOLS_DIR/restore/$g" --mirror-root "$MIRROR_ROOT_ABS" --flat --fetch-base "file://$MIRROR_ROOT_ABS/" "${_mr[@]}"
-    echo "落位完成[$g]: $MIRROR_ROOT_ABS/（清单 mirror-manifest.txt / pool-manifest.xml）"
-  done
-  echo "提示: repo 工具在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录（如 ~/）中使用 file:// manifest；单仓可直接："
-  echo "  git clone file://$MIRROR_ROOT_ABS/<仓>.git"
-  echo "落位为移动语义：还原目录 projects/ 已移空，裸仓仅保留 $MIRROR_ROOT_ABS 一份（单份拷贝）"
-  echo "mirror 更新: 重新运行本安装器即可（拉取新日期 tag 后原子覆盖 $MIRROR_ROOT_ABS）"
-  _push_owner="${POOL_OWNER:-$(echo "$IMAGE" | cut -d/ -f2)}"
-  echo "本地仓回推远端: cd <仓> && git remote set-url origin https://github.com/$_push_owner/<仓>.git（凭据按 GitHub 惯例）后 git push"
-fi
-if [ "${yn:-n}" = y ]; then echo "完成。落位产物: $MIRROR_ROOT_ABS/（清单 mirror-manifest.txt）；还原清单: $TOOLS_DIR/restore/<组>/pools-manifest.json"; else echo "完成。还原产物: $TOOLS_DIR/restore/<组>/（未落位，可重跑选 y）"; fi
+echo "落位目录: $MIRROR_ROOT_ABS/mirror/ 下的 .repo/project-objects/（D10 真身，origin 唯一键；repo file:// 可用）"
+echo "提示: repo 工具在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录（如 ~/）中使用 file:// manifest；单仓可直接："
+echo "  git clone file://$MIRROR_ROOT_ABS/.repo/project-objects/<owner>/<仓>.git"
+echo "落位为移动语义：裸仓仅保留 $MIRROR_ROOT_ABS 一份（单份拷贝）"
+echo "mirror 更新: 重新运行本安装器即可（PoolState 命中跳过未变仓，新 tag 原子落位 $MIRROR_ROOT_ABS）"
+_push_owner="${POOL_OWNER:-$(echo "$IMAGE" | cut -d/ -f2)}"
+echo "本地仓回推远端: cd <仓> && git remote set-url origin https://github.com/$_push_owner/<仓>.git（凭据按 GitHub 惯例）后 git push"
+echo "完成。落位产物: $MIRROR_ROOT_ABS/（清单 pool-manifest.xml / default-local.xml / mirror-manifest.txt）；编排结果: $TOOLS_DIR/.orch-result.json"

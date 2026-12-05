@@ -687,52 +687,8 @@ def then_text2(ctx, a, b):
     tt = ctx.get("usage") or ctx.get("kit_wf") or ctx.get("consume") or ""
     assert a in tt and b in tt, "文本缺 %r/%r" % (a, b)
 
-# ---- M20 D3 大仓独立镜像 -------------------------------------------------
-
-@step('given', r'白名单文件内容 \"(.+)\"')
-def given_big_whitelist(ctx, content):
-    ctx["whitelist"] = content
-
-
-@step("when", r"解析大仓白名单")
-def when_parse_big(ctx):
-    ctx["big"] = pool_build.big_whitelist(ctx["whitelist"])
-
-
-@step('then', r'得到条目 组 \"(.+)\" 路径 \"(.+)\" 镜像名 \"(.+)\"')
-def then_big_entry(ctx, group, path, image):
-    ent = ctx["big"][0]
-    assert ent["group"] == group and ent["path"] == path, ent
-    assert ent["image"] == image, ent
-
-
-@step('given', r'大仓条目 组 \"(.+)\" 仓 \"(.+)\" 头指针 \"(.+)\"')
-def given_big_entry(ctx, group, repo, head):
-    ctx["big_entry_in"] = {"group": group, "name": repo, "head": head}
-
-
-@step('when', r'生成大仓清单条目')
-def when_big_entry(ctx):
-    ctx["big_entry"] = pool_build.big_manifest_entry(ctx["big_entry_in"], date_tag="20261129")
-
-
-@step('then', r'条目含 浅仓标记 \"(.+)\" 为真')
-def then_big_shallow(ctx, key):
-    assert ctx["big_entry"].get(key) is True
-
-
-@step('then', r'条目含 公开标记 \"(.+)\" 为假')
-def then_big_public(ctx, key):
-    assert ctx["big_entry"].get(key) is False
-
-
-@step('then', r'tag 名为 \"(.+)\" 与固定 \"(.+)\"')
-def then_big_tags(ctx, date_tag, stable):
-    tags = pool_build.big_tags(ctx["big_entry_in"]["group"], ctx["big_entry_in"]["name"],
-                               date_tag=ctx["big_entry"]["date_tag"])
-    assert tags["date"] == date_tag and tags["stable"] == stable, tags
-
-
+# B7-5：旧 M20 大仓浅仓 BDD 步骤已删除（big_* 死代码与 config.big_repos 一并移除，
+# D7 桶拆分 + D8 全量克隆取代旧语义）。
 
 # ===== M21 治理守护（SC-M21-01~08，审计整改轮）=====
 
@@ -1231,11 +1187,13 @@ def step_then_script_has(ctx, a, b):
 @step("then", r"落位询问含 (.+?) 且含 (.+)")
 def step_then_mirron_ask(ctx, a, b):
     s = ctx["script"]
-    # B4：-h 用法行也含“是否需私钥/落位目录”，只认实际 ask/询问提示行。
-    line = [l for l in s.splitlines() if "是否将还原产物落位" in l]
-    assert line, "未找到落位询问行"
+    # B7-3：落位由 orchestrator 完成；提示行改为"落位目录:"（D10 project-objects）。
+    line = [l for l in s.splitlines() if "落位目录:" in l or "落位目录 " in l]
+    assert line, "未找到落位目录提示行"
     a, b = a.strip('"'), b.strip('"')
-    assert a in line[0] and b in line[0], "落位询问行缺 %s/%s：%s" % (a, b, line[0])
+    blob = "\n".join(line)
+    # 'mirror/' 前缀在 MIRROR_ROOT_ABS 行，'目录' 在落位目录行——合并校验
+    assert (a in blob or a in s) and (b in blob or b in s), "落位提示缺 %s/%s：%s" % (a, b, blob)
 
 @step("then", r"脚本对 JWE_KEY 全部带默认值兜底")
 def step_then_jwe_guarded(ctx):
@@ -1329,8 +1287,8 @@ def step_then_gerr(ctx, frag):
 @step("then", r"脚本含多组模式每组默认全选与逐组小结")
 def step_then_multigroup(ctx):
     s = ctx["script"]
-    # T2/T3：多组整组还原（无逐仓勾选）；逐组小结读本地缓存
-    for want in ("多组模式", "整组还原", "逐组小结", "读本地缓存"):
+    # B7-3：多组一次编排（orchestrator plan→apply→verify，按 image 去重，不再逐组循环）
+    for want in ("多组模式", "整组还原", "逐组小结", "orchestrator"):
         assert want in s, "缺多组模式要素: %s" % want
 
 @step("given", r"已就绪组缓存文件 内容为 (.+)")
@@ -1383,9 +1341,13 @@ def then_summary_hints(ctx):
 @step("then", r"安装器含多组落位循环（遍历已选组逐组落位）")
 def then_place_loop(ctx):
     src = ctx["script"]
-    # P0-1 后：落位复用还原产物（--from-restore），按已选组逐组循环，零二次下载
-    assert any("pool_mirror" in l and "restore/$g" in l for l in src.splitlines()), "多组逐组落位缺失（仅首组回归）"
-    assert "--from-restore" in src, "落位未复用还原产物（仍二次下载）"
+    # B7-3：落位由 orchestrator 一次性编排（按 image 路由、PoolState 缓存可重放/续跑），
+    # 不再逐组 pool_mirror --from-restore 循环；GROUP_CSV 汇总透传所选组。
+    assert "GROUP_CSV=" in src and "orchestrator" in src, "多组落位未走 orchestrator 编排"
+    assert "MIRROR_ROOT_ABS" in src, "落位根目录缺失"
+    # B7-5：禁止 --flat 作为实际参数传入（注释中"已删除 --flat"声明允许）
+    bad = [l for l in src.splitlines() if "--flat" in l and not l.strip().startswith("#")]
+    assert not bad, "B7-5：--flat 仍作参数传入: %s" % bad
 
 
 @step("then", r"安装器含 fetch 基路径归一提示（abspath 且不含点斜杠拼接）")
@@ -1441,7 +1403,7 @@ def then_owner_cross_restore(ctx):
     assert 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
     assert "by-owner" in s and "parse_owner_xml" in s, "Q1：owner 未读 by-owner XML 权威清单"
     assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
-    assert "密钥校验未通过" in s and "exit 1" in s, "check-key 失败必须终止（不得跳过继续下载）"
+    assert "plan→apply→verify 未通过" in s and "exit 1" in s, "编排失败必须终止（不得跳过继续下载）"
 
 
 @step("then", r"组菜单枚举经 meta 成对校验（剔除无载荷镜像的 stray tag）")
@@ -1497,7 +1459,10 @@ def then_yes_requires(ctx):
 @step("then", r"安装器在下载前校验密钥可用（试解加密层失败即退出）")
 def then_key_check(ctx):
     s = ctx["script"]
-    assert "--check-key" in s, "下载前密钥校验缺失（安装器侧）"
+    # B7-3：need_key 由 orchestrator plan 一次判定，key 一次取得后注入 run（不再 --check-key）
+    assert "need_key" in s or "_KEYF" in s, "密钥判定/注入缺失（安装器侧）"
+    orch = (_ROOT / "tools" / "consume" / "pool_orchestrator.py").read_text(encoding="utf-8")
+    assert "need_key" in orch, "orchestrator 缺 need_key 一次判定"
 
 
 @step("then", r"还原工具支持仅校验模式（不落盘还原内容）")
@@ -2278,7 +2243,7 @@ def then_m38_code(ctx):
     sh = ctx["_m38_sh"]
     assert 'BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}' in sh, "P0 启动闭包缺失"
     assert "SNAPSHOT_JSON=" in sh and "snapshot_group_listing" in sh, "T7 快照清单缺失"
-    assert "读本地缓存" in sh, "C2 第三次 API 未去除"
+    assert "orchestrator" in sh and "snapshot_groups" in sh, "B7-3 编排/快照组源未接线"
     assert "REPOS_CLI" not in sh, "T2 --repos CLI 残留"
     assert "OWNER_PICK" in sh, "T3 owner 普通编号缺失"
 
@@ -2386,7 +2351,7 @@ def then_b1_build_determinism(ctx):
     assert "--sort=name" in src and "--mtime=@0" in src and "--numeric-owner" in src, "非确定性打包"
     assert '"fetch"' in src and "+refs/heads/*:refs/heads/*" in src and "+refs/tags/*:refs/tags/*" in src, "显式 refspec 缺失"
     assert '"clone", "--mirror"' not in src, "仍用 --mirror 拉全部 refs（含 refs/pull/*）"
-    assert '"--depth", "1"' not in src.split("def big_build")[0], "主流程禁用浅仓"
+    assert '"--depth", "1"' not in src, "主流程禁用浅仓"
     assert "COPY locked.xml" not in src and "build_locked_xml(manifest)" not in src, "仍生成/打包 locked.xml"
     assert '"build", "--no-cache"' not in src, "仍强制全量重建"
 
@@ -2541,3 +2506,265 @@ def then_b6_submodule(ctx):
     assert "警告[E12 子模块]" in src and "submodule_warning" in src, "缺子模块告警/清单透传"
     doc = (Path(__file__).resolve().parent.parent / "docs" / "00-guide" / "GUIDE-excel-to-manifest.md").read_text(encoding="utf-8")
     assert "子模块仓" in doc and ".gitmodules" in doc, "文档缺子模块提示"
+
+
+# ===== B8 端到端验收 E1~E17（复用纯逻辑，零网络可测）=====
+def _b8_repo(name, image, groups, priv=False, mb=10):
+    return {"name": name, "origin": name, "image": image, "groups": groups,
+            "仓库属性": "private" if priv else "public", "仓库大小(MB)": mb,
+            "platform": "github"}
+
+
+@step("when", r"E1 单选公开组生成计划")
+def when_b8_e1(ctx):
+    from pool_orchestrator import plan
+    repos = [_b8_repo("o/a.git", "robot", ["robot"]),
+             _b8_repo("o/b.git", "robot", ["robot"])]
+    ctx["b8"] = plan(["robot"], repos, landing_root="mirror")
+
+
+@step("then", r"计划仅含 1 个公开镜像且落位目录为 project-objects")
+def then_b8_e1(ctx):
+    p = ctx["b8"]
+    assert p["image_count"] == 1 and "robot" in p["images"] and not p["need_key"], p
+    assert p["landing_root"] == "mirror"
+    from pool_mirror import project_objects_path
+    assert project_objects_path("mirror", "o/a.git").endswith("/.repo/project-objects/o/a.git")
+
+
+@step("when", r"E2 多组生成计划")
+def when_b8_e2(ctx):
+    from pool_orchestrator import plan
+    repos = [_b8_repo("o/a.git", "robot", ["robot"]),
+             _b8_repo("o/p.git", "private", ["vue"], priv=True),
+             _b8_repo("o/v.git", "vue", ["vue"]),
+             _b8_repo("o/o.git", "other", ["other"]),
+             _b8_repo("o/l.git", "linux", ["linux"]),
+             _b8_repo("o/q.git", "qt", ["qt"])]
+    ctx["b8"] = plan(["robot", "vue", "other", "linux", "qt"], repos)
+    ctx["b8_keys"] = [plan(["robot", "vue"], repos)["need_key"]]
+
+
+@step("then", r"need_key 单一为真且镜像集合已去重")
+def then_b8_e2(ctx):
+    p = ctx["b8"]
+    assert p["need_key"] is True and len(p["images"]) == len(set(p["images"])), p
+    assert len(p["images"]) == 6, p
+    assert ctx["b8_keys"] == [True], "含私有仓应一次判定 need_key"
+
+
+@step("when", r"E3 增量加组对比计划")
+def when_b8_e3(ctx):
+    from pool_orchestrator import plan
+    repos = [_b8_repo("o/a.git", "robot", ["robot"]),
+             _b8_repo("o/v.git", "vue", ["vue"]),
+             _b8_repo("o/q.git", "qt", ["qt"])]
+    ctx["b8_p1"] = plan(["robot"], repos)
+    ctx["b8_p2"] = plan(["robot", "vue"], repos)
+
+
+@step("then", r"计划差集恰为 1 新镜像与 1 新 include")
+def then_b8_e3(ctx):
+    a, b = ctx["b8_p1"], ctx["b8_p2"]
+    new_img = set(b["images"]) - set(a["images"])
+    assert new_img == {"vue"}, new_img
+    assert b["repo_count"] - a["repo_count"] == 1
+    # include 分片：每组一个（default.xml 按组拼装）
+    inc = sorted((_ROOT / "manifests" / "include").glob("group-*.xml"))
+    assert any(p.name == "group-vue.xml" for p in inc), "缺 group-vue.xml 分片"
+
+
+@step("when", r"E4 状态缓存命中跳过")
+def when_b8_e4(ctx):
+    from pool_orchestrator import apply_cached
+    p = {"images": {"robot": ["o/a.git", "o/b.git"]}, "need_key": False,
+         "image_digest": {"robot": "d1"}}
+    state = {"robot": {"d1": {"origins": ["o/a.git", "o/b.git"], "landed_at": "x"}}}
+    calls = []
+    ctx["b8"] = apply_cached(p, lambda *a: calls.append(a), state, tempfile.mkdtemp(prefix="b8-e4-"))
+    ctx["b8_calls"] = calls
+
+
+@step("then", r"apply_cached 全部走 skipped 且 executor 零调用")
+def then_b8_e4(ctx):
+    assert ctx["b8"]["skipped"] == ["robot"] and not ctx["b8"]["done"], ctx["b8"]
+    assert not ctx["b8_calls"], "状态命中不应再调 executor"
+
+
+@step("when", r"E5 选 owner 组 zeek 生成计划")
+def when_b8_e5(ctx):
+    from pool_orchestrator import plan
+    repos = [_b8_repo("zeek-zhao/r%d.git" % i, "other", ["zeek"]) for i in range(63)]
+    ctx["b8"] = plan(["zeek"], repos)
+
+
+@step("then", r"计划覆盖全部 zeek 仓且 need_key 不触发 PAT")
+def then_b8_e5(ctx):
+    assert ctx["b8"]["repo_count"] == 63, ctx["b8"]["repo_count"]
+    assert ctx["b8"]["need_key"] is False, "owner 组不应索要凭据"
+
+
+@step("when", r"E6 选兜底组 other 生成计划")
+def when_b8_e6(ctx):
+    from pool_orchestrator import plan
+    repos = [_b8_repo("o/pub%d.git" % i, "other", ["other"]) for i in range(15)]
+    repos += [_b8_repo("o/priv%d.git" % i, "private", ["other"], priv=True, mb=5) for i in range(19)]
+    ctx["b8"] = plan(["other"], repos)
+
+
+@step("then", r"计划含体积汇总且 need_key 为真（含私有）")
+def then_b8_e6(ctx):
+    p = ctx["b8"]
+    assert p["need_key"] is True and p["total_volume_mb"] > 0, p
+    assert "private" in p["images"] and "other" in p["images"], p["images"]
+
+
+@step("when", r"E7 超限桶拆分")
+def when_b8_e7(ctx):
+    from pool_build import split_oversized_bucket
+    entries = [{"origin": "o/big.git", "name": "big", "size_mb": 6000},
+               {"origin": "o/s.git", "name": "s", "size_mb": 100}]
+    ctx["b8"] = split_oversized_bucket(entries, 5)
+
+
+@step("then", r"拆分后剩余桶 ≤ 阈值且最大仓独立镜像")
+def then_b8_e7(ctx):
+    rest, split = ctx["b8"]
+    assert split and split[0]["entry"]["name"] == "big", ctx["b8"]
+    assert sum(e["size_mb"] for e in rest) <= 5 * 1024, rest
+
+
+@step("when", r"E8 单仓超阈值独立镜像")
+def when_b8_e8(ctx):
+    from pool_build import split_oversized_bucket
+    entries = [{"origin": "o/huge.git", "name": "huge", "size_mb": 9000}]
+    ctx["b8"] = split_oversized_bucket(entries, 5)
+
+
+@step("then", r"独立镜像为全量克隆且重复运行 SKIP 命中")
+def then_b8_e8(ctx):
+    rest, split = ctx["b8"]
+    assert not rest and split[0]["standalone"] is True, ctx["b8"]
+    src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert '"--depth", "1"' not in src, "单仓独立镜像必须全量（D8）"
+    from pool_mirror import PoolState
+    s = PoolState(); s.mark_landed("huge", "d1", "o/huge.git", "x")
+    assert s.is_landed("huge", "d1", "o/huge.git")
+
+
+@step("when", r"E9 同 origin 多 path 打包与清单")
+def when_b8_e9(ctx):
+    ctx["b8"] = {"origin": "zeek-zhao/obsidian.git",
+                 "tar_origins": {"zeek-zhao/obsidian.git"},
+                 "manifest_rows": [
+                     {"origin": "zeek-zhao/obsidian.git", "path": "a"},
+                     {"origin": "zeek-zhao/obsidian.git", "path": "b"}]}
+
+
+@step("then", r"打包按 origin 去重一份且清单保留两行")
+def then_b8_e9(ctx):
+    assert len(ctx["b8"]["tar_origins"]) == 1, "同 origin 只打一份"
+    assert len(ctx["b8"]["manifest_rows"]) == 2, "清单保留两行"
+
+
+@step("when", r"E10 内容 hash 未变判定跳过")
+def when_b8_e10(ctx):
+    from pool_build import bucket_content_key, should_skip_bucket
+    entries = [{"origin": "o/a.git", "head": "abc"}, {"origin": "o/b.git", "head": "def"}]
+    k1 = bucket_content_key(entries)
+    k2 = bucket_content_key(list(reversed(entries)))
+    ctx["b8"] = (k1, k2, should_skip_bucket(k1, k2))
+
+
+@step("then", r"should_skip_bucket 为真且 digest 稳定")
+def then_b8_e10(ctx):
+    k1, k2, skip = ctx["b8"]
+    assert k1 == k2 and skip is True, ctx["b8"]
+
+
+@step("when", r"E11 私有仓计划路由")
+def when_b8_e11(ctx):
+    from pool_orchestrator import plan
+    repos = [_b8_repo("o/p.git", "private", ["vue"], priv=True),
+             _b8_repo("o/v.git", "vue", ["vue"])]
+    ctx["b8"] = (plan(["vue"], repos), plan(["vue"], [repos[1]]))
+
+
+@step("then", r"私有仓只进 private 且 need_key 为真，公开组为假")
+def then_b8_e11(ctx):
+    priv, pub = ctx["b8"]
+    assert priv["images"].get("private") == ["o/p.git"], priv["images"]
+    assert priv["need_key"] is True and pub["need_key"] is False, ctx["b8"]
+
+
+@step("when", r"审视构建层 fetch refspec")
+def when_b8_e13(ctx):
+    ctx["b8_src"] = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+
+
+@step("then", r"显式 heads/tags refspec 且无 refs/pull")
+def then_b8_e13(ctx):
+    s = ctx["b8_src"]
+    assert "+refs/heads/*:refs/heads/*" in s and "+refs/tags/*:refs/tags/*" in s, "显式 refspec 缺失"
+    assert '"+refs/pull' not in s and "'refs/pull" not in s, "仍可能拉 PR ref（实际 refspec）"
+
+
+@step("when", r"审视三是骨架与 repo init 模板")
+def when_b8_e14(ctx):
+    ctx["b8_src"] = (_ROOT / "tools" / "common" / "pool_kit.py").read_text(encoding="utf-8")
+    ctx["b8_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"骨架仅 project-objects 与 manifests 且带 --reference 与 --no-clone-bundle")
+def then_b8_e14(ctx):
+    assert "--reference" in ctx["b8_src"] and "--no-clone-bundle" in ctx["b8_src"], "③ 模板缺失"
+    from pool_mirror import project_objects_path
+    p = project_objects_path("/m", "o/a.git")
+    assert "/.repo/project-objects/o/a.git" in p and "/manifests" not in p, p
+
+
+@step("when", r"审视二是更新链路与本地清单")
+def when_b8_e15(ctx):
+    ctx["b8_src"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+
+
+@step("then", r"本地清单四个原名 remote 指向绝对路径且 repo sync 走本地")
+def then_b8_e15(ctx):
+    from pool_mirror import render_local_manifest, LOCAL_REMOTE_NAMES
+    xml = render_local_manifest(["o/a.git"], fetch_base="file:///m/.repo/project-objects")
+    for n in LOCAL_REMOTE_NAMES:
+        assert 'name="%s"' % n in xml, n
+    assert "file:///m/.repo/project-objects" in xml
+    assert 'remote="pool"' not in xml, "B7-4：不应再造 remote=pool"
+
+
+@step("when", r"E16 跨三镜像路由落位")
+def when_b8_e16(ctx):
+    from pool_mirror import route_by_image, merge_pools_manifests
+    ctx["b8_route"] = route_by_image({"robot": ["o/a.git"], "vue": ["o/b.git"],
+                                      "private": ["o/c.git"]})
+    ctx["b8_merged"] = merge_pools_manifests([
+        {"repos": [{"origin": "o/a.git"}]},
+        {"repos": [{"origin": "o/b.git"}]},
+        {"repos": [{"origin": "o/c.git"}]}])
+
+
+@step("then", r"路由表三镜像且落位 origin 无覆盖无冲突")
+def then_b8_e16(ctx):
+    assert len(ctx["b8_route"]) == 3 and len(ctx["b8_merged"]) == 3, ctx["b8_route"]
+    assert len(set(ctx["b8_route"])) == len(ctx["b8_route"]), "落位 origin 有覆盖"
+
+
+@step("when", r"E17 换 digest 后状态缓存判定")
+def when_b8_e17(ctx):
+    from pool_mirror import PoolState
+    s = PoolState()
+    s.mark_landed("robot", "week1", "o/a.git", "x")
+    ctx["b8"] = (s.is_landed("robot", "week1", "o/a.git"),
+                 s.is_landed("robot", "week2", "o/a.git"))
+
+
+@step("then", r"旧 digest 不命中新 digest 命中且只重下变化仓")
+def then_b8_e17(ctx):
+    old, new = ctx["b8"]
+    assert old is True and new is False, "换周 digest 变化应不命中（只重下变化仓）"

@@ -6,7 +6,8 @@
   python3 tools/pool_restore.py \
     --image ghcr.io/zeek-zhao/manifests:<组> \
     --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
-    --repo kuaidian --key ~/.secrets/jwe.key --out restore/
+    --key ~/.secrets/jwe.key --out restore/
+  # B7-5：整组还原（选择单位上移到 orchestrator plan；无 --repo/--repos 子集参数）
 
 流程：token 交换（匿名优先；401/403 回退 GH_PAT 仅兜底）→ 主镜像 manifest → 尾层 pools-manifest.json
   → -meta 镜像取 payload.bin（F-19：ctd-decoder 需 fd3 payload）→ 拉加密层 blob
@@ -239,8 +240,14 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
         raise RuntimeError("镜像引用必须带 tag")
 
     def _full(img):
-        """短名归一（M21/L5）：`manifests:smoke` → `ghcr.io/zeek-zhao/manifests:smoke`。"""
-        return img if "/" in img.rsplit(":", 1)[0] else "ghcr.io/" + OWNER + "/" + img
+        """B7-5 短名归一：`robot` → `manifests:robot` → `ghcr.io/<owner>/manifests:robot`；
+        `manifests:robot` → `ghcr.io/<owner>/manifests:robot`。不得 IndexError 崩溃。"""
+        head = img.rsplit(":", 1)[0]
+        if "/" not in head:
+            if ":" not in img:  # 纯短名（topic/组名）先补默认仓库 manifests 与 tag
+                img = "manifests:" + img
+            return "ghcr.io/" + OWNER + "/" + img
+        return img
 
     image, meta = _full(image), _full(meta)
     repo_path = image.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
@@ -268,12 +275,8 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
                 pm = [m for m in members if m.name.endswith("pools-manifest.json")]
                 if pm:
                     pools_man = json.load(tf.extractfile(pm[0]))
-                if out_dir:
-                    lk = [m for m in members if m.name.endswith("locked.xml")]
-                    if lk:
-                        out_dir = Path(out_dir)
-                        out_dir.mkdir(parents=True, exist_ok=True)
-                        (out_dir / "locked.xml").write_bytes(tf.extractfile(lk[0]).read())
+                # B7-5/D9：消费端丢弃 locked.xml——旧镜像里的 locked 层只当普通层跳过，
+                # 不再落盘、不再固定 SHA。层倒序扫描继续找 pools-manifest 即可。
             if pools_man is not None:
                 break
         if pools_man is None:
@@ -363,21 +366,6 @@ def _fail(msg):
     print("error: %s" % msg, file=_sys.stderr)
 
 
-def _selected_entry_names(entries, args):
-    """K-1：按勾选子集过滤 meta 条目名。--repos/--repo 给出时返回其名字集合，
-    未给出（全选）返回 None（表示不过滤）。未知仓名会被剔除并在 stderr 提示。"""
-    spec = getattr(args, "repos", None) or getattr(args, "repo", None)
-    if not spec:
-        return None
-    wanted = [r.strip() for r in spec.split(",") if r.strip()]
-    known = {e["name"] for e in entries}
-    unknown = [r for r in wanted if r not in known]
-    for r in unknown:
-        print("warn: 勾选仓名 %s 不在池清单中，已忽略" % r, file=sys.stderr)
-    selected = {r for r in wanted if r in known}
-    return selected
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None, help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]）")
@@ -386,11 +374,9 @@ def main(argv=None):
     p.add_argument("--list-groups", action="store_true", help="只打印组名全集（每行一个，供 installer 使用）")
     p.add_argument("--owner", default=None, help="--list 时按 owner 前缀过滤（如 zeek-zhao）")
     p.add_argument("--check-key", action="store_true",
-                   help="校验密钥可用性：按 --repo/--repos 勾选子集（缺省=整组）试解首个加密层，"
-                        "子集全明文则跳过；不落盘还原。退出码 0=通过/跳过、2=密钥错误、3=缺 key 降级")
-    p.add_argument("--repo", default=None, help="要还原的仓库名（纯名；单仓）")
-    p.add_argument("--repos", default=None, help="多仓还原（逗号分隔纯名；与 --repo 二选一）")
-    # M23：repo/repos 均省=还原该组全部仓（installer 默认全选语义）
+                   help="校验密钥可用性：试解整组首个加密层，全明文则跳过；不落盘还原。"
+                        "退出码 0=通过/跳过、2=密钥错误、3=缺 key 降级")
+    # B7-5：--repo/--repos 已彻底删除（选择单位上移到 orchestrator plan，pool_restore 只做整组还原）。
     p.add_argument("--jobs", type=int, default=RESTORE_JOBS, help="多仓并行线程数（默认 %d，config.yaml）" % RESTORE_JOBS)
     p.add_argument("--fresh", action="store_true", help="强制全量还原（忽略本地增量比对，M32）")
     p.add_argument("--key", default=None, help="JWE 私钥路径（PKCS8；仅还原加密层时必填，public 明文层可省）")
@@ -415,16 +401,13 @@ def main(argv=None):
         _list_manifest(args.image, owner=args.owner)
         return
     if args.check_key:
-        # 密钥可用性校验（M31-06 / K-1 / K-2）：只校验勾选子集中的加密仓；
-        # 子集全 public → 跳过；缺 key → 统一降级跳过（与还原路径一致，不再一刀切中断）。
+        # 密钥可用性校验（M31-06 / K-1 / K-2）：试解整组首个加密层；
+        # 全 public → 跳过；缺 key → 统一降级跳过（与还原路径一致，不再一刀切中断）。
         tok, _m = ghcr_token(OWNER + "/manifests")
         entries = _meta_entries(args.image, args.meta, tok) or []
-        selected = _selected_entry_names(entries, args)
-        enc = [e["name"] for e in entries
-               if e.get("encrypted") and (selected is None or e["name"] in selected)]
+        enc = [e["name"] for e in entries if e.get("encrypted")]
         if not enc:
-            print("KEY_VERIFY_SKIP: 所选仓库无加密层（%d 个明文仓），无需密钥"
-                  % (len(selected) if selected is not None else len(entries)))
+            print("KEY_VERIFY_SKIP: 整组无加密层（%d 个明文仓），无需密钥" % len(entries))
             return 0
         if not args.key:
             # K-2：缺 key 不再中断整轮——返回专用退出码 3，交给调用方降级跳过加密仓。
@@ -439,39 +422,12 @@ def main(argv=None):
             return 2
         print("KEY_VERIFY_OK: 密钥可用（试解 %s 加密层成功）" % enc[0])
         return 0
-    if args.repo and args.repos:
-        p.error("--repo 与 --repos 只能二选一")
-    if not args.repo and not args.repos:
-        # M23 全组还原（installer 默认全选）：从 pools-manifest 取该组全部仓
-        repos = None
-    else:
-        repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else [args.repo]
-    if repos is not None and len(repos) == 1:
-        # K-2：单仓缺 key 同样降级跳过（与全组/并行路径策略一致），不抛 traceback。
-        try:
-            _restore_one(args, repos[0])
-        except (EncryptedKeyRequired, RepoNotInManifest) as exc:
-            print("跳过 %s：%s" % (repos[0], exc))
-            if isinstance(exc, EncryptedKeyRequired):
-                print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --key 指定）")
-        return
-    if repos is None:
-        # 全组还原（M23 installer 全选语义）：清单来自组镜像尾层，逐仓执行；加密缺 key 汇总跳过
-        tok, _m = ghcr_token(OWNER + "/manifests")
-        repos = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or []]
-        if not repos:
-            p.error("全组还原失败：pools-manifest 清单为空")
-        skipped = []
-        for name in repos:
-            try:
-                _restore_one(args, name)
-            except (EncryptedKeyRequired, RepoNotInManifest) as exc:
-                skipped.append(name)
-                print("跳过 %s：%s" % (name, exc))
-        if skipped:
-            print("已跳过 %d 个仓（缺 key / 不在清单）： %s" % (len(skipped), ", ".join(skipped)))
-            print("密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）")
-        return
+    # B7-5：只保留全组还原（选择单位上移到 orchestrator plan）。
+    # 清单来自组镜像尾层，逐仓执行；加密缺 key 汇总跳过。
+    tok, _m = ghcr_token(OWNER + "/manifests")
+    repos = [e["name"] for e in _meta_entries(args.image, args.meta, tok) or []]
+    if not repos:
+        p.error("全组还原失败：pools-manifest 清单为空")
     # 多仓并行（M22/L3）：ThreadPoolExecutor，网络 IO 密集；每仓独立 work 子目录（ctd-decoder 无共享状态）
     # K-4：并行路径逐个捕获 EncryptedKeyRequired，缺 key 只跳过该仓，不再整批抛错（与全组/单仓路径一致）。
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -489,7 +445,7 @@ def main(argv=None):
                 print("跳过 %s：%s" % (name, exc))
     if skipped:
         print("已跳过 %d 个仓（缺 key / 不在清单）： %s" % (len(skipped), ", ".join(skipped)))
-        print("密钥来源：管理者的备份仓库（获取 jwe.key 后重跑并 --repos 指定以上仓）")
+        print("密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）")
 
 
 def _restore_one(args, repo):

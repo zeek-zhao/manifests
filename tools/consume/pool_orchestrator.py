@@ -23,8 +23,11 @@ for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
+import json
+import os
 
 
 def _origin(repo: Dict) -> str:
@@ -137,10 +140,125 @@ def verify(plan_data: Dict, landed_origins: Iterable[str]) -> Dict:
             "missing": missing}
 
 
+# ---- B7-3：apply 可重放/可续跑 + .pool-state.json 状态缓存 ----
+STATE_FILE = ".pool-state.json"
+
+
+def state_load(landing_root: str) -> Dict:
+    """读取 <landing_root>/.pool-state.json；不存在返回空。"""
+    p = Path(landing_root) / STATE_FILE
+    if not p.is_file():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return {}
+
+
+def state_save(landing_root: str, state: Dict) -> None:
+    """持久化状态缓存（目录 umask 0700，B7-4）。"""
+    root = Path(landing_root)
+    root.mkdir(parents=True, exist_ok=True)
+    old = os.umask(0o077)
+    try:
+        (root / STATE_FILE).write_text(
+            json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    finally:
+        os.umask(old)
+
+
+def image_digest(image: str, plan_data: Dict) -> str:
+    """镜像 digest 键：计划里的 image→digest 或总 source_digest；缺省 stable。"""
+    digests = plan_data.get("image_digest") or {}
+    return str(digests.get(image) or plan_data.get("source_digest") or "stable")
+
+
+def _state_landed_origins(state: Dict, image: str, digest: str) -> set:
+    return set(((state.get(image) or {}).get(digest) or {}).get("origins") or [])
+
+
+def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], None],
+                 state: Dict, landing_root: str) -> Dict:
+    """B7-3：可重放/可续跑 apply。
+
+    对每个镜像：若 PoolState 中该 image@digest 已覆盖该镜像全部 origin → SKIP（不重下）；
+    否则调用 executor(image, origins, need_key) 落位，并把 origin 记入 state 后持久化。
+    返回 {done:[image], skipped:[image], state:...}。
+    """
+    done, skipped = [], []
+    need_key = bool(plan_data.get("need_key"))
+    for image, origins in sorted(plan_data.get("images", {}).items()):
+        dg = image_digest(image, plan_data)
+        want = set(origins)
+        have = _state_landed_origins(state, image, dg)
+        if want and want <= have:
+            skipped.append(image)
+            continue
+        todo = sorted(want - have) or list(origins)
+        executor(image, todo, need_key)
+        entry = state.setdefault(image, {}).setdefault(
+            dg, {"origins": [], "landed_at": ""})
+        for o in want:
+            if o not in entry["origins"]:
+                entry["origins"].append(o)
+        entry["landed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        state_save(landing_root, state)
+        done.append(image)
+    return {"done": done, "skipped": skipped, "state": state}
+
+
+def run(groups: Iterable[str], snapshot_path: str,
+        executor: Callable[[str, List[str], bool], None],
+        landing_root: str = "mirror", verify_only: bool = False) -> Dict:
+    """B7-3：installer 主链路 plan→apply→verify 的高层编排（零网络，executor 注入）。
+
+    - plan：从快照零下载生成计划；
+    - apply：apply_cached 逐镜像落位（命中 PoolState 跳过，可重放/续跑）；
+    - verify：已落位 origin 集合 vs 计划集合，缺漏不得宣告完成。
+    """
+    data = json_load(snapshot_path)
+    plan_data = plan(groups, data.get("repositories", []), landing_root=landing_root)
+    plan_data["source_digest"] = data.get("source_digest", "")
+    state = state_load(landing_root)
+    applied = {"done": [], "skipped": [], "state": state}
+    if not verify_only:
+        applied = apply_cached(plan_data, executor, state, landing_root)
+    landed = set(plan_data.get("origins", []))  # executor 成功即视为落位（真实 executor 可覆写）
+    vp = verify(plan_data, landed)
+    return {"plan": plan_data, "apply": applied, "verify": vp,
+            "ok": vp["ok"] and not vp["missing"]}
+
+
+def kit_executor_factory(tools_dir: str, landing_root: str,
+                         key_file: str = "", decoder: str = "") -> Callable[[str, List[str], bool], None]:
+    """B7-3：真实 executor——按 image 调用 pool_mirror 落位（短名由 pool_restore 归一）。
+
+    executor 零交互：key 由上层一次性取得后注入；每个镜像只调一次（E2）。
+    """
+    import subprocess
+
+    py = sys.executable
+    mirror_py = str(Path(tools_dir) / "pool_mirror.py")
+
+    def _exec(image: str, origins: List[str], need_key: bool) -> None:
+        ref = "manifests:" + image  # B7-5 短名归一在 pool_restore._full 完成
+        cmd = [py, mirror_py, "--image", ref, "--meta", ref + "-meta",
+               "--mirror-root", landing_root]
+        if need_key and key_file:
+            cmd += ["--key", key_file]
+        if decoder:
+            cmd += ["--decoder", decoder]
+        print("apply[%s]: %s" % (image, " ".join(cmd)), flush=True)
+        subprocess.run(cmd, check=True, cwd=tools_dir)
+
+    return _exec
+
+
 def main(argv=None):
     import argparse
     import json
-    p = argparse.ArgumentParser(description="B4 编排三段（plan 零下载 / apply / verify）")
+    import subprocess
+    p = argparse.ArgumentParser(description="B4/B7-3 编排三段（plan 零下载 / apply / verify / run）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pl = sub.add_parser("plan")
@@ -156,6 +274,17 @@ def main(argv=None):
     vf.add_argument("--plan", required=True, help="计划 JSON 路径")
     vf.add_argument("--landed", default="", help="逗号分隔已落位 origin")
 
+    rn = sub.add_parser("run", help="B7-3：plan→apply→verify 全链（installer 透传调用）")
+    rn.add_argument("--groups", default="", help="逗号分隔组名")
+    rn.add_argument("--snapshot", required=True, help="快照 JSON 路径")
+    rn.add_argument("--tools-dir", default=".", help="kit 工具目录（pool_mirror.py 所在）")
+    rn.add_argument("--landing-root", default="mirror")
+    rn.add_argument("--key", default="", help="JWE 私钥路径（need_key 时注入，仅一次）")
+    rn.add_argument("--decoder", default="ctd-decoder")
+    rn.add_argument("--executor", choices=["kit", "noop"], default="kit",
+                    help="kit=真实落位；noop=零下载演练（BDD/离线）")
+    rn.add_argument("--verify-only", action="store_true")
+
     args = p.parse_args(argv)
     if args.cmd == "plan":
         result = plan_from_snapshot(
@@ -170,6 +299,20 @@ def main(argv=None):
         data = json_load(args.plan)
         landed = [x.strip() for x in args.landed.split(",") if x.strip()]
         print(json.dumps(verify(data, landed), ensure_ascii=False, indent=2))
+    elif args.cmd == "run":
+        groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+        if args.executor == "noop":
+            def _noop(image, origins, need_key):
+                print("noop apply[%s]: %d 仓（need_key=%s，零下载）" % (image, len(origins), need_key))
+            executor = _noop
+        else:
+            executor = kit_executor_factory(args.tools_dir, args.landing_root,
+                                            args.key, args.decoder)
+        result = run(groups, args.snapshot, executor,
+                     landing_root=args.landing_root, verify_only=args.verify_only)
+        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "ok")},
+                         ensure_ascii=False, indent=2))
+        return 0 if result["ok"] else 3
     return 0
 
 

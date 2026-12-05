@@ -32,9 +32,9 @@ retention:
 
 thresholds:
   # B1 起：镜像桶 >image_split_gb → 摘出最大仓独立成 <image>-<repo> 镜像；
-  # 单仓本身超限 → 全量克隆独立镜像（规则例外，允许超阈值）。B1 删除 big_repo_mb 旧语义。
+  # 单仓本身超限 → 全量克隆独立镜像（规则例外，允许超阈值）。
   image_split_gb: 5                 # 镜像桶拆分阈值（GB）
-  big_repo_mb: 500                  # 待 B1 删除：旧 -big 浅仓阈值（D8 禁用 --depth）
+  # B7-5：big_repo_mb 已删除（旧 -big 浅仓阈值语义被 D7 取代，D8 禁用 --depth）
 
 concurrency:
   restore_jobs: 4                  # 多仓还原并行度（--jobs 默认）
@@ -48,7 +48,7 @@ build:
   goproxy: https://proxy.golang.org,direct  # genpayload go run 代理（env GOPROXY 可覆写）
 
 lists:
-  groups:                           # 原 config/pool-groups.txt（15 组，构建矩阵/list-groups）
+  groups:                           # B7-2：与快照真实组集合一致（17 组：14 topic + other + zeek + smoke）
     - ai
     - app
     - blog
@@ -57,6 +57,7 @@ lists:
     - linux
     - log
     - openharmony
+    - other                         # B7-2/D4：公开无 topic 兜底镜像/组
     - qt
     - raspberrypi
     - rk
@@ -64,10 +65,9 @@ lists:
     - smoke
     - tools
     - vue
+    - zeek                          # B7-2/D5：owner 组（普通组，不索要 PAT）
   # B2/D13：unpublished_groups 已删除——verify-images 改为矩阵内镜像必须存在，缺失即 fail。
-  big_repos:                        # 原 config/pool-big-whitelist.txt（组:owner/repo.git）
-    - robot:ApolloAuto/apollo.git
-    # - qt:feiyangqingyun/qtkaifajingyun.git   # 上游 git 后端受限，暂不登记
+  # B7-5：big_repos 已删除（旧 500MB 大仓白名单语义被 D7 桶拆分取代）。
   lfs_repos: []                     # 原 config/pool-lfs-whitelist.txt（空，降级预留）
   proxy_candidates:                 # 原 pool-mirrors.txt + installer 数组（C-2 单一来源）
     - host: ghcr.nju.edu.cn

@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pool_mirror.py — 池内 git-mirror tar 落位为本地 bare 仓库并生成 repo XML（M15 / P0-1）。
+"""pool_mirror.py — 按 image 路由把 git-mirror tar 落位为本地 bare 仓库并生成本地清单（B7-4）。
 
 来源两模式（互斥，二选一）：
-  A) 在线落位：--image/--meta [--repos a,b] [--fresh] [--key ... --decoder ...]
-     逐仓先看 <mirror-root> 已落位裸仓 HEAD，与池清单一致 → SKIP_MIRROR（不再下载）；
+  A) 在线落位：--image/--meta [--fresh] [--key ... --decoder ...]
+     逐仓先看 <mirror-root> 已落位裸仓 HEAD + PoolState 命中 → SKIP_MIRROR（不再下载）；
      不一致或 --fresh → 重新拉取原子重建。
-  B) 离线复用：--from-restore <restore_out> [--repos a,b]
+  B) 离线复用：--from-restore <restore_out>
      把 pool_restore 产物 projects/<origin>.git 直接 move 进 mirror-root——
      零二次下载、零双份拷贝（D2）；缺仓 → MIRROR_SKIP 提示，不回源。
 
+B7-5：--repo/--repos 子集已彻底删除（选择单位上移到 orchestrator plan）；
+      --flat 已删除（D10 真身固定落 .repo/project-objects/<owner>/<repo>.git）。
+
 用法：
   python3 tools/pool_mirror.py --image ghcr.io/zeek-zhao/manifests:<组> \
-    --meta ghcr.io/zeek-zhao/manifests:<组>-meta [--repos kuaidian,app] \
-    [--key ~/jwe.key --decoder ./ctd-decoder] --mirror-root ~/mirror \
-    [--flat] [--fetch-base file:///home/user/mirror] [--xml-out pool-manifest.xml] [--fresh]
+    --meta ghcr.io/zeek-zhao/manifests:<组>-meta \
+    [--key ~/jwe.key --decoder ./ctd-decoder] --mirror-root ~/mirror [--fresh]
 
-  python3 tools/pool_mirror.py --from-restore restore/smoke --mirror-root ~/mirror [--flat]
+  python3 tools/pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror
 
-产物：<mirror-root>/[<组>/]<owner>/<仓>.git（origin 口径）+ mirror-manifest[-<组>].txt + pool-manifest.xml
-（repo init -u 该 XML 后 repo sync --local-only 即全离线；无 git 环境跳过 HEAD 校验与复用判定，按全量重建。）
+产物：<mirror-root>/.repo/project-objects/<owner>/<仓>.git（origin 唯一键）
+      + mirror-manifest.txt + pool-manifest.xml / default-local.xml（四原名 remote、绝对 fetch）
+      （repo init -m default-local.xml 后 repo sync --local-only 即全离线）。
 """
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
@@ -35,6 +38,7 @@ _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 import argparse
 import json
+import os
 import shutil
 import sys
 import tarfile
@@ -120,15 +124,31 @@ class PoolState:
         return self._data
 
 
-def render_local_manifest(origins, fetch_base="file://.repo/project-objects"):
-    """B3.7/D11：生成本地 remote manifest（remotes-local.xml 的 project 清单）。
+# B7-4/D11：本地清单保留分片里的四个 remote 原名（不再造 remote="pool"），
+# 四个 remote 的 fetch 全部指向同一绝对路径 <mirror>/.repo/project-objects。
+LOCAL_REMOTE_NAMES = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
 
-    ② 更新路径用本地清单 + 本地 remote（fetch=file://<mirror>/.repo/project-objects）。
+
+def render_local_manifest(origins, fetch_base="file://.repo/project-objects",
+                          remotes=None, sync_j=None, with_default=True):
+    """B3.7/B7-4/D11：生成本地 remote manifest（② 更新路径用）。
+
+    - fetch_base：file://<abs mirror>/.repo/project-objects（绝对路径，由调用方注入）。
+      默认 `file://.repo/project-objects` 兼容离线 BDD 夹具。
+    - remotes：要声明的 remote 名集合；缺省用 LOCAL_REMOTE_NAMES 四个原名，
+      全部 fetch 同一绝对路径。`remote="pool"` 已废弃（B7-4）。
+    - with_default：是否写 <default>；分片里 group-*.xml 的 project 自带 remote，故本地
+      清单只需 remote 声明 + project（保留原名由调用方在 project 上标注）。
     """
+    fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
+    names = list(remotes) if remotes else list(LOCAL_REMOTE_NAMES)
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
-             '<manifest>',
-             '    <remote name="pool" fetch="%s" />' % fetch_base,
-             '    <default remote="pool" />']
+             '<!-- 本地清单（B7-4/D11）：四个 remote fetch 同一绝对路径，project 保留原名 -->',
+             '<manifest>']
+    for name in names:
+        lines.append('    <remote name="%s" fetch="%s" />' % (name, fetch))
+    if with_default and names:
+        lines.append('    <default remote="%s" sync-j="%d" />' % (names[0], sync_j or REPO_SYNC_J))
     for origin in sorted(set(origins or [])):
         o = str(origin).strip().strip("/")
         lines.append('    <project name="%s" />' % o)
@@ -190,31 +210,35 @@ def _materialize(dec_tar, dest, head):
 
 
 def _write_xml(rows, fetch_base, xml_out, group):
-    """生成 repo 可用的本地 manifest XML；fetch 指向本地路径（--fetch-base 配置项）。
+    """B7-4/D11：生成 repo 可用的本地 manifest XML。
 
-    审计 P0-2：渲染走共享层 pool_manifest（与构建侧单一实现）；
-    path=语义检出路径（池清单 sem_path，旧池回退纯名）；name=<纯名>.git
-    须与本地 .git 目录名一致（file:// 引用键）；linkfiles 离线完整保留。
+    - 渲染走共享层 pool_manifest（与构建侧单一实现）。
+    - remote：四个原名（github_https/gitee_https/gitlab_https/yoctoproject_https），
+      fetch 全部指向同一绝对路径 <mirror>/.repo/project-objects（B7-4：不再造 remote="pool"）。
+    - project 保留语义字段：path=sem_path、remote=平台原名、groups、dest_branch、revision、linkfiles。
+    - default.xml（public remotes）与本地清单唯一差异即 remote 映射（D12）。
     """
     fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
     projects = []
     for r in rows:
         ent = r.get("entry") or {}
         _br = ent.get("branch")
-        _rel = ent.get("origin") or (r["name"] + ".git")  # name=URL 相对路径，与落位目录 _proj_rel 一致
+        _rel = ent.get("origin") or r.get("origin") or (r["name"] + ".git")
+        plat = str(ent.get("platform") or r.get("platform") or "github").strip()
+        remote_name = "%s_https" % plat if plat in ("github", "gitee", "gitlab", "yoctoproject") else "github_https"
         projects.append({
             "name": _rel,
-            "path": ent.get("sem_path") or r["name"],
-            "remote": "pool",
+            "path": ent.get("sem_path") or r["name"],  # 旧池无 sem_path 回退纯名（不用 tar 内部 path）
+            "remote": remote_name,
             "groups": ent.get("groups") or [group],
             "dest_branch": _br or None,
-            # P1-2 尾巴：revision 与线上一致用 refs/heads/<branch>；缺 branch 回退 HEAD SHA（对账另入 mirror-info.txt）
             "revision": ("refs/heads/%s" % _br) if _br else (r.get("head") or "HEAD"),
             "linkfiles": ent.get("linkfiles") or [],
         })
-    comments = ["<!-- 由 pool_mirror.py 自动生成（%s；来源组：%s）；fetch 指向本地 mirror 路径 -->"
+    comments = ["<!-- 由 pool_mirror.py 自动生成（%s；来源 %s）；四个 remote fetch 同一绝对路径 -->"
                 % (datetime.now().strftime("%Y-%m-%d %H:%M"), group)]
-    prelude = ['    <remote name="pool" fetch="%s"/>' % fetch, '    <default sync-j="%d"/>' % REPO_SYNC_J]
+    prelude = ['    <remote name="%s" fetch="%s" />' % (n, fetch) for n in LOCAL_REMOTE_NAMES]
+    prelude.append('    <default sync-j="%d" />' % REPO_SYNC_J)
     Path(xml_out).write_text(
         render_manifest(projects, prelude_lines=prelude, comments=comments),
         encoding="utf-8")
@@ -223,158 +247,186 @@ def _write_xml(rows, fetch_base, xml_out, group):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None,
-                   help="主组镜像（ghcr.io/owner/manifests:<g>[-<date>]；与 --from-restore 二选一）")
+                   help="镜像引用（ghcr.io/owner/manifests:<image>[-<date>]；与 --from-restore 二选一）")
     p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；在线模式必填）")
     p.add_argument("--from-restore", default=None, metavar="DIR",
                    help="复用 pool_restore 产物目录（含 pools-manifest.json + projects/）——离线零下载落位")
-    p.add_argument("--repos", default=None, help="子集（逗号分隔纯名；缺省=该组全部可用仓）")
+    p.add_argument("--images", default=None,
+                   help="多镜像逗号分隔（B7-4/D6）：按仓 image 路由的镜像集合，逐镜像落位到同一 mirror 根")
     p.add_argument("--key", default=None, help="JWE 私钥路径（还原加密层时必填）")
     p.add_argument("--decoder", default=DEFAULT_DECODER, help="ctd-decoder 路径（config.yaml）")
     p.add_argument("--mirror-root", required=True, help="本地 mirror 池根目录")
-    p.add_argument("--flat", action="store_true",
-                   help="平铺布局 <root>/<owner>/<仓>.git（origin 口径；缺省为 <root>/<组>/<owner>/<仓>.git）")
     p.add_argument("--fetch-base", default=None,
-                   help="生成 XML 的 remote fetch 前缀（缺省 file://<mirror-root 实路径>/）")
-    p.add_argument("--xml-out", default=None, help="repo XML 输出路径（缺省 <root>/pool-manifest.xml）")
-    p.add_argument("--fresh", action="store_true",
-                   help="强制重建（忽略已落位复用判断）")
+                   help="本地清单 remote fetch 绝对路径（缺省 file://<mirror-root>/.repo/project-objects）")
+    p.add_argument("--xml-out", default=None, help="本地清单输出路径（缺省 <root>/default-local.xml）")
+    p.add_argument("--fresh", action="store_true", help="强制重建（忽略 PoolState/HEAD 命中）")
     p.add_argument("--jobs", type=int, default=MIRROR_JOBS,
-                   help="并行落位线程数（P2-4；默认 %d，config.yaml）" % MIRROR_JOBS)
+                   help="并行落位线程数（默认 %d，config.yaml）" % MIRROR_JOBS)
+    # B7-5：--repos / --flat 已删除（子集按下游 orchestrator 计划传入；落位固定 project-objects）。
     args = p.parse_args(argv)
 
-    if bool(args.image) == bool(args.from_restore):
-        raise SystemExit("error: --image/--meta（在线落位）与 --from-restore（离线复用还原产物）二选一")
-    if args.image and not args.meta:
+    if not args.image and not args.from_restore:
+        raise SystemExit("error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）")
+    if args.image and not args.meta and not args.from_restore:
         raise SystemExit("error: 在线落位需要 --meta（同 tag + -meta）")
 
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    xml_out = args.xml_out or str(root / "pool-manifest.xml")
-    fetch_base = args.fetch_base or ("file://%s/" % root)
+    # D10/B7-4：fetch 用绝对路径指向 mirror 真身；默认由 root 派生。
+    fetch_base = args.fetch_base or ("file://%s" % project_objects_path(root, "x.git").rsplit("/x.git", 1)[0])
+    xml_out = args.xml_out or str(root / "default-local.xml")
 
-    # ---- 清单来源：在线（ghcr 尾层）或离线（还原产物目录）----
+    # ---- 清单来源：在线单镜像 / 在线多镜像 / 离线还原产物 ----
+    pools_man_list = []
     if args.from_restore:
         man_file = Path(args.from_restore) / "pools-manifest.json"
         if not man_file.is_file():
             raise PoolError("还原产物目录缺 pools-manifest.json：%s（请先 pool_restore 还原）" % man_file)
-        pools_man = json.loads(man_file.read_text(encoding="utf-8"))
-        group = pools_man.get("group", "pool")
-        source_dir = Path(args.from_restore) / "projects"
+        pools_man_list.append(json.loads(man_file.read_text(encoding="utf-8")))
     else:
-        _, pools_man = _get_pools_man(args.image)
-        group = pools_man.get("group", "pool")
-        source_dir = None
-    fmt = pools_man.get("format")
-    if fmt != "git-mirror":
-        raise RuntimeError("该 tag 的池产物格式为 %r（旧版 HEAD 快照），不支持 mirror 落位；"
-                           "请使用 format=git-mirror 的新 tag 重跑" % fmt)
-    _errs = validate_pools_manifest(pools_man)
-    if _errs:
-        raise PoolError("pools-manifest 校验失败：%s" % "; ".join(_errs))
+        images = [x.strip() for x in (args.images or args.image).split(",") if x.strip()]
+        for im in images:
+            _repo, man = _get_pools_man(im)
+            pools_man_list.append(man)
 
-    # ---- 目标集合：--repos 子集（校验）或缺省全组 ----
-    entries = pools_man.get("repos", [])
-    by_name = {}
-    for e in entries:
-        n = e.get("name")
-        if not n:
-            continue
-        if n in by_name:
-            # P2-5：同仓名多行（多检出目录/双分支行）统一「首行+警告」口径（对齐 restore _match_entry）
-            print("WARN 仓 %s 在清单中命中多行；mirror 取首行（%s@%s）"
-                  % (n, by_name[n].get("sem_path") or by_name[n].get("path") or "?",
-                     by_name[n].get("branch") or "?"), file=sys.stderr)
-            continue
-        by_name[n] = e
-    if args.repos:
-        want = [x.strip() for x in args.repos.split(",") if x.strip()]
-        unknown = [x for x in want if x not in by_name]
-        if unknown:
-            raise PoolError("未知仓库名 %s（可用: %s）" % (unknown, sorted(by_name)))
-    else:
-        want = sorted(by_name)
+    # 先逐份校验 schema/format（重名等错误优先于跨镜像合并冲突，B7-6）。
+    for man in pools_man_list:
+        fmt = man.get("format")
+        if fmt != "git-mirror":
+            raise RuntimeError("池产物格式为 %r（旧版 HEAD 快照），需 format=git-mirror" % fmt)
+        _errs = validate_pools_manifest(man)
+        if _errs:
+            raise PoolError("pools-manifest 校验失败：%s" % "; ".join(_errs))
+    # B3.2/B7-4：多份 pools-manifest 合并，同 origin 出现两个镜像 → 报错（D3 数据错误）。
+    merged_repos = merge_pools_manifests(pools_man_list)
+    if not merged_repos:
+        raise PoolError("镜像清单为空（无仓库可落位）")
 
-    # D10：默认落 .repo/project-objects/<owner>/<repo>.git（origin 口径，无组层/无 flat 平铺）。
-    # --flat 仅作历史兼容（BDD 旧场景），新路径与默认一致由 project_objects_path 决定。
-    sub = root if args.flat else (root / PROJECT_OBJECTS)
+    # B7-4：按仓 image 路由（同 origin 多镜像已在 merge 中拦截）；此处按 _proj_rel 去重落位。
+    # _proj_rel = origin(owner/repo.git) 优先，否则纯名+.git，兼容历史纯名清单。
+    by_origin = {}
+    for e in merged_repos:
+        origin = _proj_rel(e)
+        if not origin or origin == "repo.git":
+            continue
+        if origin in by_origin:
+            # 同 origin 多 path：打包按 origin 去重一份（B7-6），清单两行由上游保留。
+            print("WARN 同 origin %s 多行，mirror 落位去重取首行" % origin, file=sys.stderr)
+            continue
+        by_origin[origin] = e
+
+    # B3.3/B7-4：PoolState 缓存（image→digest→origins），命中即跳过；落位目录 umask 0700。
+    state_path = root / ".pool-state.json"
+    old_umask = os.umask(0o077)
+    try:
+        state = PoolState(json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else None)
+    finally:
+        os.umask(old_umask)
     work = tempfile.mkdtemp(prefix="pool-mirror-work-")
     done, reused, failed = [], [], []
 
-    def _place_one(name, entry):
-        """P2-4：单仓落位（各仓写各自 dest，共享结构只读；返回 (kind, row, note)。）
+    def _origin_key(entry):
+        return str(entry.get("origin") or entry.get("name") or "").strip()
 
-        kind: done / reused / failed；note=单行日志（主线程汇总打印，避免并行交错）。
-        HEAD 校验失败等致命错误直接 raise（future.result() 在主线程冒泡）。
-        """
-        dest = sub / _proj_rel(entry)  # P1-2 尾巴：A/B 统一 origin 口径（与 restore projects/<origin>.git 一致）
+    def _place_one(origin, entry):
+        """单仓落位到 <root>/.repo/project-objects/<owner>/<repo>.git。"""
+        dest = Path(project_objects_path(root, origin))
         head = entry.get("head", "")
-        if source_dir is not None:
-            # ---- B) 离线复用：还原产物 projects/<origin>.git → mirror-root（move，零下载）----
-            src = source_dir / _proj_rel(entry)
+        digest = entry.get("digest") or head or "unknown"
+        # 镜像归属：优先 entry.image，否则按 origin 路由表
+        image = str(entry.get("image") or route.get(origin) or "other")
+        if not args.fresh and state.is_landed(image, digest, origin) and dest.exists() \
+                and (not head or _git_head(dest) == head):
+            return "reused", {"origin": origin, "head": head}, (
+                "SKIP_MIRROR %s（PoolState 命中/B7-4）" % origin)
+        if args.from_restore:
+            src = Path(args.from_restore) / "projects" / _proj_rel(entry)
             if not src.is_dir():
-                return "failed", None, ("MIRROR_SKIP %s：还原产物缺 %s（未还原或已移走；先 pool_restore 再落位）"
-                                        % (name, _proj_rel(entry)))
-            gh = _git_head(src)
-            if head and gh and gh != head:
-                return "failed", None, ("MIRROR_SKIP %s：还原产物 HEAD 与池清单不一致（%s != %s）——请 --fresh 重新还原"
-                                        % (name, (gh or "")[:12], head[:12]))
+                return "failed", None, "MIRROR_SKIP %s：还原产物缺 %s" % (origin, _proj_rel(entry))
             if dest.exists():
-                if not args.fresh and head and _git_head(dest) == head:
-                    return "reused", {"name": name, "head": head, "entry": entry}, (
-                        "SKIP_MIRROR %s（mirror 已有同 HEAD 落位；还原产物保留原地）" % name)
-                shutil.rmtree(dest)  # 陈旧落位（HEAD 不一致）或 --fresh → 重建
+                shutil.rmtree(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest))
             if head and _git_head(dest) != head:
                 raise RuntimeError("%s HEAD 校验失败（移动后）" % dest)
-            return "done", {"name": name, "dest": str(dest), "head": head, "entry": entry}, (
-                "MIRROR_OK %s -> %s（复用还原产物，零下载）" % (name, dest))
-        # ---- A) 在线落位：已落位且 HEAD 一致 → 跳过下载 ----
+            return "done", {"origin": origin, "dest": str(dest), "head": head}, (
+                "MIRROR_OK %s -> %s（离线复用，零下载）" % (origin, dest))
         if dest.exists() and not args.fresh and head and _git_head(dest) == head:
-            return "reused", {"name": name, "head": head, "entry": entry}, (
-                "SKIP_MIRROR %s（已落位且 HEAD 与池清单一致，跳过下载）" % name)
+            return "done", {"origin": origin, "dest": str(dest), "head": head}, (
+                "SKIP_MIRROR %s（已落位同 HEAD）" % origin)
         try:
-            _, _, m, dec_tar = fetch_repo_tar(args.image, args.meta, name,
+            img_ref = entry.get("image_ref") or (args.image or (args.images or "").split(",")[0])
+            meta_ref = args.meta
+            _, _, m, dec_tar = fetch_repo_tar(img_ref, meta_ref, entry.get("name"),
                                               key=args.key, decoder=args.decoder,
                                               work=work, quiet=True)
         except RuntimeError as e:
-            return "failed", None, "MIRROR_SKIP %s：%s" % (name, str(e)[:160])
+            return "failed", None, "MIRROR_SKIP %s：%s" % (origin, str(e)[:160])
         _materialize(dec_tar, dest, m.get("head", ""))
-        return "done", {"name": name, "dest": str(dest), "head": m.get("head", ""), "entry": entry}, (
-            "MIRROR_OK %s -> %s" % (name, dest))
+        return "done", {"origin": origin, "dest": str(dest), "head": m.get("head", "")}, (
+            "MIRROR_OK %s -> %s" % (origin, dest))
 
+    # route 表：{origin: image}（B3.2），供 entry 未带 image 时兜底
+    route = {}
+    for man in pools_man_list:
+        for e in (man.get("repos") or []):
+            o = str(e.get("origin") or e.get("name") or "").strip()
+            im = str(e.get("image") or man.get("group") or "other")
+            if o and o not in route:
+                route[o] = im
     try:
-        jobs = max(1, int(getattr(args, "jobs", 4) or 1))
-        # P2-4：mirror 落位复用线程池（对齐 restore 并行度）；结果主线程归并，消除集合竞态
-        if jobs == 1 or len(want) == 1:
-            results = [_place_one(n, by_name[n]) for n in want]
+        jobs = max(1, int(args.jobs or 1))
+        origins = list(by_origin)
+        if jobs == 1 or len(origins) == 1:
+            results = [_place_one(o, by_origin[o]) for o in origins]
         else:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=jobs) as _ex:
-                results = list(_ex.map(lambda n: _place_one(n, by_name[n]), want))
+                results = list(_ex.map(lambda o: _place_one(o, by_origin[o]), origins))
         for _kind, _row, _note in results:
             print(_note, flush=True)
             if _kind == "done":
                 done.append(_row)
+                if _row:
+                    state.mark_landed(route.get(_row["origin"], "other"),
+                                      _row.get("head") or "unknown", _row["origin"],
+                                      datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"))
             elif _kind == "reused":
                 reused.append(_row)
-        failed = [n for n in want
-                  if n not in {r["name"] for r in done} | {r["name"] for r in reused}]
-
-        rows = done + [{"name": r["name"], "head": r["head"]} for r in reused]
-        if not rows:
-            raise PoolError("没有仓库被落位" + ("（失败/跳过：%s）" % ", ".join(failed) if failed else ""))
-        mm = (root / "mirror-manifest.txt") if args.flat else (root / ("mirror-manifest-%s.txt" % group))
+        failed = [o for o in origins if o not in {r["origin"] for r in done + reused if r}]
+        if not done and not reused:
+            raise PoolError("没有仓库被落位" + ("（失败：%s）" % ", ".join(failed) if failed else ""))
+        # 状态持久化（umask 0700）
+        old_umask = os.umask(0o077)
+        try:
+            state_path.write_text(json.dumps(state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        finally:
+            os.umask(old_umask)
+        # B7-4：本地清单 fetch 绝对路径、四个 remote 原名、project 语义字段保留；落 mirror 根目录。
+        landed_rows = []
+        for r in done + reused:
+            if not r:
+                continue
+            o = r["origin"]
+            ent = dict(by_origin.get(o, {}))
+            ent.setdefault("name", o.rsplit("/", 1)[-1].replace(".git", ""))
+            landed_rows.append({"name": ent["name"], "head": r.get("head", ""), "entry": ent})
+        # 带语义字段的本地清单（pool-manifest.xml 兼容 + default-local.xml 给 ② 用）
+        pm_xml = str(root / "pool-manifest.xml")
+        src_group = str((pools_man_list[0].get("group") if pools_man_list else None) or "pool")
+        _write_xml(landed_rows, fetch_base, pm_xml, src_group)
+        if Path(xml_out).resolve() != Path(pm_xml).resolve():
+            Path(xml_out).write_text(Path(pm_xml).read_text(encoding="utf-8"), encoding="utf-8")
+        mm = root / "mirror-manifest.txt"
         with open(mm, "w", encoding="utf-8") as fh:
             for r in done + reused:
-                dest_r = r.get("dest") or str(sub / (r["name"] + ".git"))
-                fh.write("%s\t%s\t%s\n" % (r["name"], dest_r, r["head"] or "-"))
-        fb = fetch_base if args.flat else             ((fetch_base if fetch_base.endswith("/") else fetch_base + "/") + group + "/")
-        _write_xml(done + reused, fb, xml_out, group)
-        print("mirror-manifest -> %s（落位 %d，复用跳过 %d，失败跳过 %d）"
+                if r:
+                    fh.write("%s\t%s\t%s\n" % (r["origin"], r.get("dest", ""), r.get("head") or "-"))
+        print("mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）"
               % (mm, len(done), len(reused), len(failed)))
-        print("repo XML -> %s（remote fetch=%s；repo init -u 该文件后 repo sync --local-only 即从本地拉取）"
-              % (xml_out, fb))
+        print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
+              % (xml_out, fetch_base))
+        print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

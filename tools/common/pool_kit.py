@@ -21,57 +21,48 @@ from pathlib import Path
 
 import pool_config
 
-HEADER = """manifests 镜像池消费套件（离线工作流 · mirror 主线）
+HEADER = """manifests 离线消费套件（plan → apply → verify 一键还原）
 ======================================================
-前提：python3.10+（纯标准库）；还原 private 仓库需 JWE 私钥（管理员离线分发）。
+前提：python3.10+（纯标准库）；还原私有仓库需 JWE 私钥（管理员离线分发）。
 
-一、解包本套件（registry HTTP API）
-  # 用随套件分发的 kit_pull.py 经 registry API 拉取并解包（curl/python3 即可）
+一、解包本套件
+  # 用随套件分发的 kit_pull.py 拉取并解包（curl/python3 即可）
   python3 kit_pull.py {image_repo}:kit ./pool-kit
   cd pool-kit && sha256sum -c checksums.txt
-  # 或使用一键脚本 pool-installer.sh（自动完成代理选择/解包/选仓/还原/落位）
+  # 或运行 pool-installer.sh 一键完成选组/计划/还原/落位
 
-二、可用镜像清单（本套件构建时自 ghcr 实时查询）
+二、可用镜像清单（本套件构建时生成，按桶列出）
 {manifest_section}
 
-三、还原仓库内容（mirror 流程 · 组镜像内为裸仓本体）
-  # public 仓（明文层）无需 --key/--decoder
-  python3 pool_restore.py \\
-    --image {image_repo}:<组> \\
-    --meta  {image_repo}:<组>-meta \\
-    --repo <仓库名> [--key <私钥> --decoder ./ctd-decoder] --out restore/
-  预期：RESTORE_OK <仓库> -> restore/pools/<组>/<仓库>.tar（sha256 … 对账一致）
-  要取历史版本：把 <组> 换成日期 tag <组>-<YYYYMMDD>（保留策略=固定+最近 3 个日期）。
+三、先出计划（零下载）
+  python3 pool-installer.sh --dry-run --group robot,vue
+  # 输出：组数/仓数/所需分桶与体积/是否需私钥/落位目录；确认后再执行
 
-四、镜像仓库落位（mirror 流程 · 推荐，得到可直接使用的裸仓）
-  # 方式 1（推荐）：复用第三步还原产物，零二次下载
-  python3 pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror --flat
-  # 方式 2：在线直落（跳过还原，从池拉取；--repos 可选子集，缺省全组）
-  python3 pool_mirror.py \\
-    --image {image_repo}:<组> \\
-    --meta  {image_repo}:<组>-meta \\
-    [--repos 仓1,仓2] --key <私钥> --decoder ./ctd-decoder \\
-    --mirror-root ~/mirror [--flat] [--fresh]
-  预期：MIRROR_OK <仓> -> ~/mirror/<仓>.git；已落位且 HEAD 一致 → SKIP_MIRROR（不重复下载）；
-        生成 mirror-manifest.txt 与 pool-manifest.xml（remote fetch 指向本地路径）。
-        方式 1 为移动语义：还原目录 projects/ 移空，裸仓仅 mirror 目录一份。
+四、还原与落位（零交互、可重放、可续跑）
+  python3 pool-installer.sh --group smoke --yes [--key-dir ~/.secrets]
+  # 业务逻辑在 pool_orchestrator.py：plan → apply（按 image 路由逐桶落位，
+  # PoolState 命中跳过）→ verify（落位覆盖计划，缺漏即失败）。
+  # 编排内部调用 pool_restore.py（解密+sha256 对账）与 pool_mirror.py（落位）。
+  # 真身落 .repo/project-objects/<owner>/<repo>.git（D10）。
 
-五、落位后的使用（离线消费终点）
+五、落位后使用（离线消费终点）
   # 方式 A：直接使用裸仓
-  git clone file://$HOME/mirror/<仓>.git
-  # 方式 B：repo 多仓工作流（清单已生成在 mirror 目录）
-  repo init -u file://$HOME/mirror/pool-manifest.xml -m pool-manifest.xml
+  git clone file://$HOME/mirror/.repo/project-objects/<owner>/<仓>.git
+  # 方式 B：repo 多仓工作流（本地清单已生成在 mirror 根目录）
+  repo init -u {image_repo}:<清单> -m default-local.xml --no-clone-bundle
   repo sync --local-only            # 全部从本地落位区取，不出网
-  # LFS 仓：指针在组池内；对象内容走 <组>-<仓>-lfs 内容镜像（管理员按需构建），
-  #   还原后按 lfs-manifest.json 对账回填：python3 pool_restore.py --lfs …
+  # ② 更新：repo init -u file://$HOME/mirror/default-local.xml -m default-local.xml && repo sync
+  # ③ 初次：repo init -u <公开清单> --reference=$HOME/mirror && repo sync --local-only --no-clone-bundle
 
 FAQ：
-Q1  --repo 报"位于加密层，还原需 --key"？
-A1  该仓属 private 组（加密层），向管理员索取 JWE 私钥后加
-    --key <私钥> --decoder ./ctd-decoder 再执行。
+Q1  提示"位于加密层，需 --key"？
+A1  该仓属私有分桶，向管理员索取 JWE 私钥后加 --key <私钥> 再执行。
+Q2  是否需要 GitHub 令牌（PAT）？
+A2  还原与拉取默认匿名、不需要 PAT；仅在回推代码或克隆远端清单时按 GitHub 惯例注入。
 
 完整文档：manifests 仓库 docs/00-guide/GUIDE-restore-oneclick.md
 """
+
 
 
 def render_readme(groups, date_tag=""):
@@ -84,17 +75,9 @@ def render_readme(groups, date_tag=""):
         lines.append("  manifests:%-14s （历史日期 tag：%s-<YYYYMMDD>）" % (g + "-meta", g))
     lines.append("")
     lines.append("")
-    lines.append("  大仓独立镜像（D3，浅仓：仅 default 分支当前版本）：")
-    big = pool_config.big_repos()  # config.yaml lists.big_repos（原 pool-big-whitelist.txt）
-    if big:
-        for ln in big:
-            g, _, rp = str(ln).partition(":")
-            pure = rp.rsplit("/", 1)[-1].replace(".git", "")
-            lines.append("  manifests:%-14s 浅仓本体（shallow，无需解密）" % ("%s-%s-big" % (g, pure)))
-    else:
-        lines.append("  （暂无）")
-    lines.append("")
-    lines.append("  共 %d 个组镜像（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
+    lines.append("  共 %d 个镜像桶（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
+    lines.append("  每组/每仓镜像均为全量 mirror（D8 不浅克隆）；桶 >%dGB 时摘最大仓独立镜像（D7）。"
+                 % int(pool_config.IMAGE_SPLIT_GB))
     lines.append("  各组内包含哪些仓库：还原或落位后见 pools-manifest.json；")
-    lines.append("  或离线查询 mirror-manifest.txt（pool_mirror 落位时生成，--flat 布局）。")
+    lines.append("  或离线查询 mirror-manifest.txt（pool_mirror 落位时生成）。")
     return HEADER.format(manifest_section="\n".join(lines), image_repo=pool_config.IMAGE_REPO)

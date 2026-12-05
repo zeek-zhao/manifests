@@ -55,7 +55,7 @@ IMAGE_REPO = "ghcr.io/" + OWNER + "/manifests"  # F1：统一由 owner 派生，
 KEEP_VERSIONS = int(_g("retention", "keep_versions", 3))     # cleanup_history 每组保留版本数（用户拍板：keep=3）
 
 # --- 阈值 / 并发 / 退避（C-3：集中出处）---
-BIG_REPO_MB = float(_g("thresholds", "big_repo_mb", 500.0))       # 待 B1 结束删除
+# B7-5：BIG_REPO_MB 已删除（旧 500MB 浅仓阈值语义被 D7 取代）
 IMAGE_SPLIT_GB = float(_g("thresholds", "image_split_gb", 5.0))   # D7/D8：镜像桶拆分阈值（GB）
 RESTORE_JOBS = int(_g("concurrency", "restore_jobs", 4))
 MIRROR_JOBS = int(_g("concurrency", "mirror_jobs", 4))
@@ -112,9 +112,7 @@ def groups():
     return [str(x) for x in _g("lists", "groups", [])]
 
 
-def big_repos():
-    """大仓白名单（原 pool-big-whitelist.txt，组:owner/repo.git）。"""
-    return [str(x) for x in _g("lists", "big_repos", [])]
+# B7-5：big_repos() 已删除（旧大仓白名单语义被 D7 桶拆分取代）
 
 
 def lfs_repos():
