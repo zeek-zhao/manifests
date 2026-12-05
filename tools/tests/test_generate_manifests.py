@@ -137,7 +137,7 @@ class WritebackMachineColumnsTest(unittest.TestCase):
 
     def _make_xlsx(self, path):
         from openpyxl import Workbook
-        from generate_manifests import REPO_COLUMNS, DATA_START_ROW, DOCS_ROW_FALLBACK
+        from generate_manifests import REPO_COLUMNS
         wb = Workbook()
         ws = wb.active
         ws.title = "repos"
@@ -160,7 +160,7 @@ class WritebackMachineColumnsTest(unittest.TestCase):
         import tempfile
         from openpyxl import load_workbook
         from generate_manifests import (load_from_excel, writeback_machine_columns,
-                                        derive_image, derive_groups, REPO_COLUMNS)
+                                        derive_image, derive_groups)
         with tempfile.TemporaryDirectory() as td:
             xlsx = Path(td) / "m.xlsx"
             self._make_xlsx(xlsx)

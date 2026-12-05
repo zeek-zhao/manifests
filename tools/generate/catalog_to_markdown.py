@@ -22,7 +22,6 @@ _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 import argparse
 import sys
-from pathlib import Path
 
 import generate_manifests as gm
 

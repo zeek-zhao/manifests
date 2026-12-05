@@ -17,8 +17,6 @@ for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
-from pathlib import Path
-
 import pool_config
 
 HEADER = """manifests 离线消费套件（plan → apply → verify 一键还原）

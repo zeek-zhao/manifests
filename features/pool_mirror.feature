@@ -129,15 +129,6 @@
     并且 抛出且信息含 "重名"
 
 
-  @SC-M35-06
-场景: SC-M35-06 locked.xml 发版锁定清单（P1-6）
-    假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m35"
-    而且 池清单含仓 [{"name": "a", "head": "{head}", "origin": "o/a.git", "sem_path": "x/a", "branch": "main", "groups": ["g1"], "path": "pools/g1/a.tar"}, {"name": "b", "head": "", "path": "pools/g1/b.tar"}]
-    当 生成 locked.xml
-    那么 locked.xml 含 '<project path="x/a" remote="pool" groups="g1" name="o/a.git" dest-branch="main" revision="{head}" />'
-    并且 locked.xml 含 '跳过 1 仓'
-    并且 locked.xml 不含 'name="b.git"'
-
   @SC-M35-07
 场景: SC-M35-07 default.xml 仅含 include 且覆盖全部 group 分片（D12）
     假如 默认清单渲染器已加载

@@ -16,7 +16,6 @@ for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 import os
-from pathlib import Path
 
 CONFIG_PATH = _ROOT / "config" / "config.yaml"
 

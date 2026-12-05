@@ -8,6 +8,7 @@ import contextlib
 import io
 import importlib
 import json
+import unittest.mock as mock
 import re
 import shutil
 import subprocess
@@ -1168,12 +1169,13 @@ def step_when_review_script(ctx):
 
 @step("then", r"密钥提示先于组选择")
 def step_then_key_first(ctx):
-    # B4：-h 用法含“密钥”字样，需排除 usage/heredoc 段后再比较实际交互提示位置。
+    # B10：[5/5] 选组后才问 key（一次），不再每组前置——"密钥先于组选择"语义已反转。
+    # 断言改为：选组交互存在 + key 询问在选组之后（一次）。
     s = ctx["script"]
-    body = s.split("echo \"== [1/6] 环境自检 ==\"")[-1]  # 只看进入主流程后的交互代码
-    kpos = body.find("密钥")
-    gpos = body.find("选择组")
-    assert kpos != -1 and gpos != -1 and kpos < gpos, "密钥提示(%s)未先于组选择(%s)" % (kpos, gpos)
+    body = s.split("echo \"== [1/5] 环境自检 ==\"")[-1]
+    gpos = body.find("选择组编号")
+    kpos = body.find("请输入 key 文件完整路径")
+    assert gpos != -1 and kpos != -1 and gpos < kpos, "B10：key 询问(%s)应在选组(%s)之后" % (kpos, gpos)
 
 
 @step("then", r"脚本含 (.+?) 且含 (.+)")
@@ -1207,14 +1209,14 @@ def step_then_jwe_guarded(ctx):
 @step("then", r"脚本含 key 目录询问与跳过入口")
 def step_then_key_gate(ctx):
     s = ctx["script"]
-    for want in ("key 文件完整路径", "回车=本次不还原加密仓"):
+    for want in ("key 文件完整路径", "回车=跳过全部加密仓"):
         assert want in s, "脚本缺 key 询问要素: %s" % want
 
 
 @step("then", r"密钥未找到时给原因且转仅公开仓不中断")
 def step_then_key_retry(ctx):
     s = ctx["script"]
-    for want in ("无效，请重新输入", "未提供密钥——本次仅可还原公开仓", "回车=本次不还原加密仓"):
+    for want in ("无效，请重新输入", "将跳过加密仓", "回车=跳过全部加密仓"):
         assert want in s, "脚本缺密钥降级要素: %s" % want
 
 
@@ -1226,14 +1228,25 @@ def step_then_key_ready(ctx):
 @step("then", r"脚本含 kit_ok 清单校验且缺失自动降级强制重取")
 def step_then_kit_ok(ctx):
     s = ctx["script"]
-    for want in ("kit_ok()", "KIT_FILES=", "自动降级为强制重取"):
+    # B9-4：KIT_FILES 唯一来源 config.yaml（_kit_from_yaml），禁止硬编码回退枚举。
+    for want in ("kit_ok()", "_kit_from_yaml", "自动降级为强制重取"):
         assert want in s, "缺完整性校验要素: %s" % want
+    assert 'KIT_FILES="pool_restore.py' not in s, "B9-4：仍有硬编码 KIT_FILES 回退枚举"
 
 
 @step("then", r"脚本含复用 checksums 校验且不通过仅警告")
 def step_then_reuse_sha(ctx):
     s = ctx["script"]
     assert "checksums.txt >/dev/null 2>&1" in s and "警告: 复用目录 checksums 校验未通过" in s, "缺复用校验警告"
+
+
+@step("then", r"kit 缓存比对远程 digest 不一致自动重取")
+def step_then_kit_digest(ctx):
+    s = ctx["script"]
+    for want in (".kit-digest", ".kit-version", "--digest", "缓存版本过旧，已更新"):
+        assert want in s, "B9-4 缺 kit digest 版本校验要素: %s" % want
+    kp = (_ROOT / "tools" / "consume" / "kit_pull.py").read_text(encoding="utf-8")
+    assert "def kit_digest" in kp and "sha256" in kp, "B9-4 kit_pull 缺 kit_digest 实现"
 
 
 @step("then", r"脚本含重取失败 r/q 重试入口与密钥保留提示")
@@ -1287,8 +1300,8 @@ def step_then_gerr(ctx, frag):
 @step("then", r"脚本含多组模式每组默认全选与逐组小结")
 def step_then_multigroup(ctx):
     s = ctx["script"]
-    # B7-3：多组一次编排（orchestrator plan→apply→verify，按 image 去重，不再逐组循环）
-    for want in ("多组模式", "整组还原", "逐组小结", "orchestrator"):
+    # B10：选组后一次编排（orchestrator plan→apply→verify，按 image 去重，不再逐组循环）。
+    for want in ("已选", "整组还原", "orchestrator", "重复编号已去重"):
         assert want in s, "缺多组模式要素: %s" % want
 
 @step("given", r"已就绪组缓存文件 内容为 (.+)")
@@ -1310,7 +1323,7 @@ def given_group_counts(ctx, g1=None, n1=None, g2=None, n2=None):
 @step("then", r"安装器含组菜单行打印（编号、组名、仓数齐备）")
 def then_group_menu_line(ctx):
     src = ctx["script"]
-    assert re.search(r'echo "\$IDX\) \$g（', src), "组菜单行打印缺失（M27 回归）"
+    assert re.search(r'printf.*\$IDX', src) or re.search(r'echo "\$IDX\) \$g（', src), "组菜单行打印缺失（B10 菜单带体积/私有仓）"
 
 
 @step("then", r"安装器含组菜单失败标注（0 仓或失败提示可见）")
@@ -1322,9 +1335,9 @@ def then_group_menu_fail_visible(ctx):
 @step("then", r"安装器含六步标题提示（仓库清单、勾选仓库、还原与落位）")
 def then_six_step_titles(ctx):
     src = ctx["script"]
-    # Q2/T2：交互流程不再逐仓勾选——[5/6] 标题由"勾选仓库"改为"还原范围"
-    for kw in ("仓库清单", "还原范围", "还原与落位"):
-        assert kw in src, "缺提示语: %s" % kw
+    # B10：5 步状态机——[1/5]环境自检 [2/5]镜像源 [3/5]工具包 [4/5]选组 [5/5]计划→确认→执行
+    for kw in ("[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]", "选组", "计划 → 一次确认 → 执行"):
+        assert kw in src, "缺 B10 五步提示语: %s" % kw
 
 
 @step("then", r"安装器含落位目标目录提示（mirror）")
@@ -1336,7 +1349,7 @@ def then_place_hint(ctx):
 @step("then", r"安装器含多组逐组小结与汇总提示（逐组小结、汇总）")
 def then_summary_hints(ctx):
     src = ctx["script"]
-    assert "逐组小结" in src and "汇总" in src
+    assert ("完成：" in src or "逐组小结" in src) and ("汇总" in src or "plan→apply→verify" in src)
 
 @step("then", r"安装器含多组落位循环（遍历已选组逐组落位）")
 def then_place_loop(ctx):
@@ -1380,8 +1393,11 @@ def then_wsl_hint(ctx):
 
 @step("then", r"安装器含 owner 菜单项（我的全部仓库公开加私有）与逐组收集循环")
 def then_owner_menu(ctx):
+    # B10/D-L2：owner 特项已彻底删除；zeek 是普通组，菜单 17 组编号连续。
     s = ctx["script"]
-    assert "owner" in s and "我的全部仓库" in s, "owner 菜单项缺失"
+    assert "我的全部仓库" not in s, "B10：owner 特项文案仍残留"
+    assert "OWNER_PICK" not in s and "OWNER_MODE" not in s, "B10：owner 分支仍残留"
+    assert "[4/5] 选组" in s and "17 组编号连续" in s, "B10：17 组连续菜单缺失"
 
 
 @step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")
@@ -1398,11 +1414,9 @@ def then_build_origin(ctx):
 
 @step("then", r"owner 模式按组归属分段还原（收集时记录组内仓列表）")
 def then_owner_cross_restore(ctx):
+    # B10：owner 分段还原已删除；zeek 作普通组整组还原。仅保留"编排失败必须终止"通用断言。
     s = ctx["script"]
-    # Q1：owner 仓名白名单来自 by-owner XML；跨组分段还原仍保留
-    assert 'SELECTED=("${OWNER_GROUPS[@]}")' in s, "owner 跨组还原缺失"
-    assert "by-owner" in s and "parse_owner_xml" in s, "Q1：owner 未读 by-owner XML 权威清单"
-    assert '${SEL_JSON:-}' in s, "owner break 后缺 SEL_JSON 守卫（set -u unbound）"
+    assert "OWNER_GROUPS" not in s and "OWNER_MODE" not in s, "B10：owner 跨组还原残留"
     assert "plan→apply→verify 未通过" in s and "exit 1" in s, "编排失败必须终止（不得跳过继续下载）"
 
 
@@ -1441,7 +1455,8 @@ def then_ask_key(ctx):
 def then_repo_pick(ctx):
     s = ctx["script"]
     assert "每组默认全选" not in s, "多组自动全选未移除"
-    assert "回车" in s and "全选" in s, "回车全选语义缺失"
+    # B10：选组输入 1 5 9 / 1,5,9 / all / 回车=退出；整组还原（无逐仓勾选）。
+    assert "回车=退出" in s and "整组还原" in s, "B10 选组语义缺失"
 
 
 @step("then", r"安装器组与代理与落位询问空输入均重问（无静默默认）")
@@ -1534,17 +1549,16 @@ def then_m32_keep3(ctx):
 @step("then", r"组菜单行显示每组仓数（如 ai（8 仓））")
 def then_m32_menu_counts(ctx):
     src = Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8")
-    # 真实菜单行：echo "$IDX) $g（${GROUP_COUNTS[$g]} 仓）"
-    assert "GROUP_COUNTS[$g]} 仓）" in src, "菜单仓数预览缺失"
+    # B10：菜单行 printf 'N) 组 仓数 MB 私有仓'
+    assert "仓" in src and "MB" in src and "私有仓" in src, "B10 菜单仓数/体积/私有仓预览缺失"
 
 
 @step("then", r"owner 模式含私有仓且未注入 GH_PAT 时交互必问（read -s 屏蔽回显）")
 def then_m32_pat(ctx):
     src = Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8")
-    # T4：owner 模式不再强制问 PAT——公开仓匿名可拉，私有仓加密层只需 JWE 私钥；
-    # PAT 仅回推时需用，可经环境变量注入，交互流程不再索取。
-    assert "请输入 GitHub PAT" not in src, "T4：owner 模式仍交互索取 PAT"
-    assert "GH_PAT" in src, "GH_PAT 环境变量注入口径仍在（仅回推用）"
+    # B10/P1-4：GH_PAT 拼进 clone URL 的远端 manifest 交互已整段删除（不再交互索取 PAT）。
+    assert "请输入 GitHub PAT" not in src, "B10：仍交互索取 PAT"
+    assert "x-access-token:$GH_PAT" not in src, "B10/P1-4：GH_PAT 仍拼进 clone URL"
 
 
 @step("then", r"存在每日 e2e 冒烟工作流（smoke 组密钥校验到还原对账全流程）")
@@ -1580,38 +1594,38 @@ def then_m33_pick_err(ctx):
 @step("then", r"选定后回显已选清单确认生效")
 def then_m33_pick_echo(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    # T2：installer 整组还原、不暴露 --repos；owner 白名单为内部透传（REPOS_ARG）
-    assert "还原范围" in s, "还原范围回显缺失"
-    assert "REPOS_CLI" not in s, "T2：--repos CLI 子集变量 REPOS_CLI 必须删除"
-    assert "owner 白名单" in s, "owner 白名单还原范围口径缺失"
+    # B10：整组还原、已选组回显确认；owner 白名单/--repos 全部删除。
+    assert "已选" in s and "整组还原" in s, "已选组回显缺失"
+    assert "REPOS_CLI" not in s and "REPOS_ARG" not in s, "B10：--repos/owner 白名单变量必须删除"
+    assert "owner 白名单" not in s, "B10：owner 白名单口径残留"
 
 
 @step("then", r"组输入含 0 且非单独 0 时拦截提示（0 只能单独输入即 owner 全克隆）")
 def then_m33_zero_guard(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     py = (_ROOT / "tools" / "common" / "pool_installer.py").read_text(encoding="utf-8")
-    # T3：owner 并入普通编号（OWNER_PICK=N+1），删除特殊 0 与"只能单独输入"拦截
-    assert "OWNER_PICK" in s, "T3：owner 普通编号 OWNER_PICK 缺失"
-    assert "只能单独输入" not in s, "T3：特殊 0 拦截文案应删除"
+    # B10：owner 特项彻底删除（连 OWNER_PICK 普通编号也不要），17 组编号连续、无特殊 0。
+    assert "OWNER_PICK" not in s and "OWNER_MODE" not in s, "B10：owner 分支残留"
+    assert "只能单独输入" not in s, "特殊 0 拦截文案应删除"
     assert "parse_group_selection" in py and "0 只能单独输入" not in py, \
-        "T3：parse_group_selection 特殊 0 分支应删除"
+        "parse_group_selection 特殊 0 分支应删除"
 
 
 @step("then", r"owner 模式逐组列出仓清单供编号勾选（回车=该组全选）")
 def then_m33_owner_pick(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    # Q2/T5：owner 模式按 by-owner XML 白名单逐组预置，交互不做逐仓勾选
-    assert "OWNER" in s and "逐组" in s, "owner 跨组收集缺失"
-    assert "by-owner" in s and "OWNER_NAMES" in s, "owner 白名单过滤缺失"
-    assert "交互流程不做逐仓勾选" in s, "Q2：owner 交互仍逐仓勾选"
+    # B10：owner 逐组勾选/白名单全部删除；选组一次、整组还原。
+    assert "OWNER_NAMES" not in s and "by-owner" not in s, "B10：owner 白名单残留"
+    assert "选择组编号" in s and "整组还原" in s, "B10：一次选组整组还原缺失"
 
 
 @step("then", r"manifest 对齐采用三问列候选（仓候选含手动 URL、XML 文件列表、分支列表）")
 def then_m33_manifest_ask(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    assert "manifest 仓候选" in s, "manifest 仓候选问缺失"
-    assert "可用 XML 清单" in s, "XML 列表问缺失"
-    assert "可用分支" in s, "分支列表问缺失"
+    # B10/硬性1+2：远端 manifest 三问与手输 URL 全部删除，改由清单仓自动生成。
+    assert "manifest 仓候选" not in s and "可用 XML 清单" not in s, "B10：manifest 三问残留"
+    assert "选择分支编号" not in s and "输入 GitHub URL" not in s, "B10：手输 URL/分支残留"
+    assert "pool_manifest_repo.py" in s, "B10：清单仓自动生成未接线"
 
 
 @step("then", r"全交互无默认（无输入重问）")
@@ -1626,7 +1640,9 @@ def then_m33_mirror_layout(ctx):
     assert '"projects"' in src or "'projects'" in src or "projects" in src, "projects 布局缺失"
     assert "mirror-info.txt" in src, "mirror-info 缺失"
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    assert "restore/manifests.git" in s, "manifests.git 落盘缺失（应在 installer 归位）"
+    # B10：产物改为 <landing>/manifest/ 本地清单仓；restore/manifests.git 已删除。
+    assert "restore/manifests.git" not in s, "B10：restore/manifests.git 残留"
+    assert "manifest/" in s and "default.xml" in s, "B10：本地清单仓路径缺失"
 
 
 @step("then", r"mirror-info.txt 记录选定 URL 分支与 XML")
@@ -1817,29 +1833,7 @@ def then_xml_groups(ctx, val):
     assert 'groups="%s"' % val in xml, xml
 
 
-# ---------- M34c：locked.xml / default.xml 平铺（审计 P1-6） ----------
-
-@step("given", r'池清单含仓 (\[.*\])')
-def given_pool_man_repos(ctx, payload):
-    ctx["pm_repos"] = json.loads(payload.replace("{head}", ctx["head"]))
-
-
-@step("when", r'生成 locked\.xml')
-def when_build_locked(ctx):
-    _pm = ctx.get("pm") or importlib.import_module("pool_manifest")
-    ctx["locked"] = _pm.build_locked_xml(
-        {"image": "ghcr.io/x/g:1", "group": "g1", "repos": ctx["pm_repos"]})
-
-
-@step("then", r"locked\.xml 含 '(.+)'")
-def then_locked_contains(ctx, frag):
-    assert frag.replace("{head}", ctx["head"]) in ctx["locked"], ctx["locked"][:400]
-
-
-@step("then", r"locked\.xml 不含 '(.+)'")
-def then_locked_not_contains(ctx, frag):
-    assert frag not in ctx["locked"], ctx["locked"][:400]
-
+# ---------- M35：default.xml 平铺（B9-2：locked.xml 死代码及场景已删） ----------
 
 @step("given", r'默认清单渲染器已加载')
 def given_gm_loaded(ctx):
@@ -2119,8 +2113,8 @@ def then_installer_no_docker_fallback(ctx):
     assert "/v2/%s/manifests/" in sh, "registry API 直连 OCI registry"
     # T7：清单读本地快照（SNAPSHOT_JSON + snapshot_group_listing），不再逐组 registry --list
     assert "SNAPSHOT_JSON=" in sh and "snapshot_group_listing" in sh, "T7：installer 清单须读本地快照"
-    # C3/Q2：manifest 对齐默认本地 by-owner XML，裸克隆仅在显式 R 分支
-    assert "LOCAL_OWNER_XML=" in sh, "C3：manifest 对齐须有本地 by-owner XML 默认路径"
+    # B10：manifest 三段交互删除，改由 pool_manifest_repo 生成清单仓。
+    assert "pool_manifest_repo.py" in sh, "B10：清单仓自动生成未接线"
     # kit_pull.py 独立工具存在、可编译，且已纳入 kit 分发清单（单一实现）
     kp = Path(root) / "tools" / "consume" / "kit_pull.py"
     assert kp.is_file(), "kit_pull.py 工具缺失"
@@ -2171,11 +2165,10 @@ def when_review_owner_flow(ctx):
 @step("then", r"owner 读 by-owner XML 且交互不做逐仓勾选且不强制问 PAT")
 def then_owner_converged(ctx):
     sh, cfg, wf = ctx["_owner_sh"], ctx["_owner_cfg"], ctx["_owner_wf"]
-    assert "parse_owner_xml" in sh and "by-owner" in sh, "Q1：owner 未读 by-owner XML"
-    assert "交互流程不做逐仓勾选" in sh, "Q2：交互仍逐仓勾选"
-    assert "请输入 GitHub PAT" not in sh, "T4：owner 仍强制问 PAT"
-    assert "owner_xml" in cfg, "config.yaml 缺 owner_xml 声明"
-    assert "by-owner" in wf, "consumer-kit 未分发 by-owner XML"
+    # B10/D-L2：owner 特项彻底删除；by-owner XML 仅作生成物保留，不进交互/config/wf 分发。
+    assert "parse_owner_xml" not in sh and "OWNER_MODE" not in sh, "B10：owner 交互残留"
+    assert "请输入 GitHub PAT" not in sh, "T4：仍强制问 PAT"
+    assert "pool_manifest_repo.py" in sh, "B10：清单仓自动生成未接线"
 
 
 # ---------- O6：镜像发布门禁（每组有镜像或显式 unpublished）----------
@@ -2244,16 +2237,16 @@ def then_m38_code(ctx):
     assert 'BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}' in sh, "P0 启动闭包缺失"
     assert "SNAPSHOT_JSON=" in sh and "snapshot_group_listing" in sh, "T7 快照清单缺失"
     assert "orchestrator" in sh and "snapshot_groups" in sh, "B7-3 编排/快照组源未接线"
-    assert "REPOS_CLI" not in sh, "T2 --repos CLI 残留"
-    assert "OWNER_PICK" in sh, "T3 owner 普通编号缺失"
+    assert "REPOS_CLI" not in sh and "REPOS_ARG" not in sh, "T2 --repos/owner 白名单残留"
+    assert "OWNER_PICK" not in sh, "B10：owner 普通编号应彻底删除"
 
 
 @step("then", r"manifest 对齐默认本地清单且仅显式 R 才克隆")
 def then_m38_manifest(ctx):
     sh = ctx["_m38_sh"]
-    assert "LOCAL_OWNER_XML=" in sh, "C3 本地清单默认路径缺失"
-    assert "R|r)" in sh, "C3 显式远端克隆分支缺失"
-    assert "回车=0" in sh, "C3 回车默认本地清单缺失"
+    # B10：manifest 三问整段删除；选组后由 pool_manifest_repo 自动生成清单仓。
+    assert "LOCAL_OWNER_XML=" not in sh and "R|r)" not in sh, "B10：manifest 三问残留"
+    assert "pool_manifest_repo.py" in sh and "default.xml" in sh, "B10：清单仓自动生成缺失"
 
 
 @step("then", r"kit.files 单一来源覆盖快照与四个 common 模块")
@@ -2768,3 +2761,261 @@ def when_b8_e17(ctx):
 def then_b8_e17(ctx):
     old, new = ctx["b8"]
     assert old is True and new is False, "换周 digest 变化应不命中（只重下变化仓）"
+
+
+# ---------- B9-6：测试补真（不打桩 executor / 尾层清单 / verify 磁盘） ----------
+
+@step("when", r"真实 kit_executor_factory 用假镜像脚本执行")
+def when_b9_kit_executor_real(ctx):
+    """不打桩 executor 本身：tools_dir 指向含假 pool_mirror.py 的绝对目录，
+    真实 kit_executor_factory 起子进程执行它，覆盖 P0-1（sys）/P0-2（路径双写）。"""
+    import sys as _sys
+    td = Path(tempfile.mkdtemp(prefix="b9-exec-"))
+    marker = td / "argv.json"
+    (td / "pool_mirror.py").write_text(
+        "import sys, json, pathlib\n"
+        "pathlib.Path(%r).write_text(json.dumps({'argv':sys.argv[1:],'cwd':__import__('os').getcwd()}))\n"
+        % str(marker), encoding="utf-8")
+    landing = td / "m1"
+    from pool_orchestrator import kit_executor_factory
+    ex = kit_executor_factory(str(td), str(landing), key_file="", decoder="")
+    ex("ai", ["zeek-zhao/a.git"], False)  # 真实 subprocess.run——若 NameError/路径错即抛
+    ctx["b9_exec"] = json.loads(marker.read_text(encoding="utf-8"))
+    ctx["b9_exec_dir"] = str(td)
+    ctx["b9_exec_landing"] = str(landing)
+    ctx["b9_exec_py"] = _sys.executable
+
+
+@step("then", r"executor 无 NameError 且脚本与 cwd 均为 resolve 绝对路径")
+def then_b9_kit_executor_real(ctx):
+    d = ctx["b9_exec"]
+    argv = d["argv"]
+    assert "--image" in argv and "manifests:ai" in argv, "命令参数错：%s" % argv
+    assert d["cwd"] == ctx["b9_exec_dir"], "cwd 非 resolve 绝对目录：%s" % d["cwd"]
+    assert (Path(ctx["b9_exec_dir"]) / "pool_mirror.py").is_file(), "假脚本未被执行（路径双写？）"
+    assert Path(ctx["b9_exec_landing"]).name == "m1", "mirror-root 未落地"
+
+
+@step("given", r"尾层为 locked.xml 的构造镜像各层 blob")
+def given_b9_locked_tail_layers(ctx):
+    """构造两层镜像：layers[0]=清单层，layers[1]=locked.xml 尾层（线上抢占场景）。"""
+    td = Path(tempfile.mkdtemp(prefix="b9-man-"))
+    pm = {"format": "git-mirror", "group": "ai", "repos": [{"name": "a", "head": "c" * 40}]}
+    manifest_tar, locked_tar = td / "manifest.tar", td / "locked.tar"
+    with tarfile.open(manifest_tar, "w") as tf:
+        data = json.dumps(pm).encode("utf-8")
+        info = tarfile.TarInfo("pools/ai/pools-manifest.json"); info.size = len(data)
+        tf.addfile(info, __import__("io").BytesIO(data))
+    with tarfile.open(locked_tar, "w") as tf:
+        data = b"<manifest/>"
+        info = tarfile.TarInfo("pools/ai/locked.xml"); info.size = len(data)
+        tf.addfile(info, __import__("io").BytesIO(data))
+    ctx["b9_man_tars"] = {"sha256:manifest": str(manifest_tar), "sha256:locked": str(locked_tar)}
+    ctx["b9_man"] = {
+        "layers": [{"digest": "sha256:manifest"}, {"digest": "sha256:locked"}]  # 尾层 locked 抢先
+    }
+
+
+@step("when", r"_get_pools_man 从尾层 locked.xml 镜像读清单")
+def when_b9_get_pools_man(ctx):
+    """打桩网络下载层（http_blob 按 digest 写对应 tar），保留倒序扫描真实逻辑。"""
+    import pool_mirror as pm
+    import pool_restore as pr
+    blobs = ctx["b9_man_tars"]
+    def fake_http_blob(url, tok, dest):
+        digest = url.rsplit("/", 1)[-1]
+        shutil.copyfile(blobs[digest], dest)
+    def fake_http_json(url, tok):
+        return ctx["b9_man"]
+    def fake_token(repo):
+        return "tok", "anon"
+    with mock.patch.object(pr, "http_blob", fake_http_blob), \
+         mock.patch.object(pr, "http_json", fake_http_json), \
+         mock.patch.object(pr, "ghcr_token", fake_token):
+        repo, man = pm._get_pools_man("ghcr.io/zeek-zhao/manifests:ai")
+    ctx["b9_pools_man"] = man
+    ctx["b9_repo"] = repo
+
+
+@step("then", r"清单从倒数第二层读到而非尾层")
+def then_b9_get_pools_man(ctx):
+    man = ctx["b9_pools_man"]
+    assert man.get("format") == "git-mirror" and man["repos"][0]["name"] == "a", man
+    assert ctx["b9_repo"].endswith("/manifests"), ctx["b9_repo"]
+
+
+@step("given", r"verify 真磁盘校验夹具 含一个 bare 仓落位")
+def given_b9_verify_disk(ctx):
+    td = Path(tempfile.mkdtemp(prefix="b9-verify-"))
+    work = td / "work"
+    work.mkdir(parents=True)
+    (work / "f").write_text("x", encoding="utf-8")
+    for cmd in (["git", "init", "-q", str(work)],
+                ["git", "-C", str(work), "config", "user.email", "t@t"],
+                ["git", "-C", str(work), "config", "user.name", "t"],
+                ["git", "-C", str(work), "add", "."],
+                ["git", "-C", str(work), "commit", "-qm", "seed"]):
+        subprocess.run(cmd, check=True, capture_output=True)
+    root = td / "m1"
+    from pool_mirror import project_objects_path
+    dest = Path(project_objects_path(str(root), "zeek-zhao/a.git"))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "clone", "--bare", "-q", str(work), str(dest)], check=True, capture_output=True)
+    ctx["b9_verify_root"] = str(root)
+    ctx["b9_verify_dest"] = str(dest)
+    ctx["b9_verify_plan"] = {"origins": ["zeek-zhao/a.git"], "landing_root": str(root)}
+
+
+@step("when", r"verify 对当前磁盘判定")
+def when_b9_verify(ctx):
+    from pool_orchestrator import verify
+    ctx["b9_verify_result"] = verify(ctx["b9_verify_plan"], landing_root=ctx["b9_verify_root"])
+
+
+@step("when", r"手工删除落位目录后 verify 重判")
+def when_b9_verify_del(ctx):
+    import shutil as _sh
+    _sh.rmtree(ctx["b9_verify_dest"], ignore_errors=True)
+    from pool_orchestrator import verify
+    ctx["b9_verify_result"] = verify(ctx["b9_verify_plan"], landing_root=ctx["b9_verify_root"])
+
+
+@step("then", r"verify 磁盘模式判定符合预期")
+def then_b9_verify(ctx):
+    v = ctx["b9_verify_result"]
+    assert v["mode"] == "disk", v
+    if ctx.get("_b9_expect_missing"):
+        assert v["ok"] is False and "zeek-zhao/a.git" in v["missing"], v
+    else:
+        assert v["ok"] is True and v["missing"] == [], v
+
+
+@step("given", r"预期 verify 报缺失")
+def given_b9_expect_missing(ctx):
+    ctx["_b9_expect_missing"] = True
+
+
+# ---------- B10：交互重构（清单仓自动生成 + 追加并集 + 五步状态机） ----------
+
+@step("given", r"B10 临时落位根与快照夹具 含组 (.+)")
+def given_b10_fixture(ctx, groups):
+    import tempfile as _tf
+    gs = [g.strip() for g in groups.split(",") if g.strip()]
+    td = _tf.mkdtemp(prefix="b10-mrepo-")
+    snap = {"repositories": [
+        {"path": "%s/r%d" % (g, i), "groups": [g], "image": g,
+         "name": "o/%s-r%d.git" % (g, i)}
+        for g in gs for i in (1, 2)
+    ]}
+    sp = Path(td) / "snap.json"
+    sp.write_text(json.dumps(snap), encoding="utf-8")
+    ctx["b10_root"] = str(Path(td) / "landing")
+    ctx["b10_snap"] = str(sp)
+    ctx["b10_groups"] = gs
+    ctx["b10_td"] = td
+
+
+def _b10_mrepo(ctx, groups):
+    import importlib as _il
+    mod = _il.import_module("pool_manifest_repo")
+    snap = json.loads(Path(ctx["b10_snap"]).read_text(encoding="utf-8"))
+    return mod.ensure_manifest_repo(ctx["b10_root"], groups, snapshot=snap)
+
+
+@step("when", r"生成本地清单仓 选中组 (.+)")
+def when_b10_gen(ctx, groups):
+    ctx["b10_result"] = _b10_mrepo(ctx, [g.strip() for g in groups.split(",") if g.strip()])
+
+
+@step("when", r"追加生成清单仓 选中组 (.+)")
+def when_b10_append(ctx, groups):
+    ctx["b10_result"] = _b10_mrepo(ctx, [g.strip() for g in groups.split(",") if g.strip()])
+
+
+@step("when", r"记录已有分片 (.+) 的 mtime")
+def when_b10_mtime(ctx, group):
+    p = Path(ctx["b10_root"]) / "manifest" / "include" / ("group-%s.xml" % group)
+    ctx["b10_mtime_group"] = group
+    ctx["b10_mtime"] = p.stat().st_mtime_ns if p.exists() else None
+    assert ctx["b10_mtime"] is not None, "分片 %s 不存在" % group
+
+
+@step("then", r"清单仓含 default.xml 与 include 与 remotes 且 git 已初始化")
+def then_b10_layout(ctx):
+    m = Path(ctx["b10_root"]) / "manifest"
+    assert (m / "default.xml").is_file(), "default.xml 缺失"
+    assert (m / "include").is_dir() and (m / "remotes" / "remotes-local.xml").is_file(), "include/remotes 缺失"
+    assert (m / ".git").is_dir(), "清单仓未 git init"
+    assert ctx["b10_result"]["git_init"] is True
+
+
+@step("then", r"default.xml 的 include 行数为 (\d+) 且按组名排序")
+def then_b10_include(ctx, n):
+    import re as _re
+    txt = (Path(ctx["b10_root"]) / "manifest" / "default.xml").read_text(encoding="utf-8")
+    names = _re.findall(r'<include\s+name="include/group-([^"]+)\.xml"', txt)
+    assert len(names) == int(n), "include 行数 %d ≠ %s" % (len(names), n)
+    assert names == sorted(names), "include 未按组名排序: %s" % names
+
+
+@step("then", r"四原名 remote 齐全且无 remote=\"pool\"")
+def then_b10_remotes(ctx):
+    txt = (Path(ctx["b10_root"]) / "manifest" / "default.xml").read_text(encoding="utf-8")
+    for name in ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https"):
+        assert 'name="%s"' % name in txt, "缺 remote %s" % name
+    assert 'remote="pool"' not in txt and 'name="pool"' not in txt, "仍有 remote=pool"
+    assert "file://" in txt and "/.repo/project-objects/" in txt, "fetch 非绝对路径占位"
+
+
+@step("then", r"include 变为 (.+) 且 (.+) 分片 mtime 未变")
+def then_b10_union(ctx, groups, unchanged):
+    gs = [g.strip() for g in groups.split(",") if g.strip()]
+    assert ctx["b10_result"]["groups"] == gs, "并集 %s ≠ %s" % (ctx["b10_result"]["groups"], gs)
+    p = Path(ctx["b10_root"]) / "manifest" / "include" / ("group-%s.xml" % unchanged)
+    assert p.stat().st_mtime_ns == ctx["b10_mtime"], "已有分片 %s 被重写" % unchanged
+    assert unchanged not in ctx["b10_result"]["created_files"] or \
+        ("include/group-%s.xml" % unchanged) not in ctx["b10_result"]["created_files"], \
+        "已有分片被列入新建"
+
+
+@step("then", r"git init 不重复执行且 remotes 不重写")
+def then_b10_idempotent(ctx):
+    assert ctx["b10_result"]["git_init"] is False, "重复运行不应再 git init"
+    assert "remotes/remotes-local.xml" not in ctx["b10_result"]["created_files"], "remotes 被重写"
+
+
+@step("given", r"审视 B10 安装器脚本")
+def given_b10_script(ctx):
+    ctx["b10_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"五步标题齐全且选组为唯一人工步骤")
+def then_b10_five_steps(ctx):
+    s = ctx["b10_sh"]
+    for tag in ("[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"):
+        assert tag in s, "缺步骤标题 %s" % tag
+    assert "唯一需要人工的一步" in s, "选组未标注为唯一人工步骤"
+    assert "pool_manifest_repo.py" in s, "清单仓自动生成未接线"
+
+
+@step("then", r"不含 GitHub URL 输入与 manifest 三问与 owner 特项")
+def then_b10_no_old(ctx):
+    s = ctx["b10_sh"]
+    for bad in ("输入 GitHub URL", "选择 XML 编号", "选择分支编号",
+                "OWNER_PICK", "OWNER_MODE", "MANIFEST_URL", "我的全部仓库"):
+        assert bad not in s, "B10 旧交互残留: %s" % bad
+
+
+@step("given", r"审视 B10 构建侧本地清单渲染")
+def given_b10_gen_view(ctx):
+    ctx["b10_gen"] = (_ROOT / "tools" / "generate" / "generate_manifests.py").read_text(encoding="utf-8")
+
+
+@step("then", r"remotes-local 模板含四原名且无 remote=\"pool\"")
+def then_b10_gen_remotes(ctx):
+    import importlib as _il
+    gm = _il.import_module("generate_manifests")
+    txt = gm.render_remotes_local()
+    for name in ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https"):
+        assert 'name="%s"' % name in txt, "模板缺 remote %s" % name
+    assert 'name="pool"' not in txt, "模板仍含 remote=pool"

@@ -464,7 +464,7 @@ def _restore_one(args, repo):
                     out_dir=args.out, fresh=getattr(args, "fresh", False))
                 last_exc = None
                 break
-            except (EncryptedKeyRequired, RepoNotInManifest) as exc:
+            except (EncryptedKeyRequired, RepoNotInManifest):
                 # P1-1：确定性失败（缺 key / 仓不在清单）重试无意义——立即抛出，不空转 275s。
                 # 上层（单仓/全组/并行）已统一捕获这两类异常并降级跳过，不在这里吞。
                 raise

@@ -40,7 +40,8 @@ DEFAULT_XLSX = PROJECT_ROOT / _CFG_WORKBOOK
 DEFAULT_SNAPSHOT = PROJECT_ROOT / _CFG_SNAPSHOT
 DATA_START_ROW = _CFG_DATA_ROW
 from pool_manifest import render_manifest as _shared_render_manifest  # noqa: E402
-from pool_manifest import render_project  # noqa: E402,F401  (re-export 供既有调用方)
+from pool_manifest import render_project as _render_project  # noqa: E402  (B9-1：别名中转，下行显式导出)
+render_project = _render_project  # B9-1：显式 re-export 供 BDD/既有调用方；pyflakes 不再告警
 INCLUDE_HEADERS = ["manifests/_remotes.xml", "manifests/_base.xml"]  # P2-5：_hooks 名实不符改 _base
 QUICKSTART_EXAMPLES = {
     "manifests/examples/quickstart-https.xml": {
@@ -57,9 +58,12 @@ REPO_COLUMNS = [
     "groups", "linkfiles", "description", "purpose", "contents", "relations",
     "标签分类", "仓库大小(MB)", "suggested_action", "note",
     "image",  # B7-1/D2：机器列（纯生成、禁止人工修改），生成器每次重算覆盖
+    # §1/B9：size 三级语义（measured/estimated/deferred）——size_source 与 size_reason 为人工/测量列
+    "size_source", "size_reason",
 ]
-# B7-1：机器列集合（--writeback 前允许缺失，由 writeback 补齐）
-MACHINE_COLUMNS = {"image"}
+# B7-1 + §1：机器列/新增可缺列集合（--writeback 前允许缺失，由 writeback 补齐）
+# size_source/size_reason 为 §1 新增列，旧工作簿可能尚无，读入时按空串处理。
+MACHINE_COLUMNS = {"image", "size_source", "size_reason"}
 # 三行结构（TSK-009 D-2）：第 1 行表头、第 2 行列说明、第 3 行起数据。
 # DATA_START_ROW 已由 config.yaml 经 pool_config 注入（C-1）。
 REMOTE_COLUMNS = ["platform", "https_url", "git_url", "proxy_https_url"]
@@ -130,15 +134,16 @@ def derive_groups(repo: Dict, self_owner: str) -> List[str]:
 
 
 def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
-    """B0.4 / B7-1 数据门禁。返回 (errors, warnings)。
+    """B0.4 / B7-1 / §1 数据门禁。返回 (errors, warnings)。
 
-    errors（构建中断）：origin 空 / origin 重复且 branch 相同 / path 重复 /
-      image 不在构建矩阵 / 私有仓 image!=private / 公开仓 image==private /
-      每仓至少 1 组 / size 缺失或≤0（B7-1：由 WARN 升为 error）。
-    warnings（不中断）：保留签名兼容；当前无降级项（size 不再降级，绝不编造）。
-
-    B7-1：size 必须真实存在且>0（29 仓经 git/GitHub API 实测补齐），缺失即中断，
-    不再以"平台无 API"为由编造或降级。
+    size 三级语义（§1，替代 B7-1 一刀切 error）：
+      - measured：size>0，真实数值（API 或 clone 实测），直接使用；
+      - estimated：size=0 且 size_source=api-zero（仓库可达但 API 返回 0，不足 1MB），按 1MB 计；
+      - deferred：size=0 且 size_source=deferred 且 size_reason 非空（私有/反爬/超时/不存在复核），
+        构建期 fetch 完用 du -sm 回填，拆分决策以构建期实测为准。
+    红线：size 缺失且 size_source 缺失 → error；deferred 但无 size_reason → error；
+      私有仓 image!=private / 公开仓 image==private → error；每仓至少 1 组 / path 重复 /
+      origin 重复且 branch 相同 → error；微型仓 size=0 → 不再 error。
     """
     errors: List[str] = []
     warnings: List[str] = []
@@ -170,17 +175,29 @@ def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[s
             errors.append("row %d: 私有仓 image 必须为 private，实际 %s" % (i + 1, image))
         if not private and image == IMAGE_PRIVATE:
             errors.append("row %d: 公开仓 image 不得为 private：%s" % (i + 1, origin))
-        # B7-1：每仓至少 1 组（derive_groups 保证 all-empty → other，此处防人工清空）
+        # 每仓至少 1 组（derive_groups 保证 all-empty → other，此处防人工清空）
         if not groups:
             errors.append("row %d: 每仓至少 1 组（groups 为空）：%s" % (i + 1, origin))
-        # B7-1：size 缺失或≤0 → error（不再 WARN）
+        # §1：size 三级语义门禁
         size_raw = r.get("仓库大小(MB)")
         try:
             size = float(size_raw)
         except (TypeError, ValueError):
             size = 0.0
-        if size <= 0:
-            errors.append("row %d: size 缺失或≤0（B7-1 中断）：%s（平台 %s）"
+        source = str(r.get("size_source") or "").strip()
+        reason = str(r.get("size_reason") or "").strip()
+        if size > 0:
+            pass  # measured（或已回填的 deferred）——直接用
+        elif source == "api-zero":
+            pass  # estimated：微型仓 API 返回 0，按 1MB 计（放行）
+        elif source == "deferred":
+            if not reason:
+                errors.append("row %d: size_source=deferred 但缺 size_reason（防无限期挂起）：%s"
+                              % (i + 1, origin))
+            else:
+                warnings.append("size deferred（构建期实测回填）：%s（%s）" % (origin, reason))
+        else:
+            errors.append("row %d: size 缺失/≤0 且 size_source 未标注（§1 中断）：%s（平台 %s）"
                           % (i + 1, origin, r.get("platform", "")))
     return errors, warnings
 
@@ -287,7 +304,9 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
 
         ws = wb["repos"]
         header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
-        missing = [c for c in REPO_COLUMNS if c not in header]
+        # §1：size_source/size_reason 为可选列（旧表可无，缺省视为未标注 -> data_gate 判定）。
+        OPTIONAL_COLUMNS = {"size_source", "size_reason"}
+        missing = [c for c in REPO_COLUMNS if c not in header and c not in OPTIONAL_COLUMNS]
         if missing:
             if allow_missing_machine_cols and all(c in MACHINE_COLUMNS for c in missing):
                 # B7-1：仅允许缺 image 机器列（writeback 前首次读入），人工列缺失仍报错
@@ -364,6 +383,8 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                 "仓库大小(MB)": cells["仓库大小(MB)"],
                 "suggested_action": cells["suggested_action"],
                 "note": cells["note"],
+                "size_source": cells.get("size_source", ""),  # §1：measured/estimated/deferred
+                "size_reason": cells.get("size_reason", ""),  # §1：deferred 原因
                 "_row": row_no,
             })
         if errors:
@@ -501,20 +522,24 @@ def render_remotes(config: Dict) -> str:
 
 
 def render_remotes_local() -> str:
-    """B0.6/D10/D11：本地 mirror remote —— fetch=file://<mirror>/.repo/project-objects。
+    """B10/P1-2：本地清单 remote 模板——四个原名（github/gitee/gitlab/yoctoproject）。
 
-    <mirror> 由消费侧落位时按本地路径注入；此处产出模板（名字 pool，sync-j 取配置）。
+    fetch 用 `file://.repo/project-objects/` 占位；消费侧 / pool_manifest_repo 生成时注入
+    绝对路径（<landing>/.repo/project-objects/）。禁止 remote="pool"（B7-4/B10 红线）。
     与 remotes-public.xml 唯一差异即 fetch 指向本地 project-objects。
     """
-    return "\n".join([
+    names = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
+    lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<!-- 本地 mirror remote（D10/D11）：消费侧把 fetch 前缀替换为本机 mirror 根 -->',
+        '<!-- 本地 mirror remote（B10/P1-2）：四原名，fetch 绝对路径由生成时注入，非 remote="pool" -->',
         '<manifest>',
-        '    <remote name="pool" fetch="file://.repo/project-objects" />',
-        '    <default remote="pool" sync-j="%d" />' % _CFG_SYNC_J,
-        '</manifest>',
-        '',
-    ])
+    ]
+    for name in names:
+        lines.append('    <remote name="%s" fetch="file://.repo/project-objects/" />' % name)
+    lines.append('    <default remote="%s" sync-j="%d" />' % (names[0], _CFG_SYNC_J))
+    lines.append('</manifest>')
+    lines.append('')
+    return "\n".join(lines)
 
 
 def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
@@ -592,7 +617,7 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
 
     # D12/B0.6：default.xml 仅放 include（remotes-public + 全部 group 分片）；
     # default-local.xml 只差 remotes include 一行（指向 remotes-local）。
-    group_includes = [f"remotes/remotes-public.xml"] + [
+    group_includes = ["remotes/remotes-public.xml"] + [
         f"include/group-{g}.xml" for g in sorted(by_group)
     ]
     local_includes = ["remotes/remotes-local.xml"] + [
@@ -607,6 +632,7 @@ SNAPSHOT_REPO_ORDER = [
     "name", "path", "branch", "platform", "仓库属性", "topic", "language",
     "groups", "linkfiles", "description", "purpose", "contents", "relations",
     "标签分类", "仓库大小(MB)", "suggested_action", "note", "image",
+    "size_source", "size_reason",  # §1：size 三级语义（measured/estimated/deferred）
 ]
 
 

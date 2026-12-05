@@ -202,6 +202,37 @@ def snapshot_groups(snapshot_path):
     return sorted(groups)
 
 
+def snapshot_group_menu(snapshot_path):
+    """B10/[4/5]：从快照派生选组菜单数据。
+
+    返回 {group: {"repos": 仓数, "size_mb": 估算体积, "private": 含私有仓数}}。
+    体积来自「仓库大小(MB)」求和；deferred 仓按 0 计（体积未知，不编造）。
+    快照不可读 → {}（installer 回退只显示仓数）。
+    """
+    import json
+    from pathlib import Path as _Path
+    try:
+        data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    menu = {}
+    for r in data.get("repositories", []):
+        private = str(r.get("仓库属性", "")).strip() == "private"
+        for g in (r.get("groups") or []):
+            g = str(g).strip()
+            if not g:
+                continue
+            item = menu.setdefault(g, {"repos": 0, "size_mb": 0.0, "private": 0})
+            item["repos"] += 1
+            if private:
+                item["private"] += 1
+            try:
+                item["size_mb"] += float(r.get("仓库大小(MB)") or 0)
+            except (TypeError, ValueError):
+                pass
+    return menu
+
+
 def group_menu(listing):
     """组编号菜单：'N) 组（M 仓）'，顺序与 listing 键序一致。"""
     if isinstance(listing, dict):

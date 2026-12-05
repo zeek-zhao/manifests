@@ -30,11 +30,9 @@ _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
 # --- end bootstrap ---
 import argparse
 import json
-import os
 import sys
 import time
 import urllib.request
-from datetime import datetime, timezone  # noqa: F401  (reserved for report extensions)
 from pathlib import Path
 
 import openpyxl

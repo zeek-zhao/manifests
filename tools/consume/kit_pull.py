@@ -36,6 +36,35 @@ def _manifest(repo_path, ref, tok):
     return http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok, accept=_ACCEPT)
 
 
+def _resolve_manifest(image_ref):
+    """解析 kit 引用 → (repo_path, ref, tok, manifest)；索引清单取唯一非 unknown 平台层。"""
+    if "/" not in image_ref.rsplit(":", 1)[0]:
+        _owner_repo = IMAGE_REPO.rsplit("/", 1)[0]  # ghcr.io/<owner>
+        image_ref = _owner_repo + "/" + image_ref
+    repo_path = image_ref.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[-1]
+    ref = image_ref.rsplit(":", 1)[1]
+    tok, _mode = ghcr_token(repo_path)
+    man = _manifest(repo_path, ref, tok)
+    if "manifests" in man:
+        cand = [m for m in man["manifests"]
+                if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
+        if len(cand) != 1:
+            raise RuntimeError("kit 镜像 index 无法唯一定位目标 manifest（%d 候选）" % len(cand))
+        man = _manifest(repo_path, cand[0]["digest"], tok)
+    return repo_path, ref, tok, man
+
+
+def kit_digest(image_ref: str) -> str:
+    """B9-4/P0-8：远程 kit 内容的稳定 digest（层 digest 列表的 sha256）。
+
+    installer 复用本地缓存前用它比对 .kit-digest，不一致即重取——
+    杜绝老 pool-tools 被静默复用（kit 缓存只查文件存在 + checksums 仅警告）。
+    """
+    _repo, _ref, _tok, man = _resolve_manifest(image_ref)
+    layer_digests = "|".join(str(l.get("digest", "")) for l in man.get("layers", []))
+    return hashlib.sha256(layer_digests.encode("utf-8")).hexdigest()
+
+
 def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
     """从 kit 镜像解包 /kit/ 内容到 dest，返回解出的文件名列表。"""
     if "/" not in image_ref.rsplit(":", 1)[0]:
@@ -107,8 +136,16 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
 
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
+    # B9-4/P0-8：`--digest <ref>` 仅打印远程 kit digest（供 installer 比对缓存版本）。
+    if len(argv) == 2 and argv[0] == "--digest":
+        try:
+            print(kit_digest(argv[1]))
+            return 0
+        except Exception as exc:
+            print("kit digest 获取失败：%s: %s" % (type(exc).__name__, exc), file=sys.stderr)
+            return 1
     if len(argv) != 2:
-        print("用法: python3 kit_pull.py <image-ref> <dest-dir>", file=sys.stderr)
+        print("用法: python3 kit_pull.py <image-ref> <dest-dir> | --digest <image-ref>", file=sys.stderr)
         return 2
     try:
         files = pull_kit(argv[0], argv[1])

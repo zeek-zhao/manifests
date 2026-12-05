@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 import json
 import os
+import sys  # B9-1/P0-1：kit_executor_factory 用 sys.executable；此前仅 import sys as _bootstrap_sys 导致 NameError
 
 
 def _origin(repo: Dict) -> str:
@@ -111,8 +112,37 @@ def render_plan_text(plan_data: Dict) -> str:
             image, mb, len(plan_data.get("images", {}).get(image, []))))
     lines.append("总体积: %.1f MB" % plan_data.get("total_volume_mb", 0))
     lines.append("是否需要私钥: %s" % ("是（含私有仓，一次询问 key）" if plan_data.get("need_key") else "否（全公开仓，无需 key）"))
-    lines.append("落位目录: %s" % plan_data.get("landing_root", "mirror"))
+    # B9-1：计划输出里的落位目录必须是 resolve 后的绝对路径（纯 plan() 的 landing_root 保留原值兼容 BDD）。
+    _lr = str(plan_data.get("landing_root", "mirror"))
+    try:
+        _lr = str(Path(_lr).expanduser().resolve())
+    except (OSError, RuntimeError):
+        pass
+    lines.append("落位目录: %s" % _lr)
     return "\n".join(lines)
+
+
+def write_local_manifest(plan_data: Dict) -> Optional[str]:
+    """B9-2/P0-6：apply 后接线生成本地清单 + repo 铺清单仓。
+
+    - <landing_root>/local-manifest.xml：四个原名 remote 的 fetch 全指向
+      file://<abs landing_root>/.repo/project-objects，绝不再产出 remote="pool"。
+    - <landing_root>/.repo/manifests/：铺一份清单仓副本，保证 ③ repo init --reference 可用。
+    返回 local-manifest.xml 绝对路径；失败由调用方感知（不让假 executor 测试静默崩）。
+    """
+    from pool_mirror import render_local_manifest, LOCAL_REMOTE_NAMES
+    root = Path(str(plan_data.get("landing_root") or "mirror")).expanduser().resolve()
+    fetch_base = "file://%s/.repo/project-objects" % root
+    xml_text = render_local_manifest(plan_data.get("origins", []), fetch_base=fetch_base,
+                                     remotes=LOCAL_REMOTE_NAMES)
+    out = root / "local-manifest.xml"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(xml_text, encoding="utf-8")
+    # repo 铺清单仓：把 local-manifest.xml 复制为 default.xml，保证 repo init -m/-u 可用。
+    manifests_dir = root / ".repo" / "manifests"
+    manifests_dir.mkdir(parents=True, exist_ok=True)
+    (manifests_dir / "default.xml").write_text(xml_text, encoding="utf-8")
+    return str(out)
 
 
 def apply(plan_data: Dict, executor: Callable[[str, List[str], bool], None]) -> List[str]:
@@ -131,13 +161,38 @@ def apply(plan_data: Dict, executor: Callable[[str, List[str], bool], None]) -> 
     return done
 
 
-def verify(plan_data: Dict, landed_origins: Iterable[str]) -> Dict:
-    """B4.1/B6：校验阶段——已落位 origin 覆盖计划集合；返回完整性报告。"""
+def verify(plan_data: Dict, landed_origins: Iterable[str] = None,
+           landing_root: Optional[str] = None) -> Dict:
+    """B4.1/B6 + B9-3/P0-7：校验阶段。
+
+    - 传 landing_root（run 真实链路）：stat 磁盘真校验——每个计划 origin 必须有
+      <landing_root>/.repo/project-objects/<owner>/<repo>.git/HEAD 且 git rev-parse HEAD 成功，
+      任一缺失/不可解析即 ok=false 并列入 missing（B9-6 删落位目录回归用例）。
+    - 不传 landing_root（CLI verify 子命令 / 假 executor BDD）：退回集合覆盖判定，
+      保持向后兼容，绝不拿计划自证计划冒充真校验。
+    """
     want = set(plan_data.get("origins", []))
+    if landing_root is not None:
+        from pool_mirror import project_objects_path
+        from pool_restore import _git_head
+        root = str(landing_root)
+        missing, checked = [], 0
+        for origin in sorted(want):
+            dest = Path(project_objects_path(root, origin))
+            head_file = dest / "HEAD"
+            if not head_file.is_file():
+                missing.append(origin)
+                continue
+            if not _git_head(dest):  # HEAD 存在但 git rev-parse 失败 → 视为未落位
+                missing.append(origin)
+                continue
+            checked += 1
+        return {"ok": not missing, "planned": len(want), "landed": checked,
+                "missing": missing, "mode": "disk", "landing_root": root}
     got = set(landed_origins or [])
     missing = sorted(want - got)
     return {"ok": not missing, "planned": len(want), "landed": len(got & want),
-            "missing": missing}
+            "missing": missing, "mode": "claim"}
 
 
 # ---- B7-3：apply 可重放/可续跑 + .pool-state.json 状态缓存 ----
@@ -209,12 +264,14 @@ def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], Non
 
 def run(groups: Iterable[str], snapshot_path: str,
         executor: Callable[[str, List[str], bool], None],
-        landing_root: str = "mirror", verify_only: bool = False) -> Dict:
-    """B7-3：installer 主链路 plan→apply→verify 的高层编排（零网络，executor 注入）。
+        landing_root: str = "mirror", verify_only: bool = False,
+        disk_verify: bool = True) -> Dict:
+    """B7-3 + B9-3/P0-7：installer 主链路 plan→apply→verify 的高层编排。
 
     - plan：从快照零下载生成计划；
     - apply：apply_cached 逐镜像落位（命中 PoolState 跳过，可重放/续跑）；
-    - verify：已落位 origin 集合 vs 计划集合，缺漏不得宣告完成。
+    - verify：默认 stat 磁盘真校验（disk_verify=True）；noop 离线演练可传 False 走 claim。
+      删掉 landed=set(plan origins) 自证——绝不拿计划证明计划。
     """
     data = json_load(snapshot_path)
     plan_data = plan(groups, data.get("repositories", []), landing_root=landing_root)
@@ -223,9 +280,14 @@ def run(groups: Iterable[str], snapshot_path: str,
     applied = {"done": [], "skipped": [], "state": state}
     if not verify_only:
         applied = apply_cached(plan_data, executor, state, landing_root)
-    landed = set(plan_data.get("origins", []))  # executor 成功即视为落位（真实 executor 可覆写）
-    vp = verify(plan_data, landed)
+    # B9-2/P0-6：apply 结束后接线生成本地清单（② 本地清单永远生成）+ repo 铺清单仓。
+    local_manifest = write_local_manifest(plan_data)
+    if disk_verify:
+        vp = verify(plan_data, landing_root=landing_root)  # B9-3/P0-7：真 stat 磁盘
+    else:
+        vp = verify(plan_data, plan_data.get("origins", []))  # noop 演练：claim 模式
     return {"plan": plan_data, "apply": applied, "verify": vp,
+            "local_manifest": local_manifest,
             "ok": vp["ok"] and not vp["missing"]}
 
 
@@ -238,26 +300,28 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
     import subprocess
 
     py = sys.executable
-    mirror_py = str(Path(tools_dir) / "pool_mirror.py")
+    # B9-1/P0-2：tools_dir 允许相对，进入前 resolve 一次；脚本与 cwd 统一用同一绝对目录，
+    # 杜绝 cwd=相对 + 相对脚本名叠加成 pool-tools/pool-tools/pool_mirror.py 的路径双写。
+    tools_abs = str(Path(tools_dir).resolve())
+    mirror_py = str(Path(tools_abs) / "pool_mirror.py")
+    landing_abs = str(Path(landing_root).resolve())
 
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
         ref = "manifests:" + image  # B7-5 短名归一在 pool_restore._full 完成
         cmd = [py, mirror_py, "--image", ref, "--meta", ref + "-meta",
-               "--mirror-root", landing_root]
+               "--mirror-root", landing_abs]
         if need_key and key_file:
             cmd += ["--key", key_file]
         if decoder:
             cmd += ["--decoder", decoder]
         print("apply[%s]: %s" % (image, " ".join(cmd)), flush=True)
-        subprocess.run(cmd, check=True, cwd=tools_dir)
+        subprocess.run(cmd, check=True, cwd=tools_abs)
 
     return _exec
 
 
 def main(argv=None):
     import argparse
-    import json
-    import subprocess
     p = argparse.ArgumentParser(description="B4/B7-3 编排三段（plan 零下载 / apply / verify / run）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -309,8 +373,9 @@ def main(argv=None):
             executor = kit_executor_factory(args.tools_dir, args.landing_root,
                                             args.key, args.decoder)
         result = run(groups, args.snapshot, executor,
-                     landing_root=args.landing_root, verify_only=args.verify_only)
-        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "ok")},
+                     landing_root=args.landing_root, verify_only=args.verify_only,
+                     disk_verify=(args.executor != "noop"))  # B9-3：noop 演练不 stat 磁盘
+        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "ok")},
                          ensure_ascii=False, indent=2))
         return 0 if result["ok"] else 3
     return 0

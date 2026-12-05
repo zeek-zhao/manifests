@@ -64,19 +64,21 @@ repo sync -c -j30 sample/docker-sample  # 只同步指定项目
 
 ## 4. 本地清单离线同步
 
-一键还原落位后会在 `mirror/` 生成 `default-local.xml`（远端指向本地 `file://`）。本地清单初始化**必须**带 `--no-clone-bundle`，避免 `repo` 尝试下载 bundle：
+一键还原（选组一次、零 URL）后，落位根默认是项目根的 `./.repo-mirror/`（`--landing-root` 可改，须在 kit 解包目录之外）。选完组会自动在该目录生成可被 `repo init -u file://...` 使用的**本地清单仓** `./.repo-mirror/manifest/`（`default.xml` + `include/group-<组>.xml` + `remotes/remotes-local.xml`，四个原名 remote 的 fetch 由生成时注入为绝对路径）。再次运行选其它组时对 `default.xml` 的 include 做并集追加，已有分片不动。
+
+本地清单初始化**必须**带 `--no-clone-bundle`，避免 `repo` 尝试下载 bundle：
 
 ```bash
 cd "$tmpdir"
-repo init -u file://$HOME/mirror/.repo/manifests -b main \
-  -m default-local.xml --no-clone-bundle
+repo init -u file://$PWD/.repo-mirror/manifest -m default.xml \
+  --reference=$PWD/.repo-mirror/.repo/project-objects --no-clone-bundle
 repo sync -c -j$(nproc)
 
-# 单仓也可直接本地克隆
-git clone file://$HOME/mirror/<owner>/<repo>.git
+# 单仓也可直接本地克隆（裸仓真身在 .repo/project-objects/<owner>/<repo>.git）
+git clone file://$PWD/.repo-mirror/.repo/project-objects/<owner>/<repo>.git
 ```
 
-> 初次用本地清单走 `--reference` 复用最小骨架，更新用本地清单 + 本地远端，两者共用同一份项目分片，不需要维护两套。
+> 初次走 `--reference` 复用最小骨架，更新用本地清单 + 本地远端，两者共用同一份项目分片，不需要维护两套。清单仓路径只有 `./.repo-mirror/manifest/` 一处（`default.xml`，不是旧的 `default-local.xml`）。
 
 ## 5. 常用命令
 

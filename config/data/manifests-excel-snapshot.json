@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:980b69acfe7d5ed33e0334f0be217e9019877aa741e2a65fbcb700a79ecc4b3d",
-  "generated_at": "2026-12-05T03:18:14Z",
+  "source_digest": "sha256:cdc6faf454c962a3afd95f47ef7e2c43beb0260f440a500d066dc295d7d073af",
+  "generated_at": "2026-12-05T09:29:02Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -22,7 +22,9 @@
       "仓库大小(MB)": "46.8",
       "suggested_action": "",
       "note": "",
-      "image": "esp"
+      "image": "esp",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "100askTeam/100ask_imx6ull_NoosProgramProject.git",
@@ -44,7 +46,9 @@
       "仓库大小(MB)": "6.9",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "Embedfire/embed_linux_tutorial.git",
@@ -66,7 +70,9 @@
       "仓库大小(MB)": "258.3",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "100askTeam/STM32MP157-M4_Examples.git",
@@ -88,7 +94,9 @@
       "仓库大小(MB)": "82.3",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "xiebaoyou/linux-2.6.12.git",
@@ -110,29 +118,9 @@
       "仓库大小(MB)": "51.3",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
-    },
-    {
-      "name": "AllOpenOS/linux0.11_note.git",
-      "path": "linux/kernel/linux0.11_note",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "linux",
-      "language": "c/c++",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "Linux 0.11 内核中文注释与笔记",
-      "purpose": "内核入门阅读（最小完整内核）",
-      "contents": "注释源码+读书笔记",
-      "relations": "衔接 linux-2.6.12；flash-linux0.11-talk（GitHub）为同主题讲解",
-      "标签分类": "学习与示例",
-      "仓库大小(MB)": "",
-      "suggested_action": "",
-      "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "weidongshan/Buildroot.git",
@@ -154,7 +142,9 @@
       "仓库大小(MB)": "11.3",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "100askTeam/lv_100ask_modules.git",
@@ -173,10 +163,12 @@
       "contents": "可复用 LVGL 控件/页面模块",
       "relations": "与 DBoS-Desktop 同作者生态（嵌入式 GUI）",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "0",
+      "仓库大小(MB)": "1",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "api-zero",
+      "size_reason": "API size=0 micro repo, clone --bare verified: 9 commits/≈160KB"
     },
     {
       "name": "kuangyufei/kernel_liteos_a_note.git",
@@ -198,7 +190,9 @@
       "仓库大小(MB)": "278.8",
       "suggested_action": "",
       "note": "",
-      "image": "openharmony"
+      "image": "openharmony",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "openatom-university/openharmony-oer.git",
@@ -220,7 +214,9 @@
       "仓库大小(MB)": "817.3",
       "suggested_action": "",
       "note": "",
-      "image": "openharmony"
+      "image": "openharmony",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "weidongshan/qemu.git",
@@ -242,7 +238,9 @@
       "仓库大小(MB)": "44.9",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "cocowts/DBoS-Desktop.git",
@@ -264,7 +262,9 @@
       "仓库大小(MB)": "14.9",
       "suggested_action": "",
       "note": "",
-      "image": "qt"
+      "image": "qt",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "feiyangqingyun/QWidgetDemo.git",
@@ -286,7 +286,9 @@
       "仓库大小(MB)": "169.1",
       "suggested_action": "",
       "note": "",
-      "image": "qt"
+      "image": "qt",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "feiyangqingyun/qtkaifajingyan.git",
@@ -308,7 +310,9 @@
       "仓库大小(MB)": "622.5",
       "suggested_action": "",
       "note": "",
-      "image": "qt"
+      "image": "qt",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "100askTeam/awesome-raspberrypipico.git",
@@ -327,10 +331,12 @@
       "contents": "教程/项目链接清单",
       "relations": "与 pico-micropython 配套",
       "标签分类": "嵌入式与驱动",
-      "仓库大小(MB)": "0",
+      "仓库大小(MB)": "1",
       "suggested_action": "",
       "note": "",
-      "image": "raspberrypi"
+      "image": "raspberrypi",
+      "size_source": "api-zero",
+      "size_reason": "API size=0 micro repo, clone --bare verified: 6 commits/≈160KB"
     },
     {
       "name": "weidongshan/pico-micropython.git",
@@ -352,7 +358,9 @@
       "仓库大小(MB)": "2",
       "suggested_action": "",
       "note": "",
-      "image": "raspberrypi"
+      "image": "raspberrypi",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ApolloAuto/apollo.git",
@@ -374,7 +382,9 @@
       "仓库大小(MB)": "3312.8",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zhengqingya/docker-compose.git",
@@ -396,7 +406,9 @@
       "仓库大小(MB)": "203.3",
       "suggested_action": "",
       "note": "",
-      "image": "tools"
+      "image": "tools",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "chenxuan520/vim-fast.git",
@@ -418,7 +430,9 @@
       "仓库大小(MB)": "3.5",
       "suggested_action": "",
       "note": "",
-      "image": "tools"
+      "image": "tools",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "Junvary/gin-quasar-admin.git",
@@ -440,7 +454,9 @@
       "仓库大小(MB)": "22.1",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "crudapi/crudapi-admin-web.git",
@@ -462,7 +478,9 @@
       "仓库大小(MB)": "2.5",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "pengxiaotian/datav-vue.git",
@@ -484,7 +502,9 @@
       "仓库大小(MB)": "103",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "vform666/variant-form.git",
@@ -506,7 +526,9 @@
       "仓库大小(MB)": "1.5",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "MTrun/vue-big-screen-plugin.git",
@@ -528,7 +550,9 @@
       "仓库大小(MB)": "3.4",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "x-extends/vxe-table.git",
@@ -550,7 +574,9 @@
       "仓库大小(MB)": "247.2",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "AngelLiang/ESP8266-Demos.git",
@@ -572,7 +598,9 @@
       "仓库大小(MB)": "1.3",
       "suggested_action": "",
       "note": "",
-      "image": "esp"
+      "image": "esp",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "sunym1993/flash-linux0.11-talk.git",
@@ -594,7 +622,9 @@
       "仓库大小(MB)": "180",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "armink/EasyLogger.git",
@@ -616,7 +646,9 @@
       "仓库大小(MB)": "3.4",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "abumq/easyloggingpp.git",
@@ -638,7 +670,9 @@
       "仓库大小(MB)": "30.3",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "gabime/spdlog.git",
@@ -660,7 +694,9 @@
       "仓库大小(MB)": "42.1",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "Fibird/spdlog_demo.git",
@@ -679,10 +715,12 @@
       "contents": "示例代码",
       "relations": "依赖 spdlog",
       "标签分类": "C++工具与桌面",
-      "仓库大小(MB)": "0",
+      "仓库大小(MB)": "1",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "api-zero",
+      "size_reason": "API size=0 micro repo, clone --bare verified: 1 commit/≈128KB"
     },
     {
       "name": "facontidavide/PlotJuggler.git",
@@ -704,7 +742,9 @@
       "仓库大小(MB)": "102.1",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ros-visualization/rqt_plot.git",
@@ -726,7 +766,9 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ros/rosconsole.git",
@@ -748,7 +790,9 @@
       "仓库大小(MB)": "7.1",
       "suggested_action": "",
       "note": "",
-      "image": "log"
+      "image": "log",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "huchunxu/ros_21_tutorials.git",
@@ -770,7 +814,9 @@
       "仓库大小(MB)": "53.5",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "huchunxu/ros_exploring.git",
@@ -792,7 +838,9 @@
       "仓库大小(MB)": "147.2",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ROBOTIS-GIT/DynamixelSDK.git",
@@ -814,7 +862,9 @@
       "仓库大小(MB)": "28.3",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ROBOTIS-GIT/hls_lfcd_lds_driver.git",
@@ -836,7 +886,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ROBOTIS-GIT/turtlebot3_msgs.git",
@@ -858,7 +910,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ROBOTIS-GIT/turtlebot3_simulations.git",
@@ -880,7 +934,9 @@
       "仓库大小(MB)": "42.4",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ros2/demos.git",
@@ -902,7 +958,9 @@
       "仓库大小(MB)": "5.8",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ros2/examples.git",
@@ -924,7 +982,9 @@
       "仓库大小(MB)": "1.9",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "6-robot/wpr_simulation.git",
@@ -946,7 +1006,9 @@
       "仓库大小(MB)": "7.5",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "6-robot/wpb_home.git",
@@ -968,7 +1030,9 @@
       "仓库大小(MB)": "6.9",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "6-robot/wpb_cv.git",
@@ -990,7 +1054,9 @@
       "仓库大小(MB)": "14.4",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "kkmd66/ZZX_RUN.git",
@@ -1012,7 +1078,9 @@
       "仓库大小(MB)": "3.7",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "t-thanh/autoware2020-course.git",
@@ -1034,7 +1102,9 @@
       "仓库大小(MB)": "232.6",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "autowarefoundation/autoware.git",
@@ -1056,7 +1126,9 @@
       "仓库大小(MB)": "2.4",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ChenJiahao031008/Autodrive_Toolchain.git",
@@ -1078,7 +1150,9 @@
       "仓库大小(MB)": "142.1",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "youngyangyang04/PowerVim.git",
@@ -1100,7 +1174,9 @@
       "仓库大小(MB)": "6",
       "suggested_action": "",
       "note": "",
-      "image": "tools"
+      "image": "tools",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "dongwa/quasar-tutorial.git",
@@ -1122,7 +1198,9 @@
       "仓库大小(MB)": "0.7",
       "suggested_action": "",
       "note": "",
-      "image": "vue"
+      "image": "vue",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "firefly-linux/u-boot.git",
@@ -1144,7 +1222,9 @@
       "仓库大小(MB)": "142",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "firefly-linux/docs-soc_internal.git",
@@ -1166,7 +1246,9 @@
       "仓库大小(MB)": "",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "deferred",
+      "size_reason": "gitlab repo reachable HTTP200, API size unavailable; build-time du -sm"
     },
     {
       "name": "firefly-linux/buildroot.git",
@@ -1188,7 +1270,9 @@
       "仓库大小(MB)": "534",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "firefly-linux/manifests.git",
@@ -1210,7 +1294,9 @@
       "仓库大小(MB)": "0.8",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "firefly-linux/docs.git",
@@ -1232,7 +1318,9 @@
       "仓库大小(MB)": "",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "deferred",
+      "size_reason": "gitlab repo reachable HTTP200, API size unavailable; build-time du -sm"
     },
     {
       "name": "firefly-linux/firmware_doc.git",
@@ -1254,7 +1342,9 @@
       "仓库大小(MB)": "0.2",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "firefly-linux/kernel.git",
@@ -1276,7 +1366,9 @@
       "仓库大小(MB)": "",
       "suggested_action": "",
       "note": "",
-      "image": "rk"
+      "image": "rk",
+      "size_source": "deferred",
+      "size_reason": "gitlab repo reachable HTTP200, API size unavailable; build-time du -sm"
     },
     {
       "name": "wsdjeg/vim-galore-zh_cn.git",
@@ -1298,7 +1390,9 @@
       "仓库大小(MB)": "",
       "suggested_action": "",
       "note": "",
-      "image": "tools"
+      "image": "tools",
+      "size_source": "deferred",
+      "size_reason": "gitlab anti-crawl 403, pending gitlab token; build-time du -sm"
     },
     {
       "name": "poky.git",
@@ -1320,7 +1414,9 @@
       "仓库大小(MB)": "247.2",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "poky-contrib.git",
@@ -1342,7 +1438,9 @@
       "仓库大小(MB)": "642.2",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "yocto-docs.git",
@@ -1364,7 +1462,9 @@
       "仓库大小(MB)": "116",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "meta-yocto.git",
@@ -1386,7 +1486,9 @@
       "仓库大小(MB)": "4.2",
       "suggested_action": "",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ChunelFeng/CGraph.git",
@@ -1408,7 +1510,9 @@
       "仓库大小(MB)": "6.6",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ChunelFeng/CThreadPool.git",
@@ -1430,7 +1534,9 @@
       "仓库大小(MB)": "0.2",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "tangtangcoding/C-C-.git",
@@ -1452,7 +1558,9 @@
       "仓库大小(MB)": "2",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "ttroy50/cmake-examples.git",
@@ -1474,7 +1582,9 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "jacking75/examples_CMake.git",
@@ -1496,7 +1606,9 @@
       "仓库大小(MB)": "1.4",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "bazelbuild/examples.git",
@@ -1518,7 +1630,9 @@
       "仓库大小(MB)": "3.3",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/manifests.git",
@@ -1540,7 +1654,9 @@
       "仓库大小(MB)": "1.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/nas-server.git",
@@ -1562,7 +1678,9 @@
       "仓库大小(MB)": "0.2",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/PromWatch.git",
@@ -1584,7 +1702,9 @@
       "仓库大小(MB)": "0.2",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/fron-backframe.git",
@@ -1607,7 +1727,9 @@
       "仓库大小(MB)": "2.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/fron-backframe-refactor.git",
@@ -1629,7 +1751,9 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/FlexDev-Ent.git",
@@ -1651,7 +1775,9 @@
       "仓库大小(MB)": "1.6",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/jenkins.git",
@@ -1673,7 +1799,9 @@
       "仓库大小(MB)": "3.4",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/package-manager.git",
@@ -1695,7 +1823,9 @@
       "仓库大小(MB)": "12.7",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/linux-driver.git",
@@ -1718,7 +1848,9 @@
       "仓库大小(MB)": "2.8",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/free-rtos-demo.git",
@@ -1741,7 +1873,9 @@
       "仓库大小(MB)": "1.8",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/qt-learn-code.git",
@@ -1764,7 +1898,9 @@
       "仓库大小(MB)": "40.6",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ros.git",
@@ -1787,7 +1923,9 @@
       "仓库大小(MB)": "18.7",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/frobot.git",
@@ -1810,7 +1948,9 @@
       "仓库大小(MB)": "37.4",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/devops.git",
@@ -1832,7 +1972,9 @@
       "仓库大小(MB)": "155.3",
       "suggested_action": "待确认：无 README，补充说明或并入 orgflow 体系",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/poky.git",
@@ -1854,7 +1996,9 @@
       "仓库大小(MB)": "2.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/obsidian.git",
@@ -1876,7 +2020,9 @@
       "仓库大小(MB)": "31.3",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/attachments.git",
@@ -1898,7 +2044,9 @@
       "仓库大小(MB)": "37.1",
       "suggested_action": "待确认：附件多为个人内容，考虑转私有",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/obsidian.git",
@@ -1920,7 +2068,9 @@
       "仓库大小(MB)": "31.3",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/obsidian-sample.git",
@@ -1942,7 +2092,9 @@
       "仓库大小(MB)": "33.3",
       "suggested_action": "保留",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/database-sample.git",
@@ -1965,7 +2117,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/vue-sample.git",
@@ -1988,7 +2142,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/rust-sample.git",
@@ -2010,7 +2166,9 @@
       "仓库大小(MB)": "0.7",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/standard-version.git",
@@ -2033,7 +2191,9 @@
       "仓库大小(MB)": "0",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "deferred",
+      "size_reason": "private repo: anonymous ls-remote requires auth; build-time du -sm"
     },
     {
       "name": "zeek-zhao/base-sample.git",
@@ -2055,7 +2215,9 @@
       "仓库大小(MB)": "0.7",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/python-sample.git",
@@ -2077,7 +2239,9 @@
       "仓库大小(MB)": "0.4",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/go-sample.git",
@@ -2099,7 +2263,9 @@
       "仓库大小(MB)": "23.5",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/java-sample.git",
@@ -2121,7 +2287,9 @@
       "仓库大小(MB)": "64.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-knowledge.git",
@@ -2144,7 +2312,9 @@
       "仓库大小(MB)": "0.6",
       "suggested_action": "待确认：定位待明确",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/jenkins-shared-library.git",
@@ -2167,7 +2337,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/cpp-sample.git",
@@ -2189,7 +2361,9 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/LanguageLearning.git",
@@ -2211,7 +2385,9 @@
       "仓库大小(MB)": "235.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/product-sample.git",
@@ -2231,10 +2407,12 @@
       "contents": "产品 idea 原型",
       "relations": "sample 轨道；独立产品线（kuaidian/linkManager/WorthTrack）的孵化区",
       "标签分类": "学习与示例",
-      "仓库大小(MB)": "0",
+      "仓库大小(MB)": "1",
       "suggested_action": "保留",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "api-zero",
+      "size_reason": "API size=0 micro repo, clone --bare verified: 1 commit/≈128KB"
     },
     {
       "name": "zeek-zhao/docker-sample.git",
@@ -2274,7 +2452,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/src800-bootloader.git",
@@ -2296,7 +2476,9 @@
       "仓库大小(MB)": "11.7",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/alpu.git",
@@ -2319,7 +2501,9 @@
       "仓库大小(MB)": "",
       "suggested_action": "待确认：gitee 条目，未纳入本次 GitHub 盘点",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "deferred",
+      "size_reason": "gitee anti-crawl 403, pending gitee token; build-time du -sm"
     },
     {
       "name": "zeek-zhao/ai-obsidian.git",
@@ -2342,7 +2526,9 @@
       "仓库大小(MB)": "34",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/hexo-engine.git",
@@ -2365,7 +2551,9 @@
       "仓库大小(MB)": "3",
       "suggested_action": "保留",
       "note": "",
-      "image": "blog"
+      "image": "blog",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/zeek-zhao.github.io.git",
@@ -2388,7 +2576,9 @@
       "仓库大小(MB)": "25.9",
       "suggested_action": "保留",
       "note": "",
-      "image": "blog"
+      "image": "blog",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/PagePipe.git",
@@ -2411,7 +2601,9 @@
       "仓库大小(MB)": "0",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "deferred",
+      "size_reason": "private repo: anonymous ls-remote requires auth; build-time du -sm"
     },
     {
       "name": "zeek-zhao/meetnote.git",
@@ -2434,7 +2626,9 @@
       "仓库大小(MB)": "4",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-workflow.git",
@@ -2457,7 +2651,9 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/kuaidian.git",
@@ -2480,7 +2676,9 @@
       "仓库大小(MB)": "1.4",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/linkManager.git",
@@ -2503,7 +2701,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/WorthTrack.git",
@@ -2526,7 +2726,9 @@
       "仓库大小(MB)": "0.9",
       "suggested_action": "保留",
       "note": "",
-      "image": "app"
+      "image": "app",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/orgflow-devops.git",
@@ -2549,7 +2751,9 @@
       "仓库大小(MB)": "3",
       "suggested_action": "保留",
       "note": "",
-      "image": "devops"
+      "image": "devops",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/orgflow-jenkins.git",
@@ -2572,7 +2776,9 @@
       "仓库大小(MB)": "1.6",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/srvkit.git",
@@ -2594,7 +2800,9 @@
       "仓库大小(MB)": "1",
       "suggested_action": "保留",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/yp-distro.git",
@@ -2617,7 +2825,9 @@
       "仓库大小(MB)": "1.8",
       "suggested_action": "保留",
       "note": "",
-      "image": "linux"
+      "image": "linux",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/devbox.git",
@@ -2639,7 +2849,9 @@
       "仓库大小(MB)": "4",
       "suggested_action": "保留",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ROS-Academy-for-Beginners.git",
@@ -2662,7 +2874,9 @@
       "仓库大小(MB)": "77.9",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-book.git",
@@ -2685,7 +2899,9 @@
       "仓库大小(MB)": "5.9",
       "suggested_action": "",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-docker.git",
@@ -2708,7 +2924,9 @@
       "仓库大小(MB)": "0.6",
       "suggested_action": "",
       "note": "",
-      "image": "ai"
+      "image": "ai",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-mcp.git",
@@ -2731,7 +2949,9 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "",
       "note": "",
-      "image": "ai"
+      "image": "ai",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-server.git",
@@ -2754,7 +2974,9 @@
       "仓库大小(MB)": "4.1",
       "suggested_action": "",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/ai-tools.git",
@@ -2777,7 +2999,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/backup.git",
@@ -2800,7 +3024,9 @@
       "仓库大小(MB)": "9.9",
       "suggested_action": "",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/jenkins-Shared-Library1.git",
@@ -2820,10 +3046,12 @@
       "contents": "vars/ 与 src/ 的 Groovy 共享库代码（旧版）",
       "relations": "现行版本为 zeek-zhao/jenkins-shared-library.git；devops/CI 线",
       "标签分类": "DevOps与CI/CD",
-      "仓库大小(MB)": "0",
+      "仓库大小(MB)": "1",
       "suggested_action": "",
       "note": "",
-      "image": "devops"
+      "image": "devops",
+      "size_source": "api-zero",
+      "size_reason": "API size=0 micro repo, clone --bare verified: 3 commits/≈160KB"
     },
     {
       "name": "zeek-zhao/ros_21_tutorials.git",
@@ -2846,7 +3074,9 @@
       "仓库大小(MB)": "53.5",
       "suggested_action": "",
       "note": "",
-      "image": "robot"
+      "image": "robot",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/tabharbor.git",
@@ -2869,7 +3099,9 @@
       "仓库大小(MB)": "1.8",
       "suggested_action": "",
       "note": "",
-      "image": "app"
+      "image": "app",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/wf4-selftest.git",
@@ -2892,7 +3124,9 @@
       "仓库大小(MB)": "0",
       "suggested_action": "",
       "note": "",
-      "image": "private"
+      "image": "private",
+      "size_source": "deferred",
+      "size_reason": "private repo: anonymous ls-remote requires auth; build-time du -sm"
     },
     {
       "name": "zeek-zhao/HuiYan.git",
@@ -2914,7 +3148,9 @@
       "仓库大小(MB)": "4.7",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/OmniGame.git",
@@ -2936,7 +3172,9 @@
       "仓库大小(MB)": "0.2",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     },
     {
       "name": "zeek-zhao/agent-harness.git",
@@ -2958,7 +3196,9 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "",
       "note": "",
-      "image": "other"
+      "image": "other",
+      "size_source": "measured",
+      "size_reason": ""
     }
   ],
   "remotes": {

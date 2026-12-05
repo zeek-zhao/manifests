@@ -68,6 +68,11 @@ lists:
     - zeek                          # B7-2/D5：owner 组（普通组，不索要 PAT）
   # B2/D13：unpublished_groups 已删除——verify-images 改为矩阵内镜像必须存在，缺失即 fail。
   # B7-5：big_repos 已删除（旧 500MB 大仓白名单语义被 D7 桶拆分取代）。
+  # §1：确认不存在的仓（github.com + gitee.com 双 404），已从 Excel 移除，此处留档不参与构建。
+  excluded:
+    - name: AllOpenOS/linux0.11_note.git
+      reason: repo-not-found
+      detail: "github.com 404 且 gitee.com 404（2026-12-05 复核）"
   lfs_repos: []                     # 原 config/pool-lfs-whitelist.txt（空，降级预留）
   proxy_candidates:                 # 原 pool-mirrors.txt + installer 数组（C-2 单一来源）
     - host: ghcr.nju.edu.cn
@@ -112,6 +117,7 @@ kit:
     - pool_installer.py
     - pool-installer.sh
     - pool_orchestrator.py         # B4：编排三段 plan→apply→verify（业务逻辑下沉 Python）
+    - pool_manifest_repo.py        # B10/P0-4：选组后本地清单仓生成（幂等并集，repo init -u file:// 可用）
     - kit_pull.py                  # D1：消费侧唯一 kit 解包工具（registry API，无 docker）
     - pool_manifest.py             # P1：补齐实际打包但旧清单遗漏的 4 个 common 模块
     - pool_registry.py

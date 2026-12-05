@@ -157,8 +157,13 @@ def render_local_manifest(origins, fetch_base="file://.repo/project-objects",
 
 
 def _get_pools_man(image):
-    """仅拉取尾层 pools-manifest.json（决定目标集合与格式校验）。"""
-    from pool_restore import ghcr_token, http_json, http_blob
+    """B9-2/P0-4：拉取清单——从新到旧扫描所有层找 pools-manifest.json。
+
+    线上镜像在清单层之后又 COPY 了 locked.xml 成为新尾层，不能再假设
+    layers[-1]=清单层（会 IndexError/读不到）。复用 pool_restore._layers_backward
+    这一唯一正确实现，首个含 pools-manifest.json 的层即清单层（B9-6 尾层夹具回归）。
+    """
+    from pool_restore import ghcr_token, http_json, http_blob, _layers_backward
     _host = GHCR_BASE.split("://", 1)[1]
     full = image if "://" in image or image.count("/") >= 2 else _host + "/" + OWNER + "/" + image
     repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
@@ -166,15 +171,18 @@ def _get_pools_man(image):
     tok, mode = ghcr_token(repo_path)
     print("token: %s" % mode)
     man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
-    tail = man["layers"][-1]
-    blob = Path(tempfile.mkdtemp(prefix="pool-mirror-man-")) / "tail.tar"
+    work = Path(tempfile.mkdtemp(prefix="pool-mirror-man-"))
+    blob = work / "layer.tar"
     try:
-        http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, tail["digest"]), tok, blob)
-        with tarfile.open(blob) as tf:
-            member = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")][0]
-            return repo_path, json.load(tf.extractfile(member))
+        for layer in _layers_backward(man):
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, blob)
+            with tarfile.open(blob) as tf:
+                members = [m for m in tf.getmembers() if m.name.endswith("pools-manifest.json")]
+                if members:
+                    return repo_path, json.load(tf.extractfile(members[0]))
+        raise RuntimeError("镜像各层均无 pools-manifest.json（已从后往前扫描全部层）")
     finally:
-        shutil.rmtree(blob.parent, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _materialize(dec_tar, dest, head):

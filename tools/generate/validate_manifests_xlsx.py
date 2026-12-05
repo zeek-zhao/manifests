@@ -73,10 +73,12 @@ COLUMN_DOCS = {
         "relations": "仓库间关系（人工知识列）",
         "仓库属性": "public/private（自有行由 excel-sync 按 API visibility 刷新）",
         "标签分类": "统一标签体系（下拉可选，清单维护于统计表）",
-        "仓库大小(MB)": "仓库体积 MB（必须>0；自有行 API 刷新，其余实测；B7-1 门禁缺失即中断）",
+        "仓库大小(MB)": "仓库体积 MB（§1 三级语义：measured>0；estimated=0 且 API 可达按 1MB；deferred=0 构建期 du 回填；缺失且未标注 source 中断）",
         "suggested_action": "维护建议（保留/更新/待确认/废弃，自由文本）",
         "note": "备注（上游消失标注等）",
         "image": "机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改",
+        "size_source": "size 语义标注（§1）：measured / api-zero（微型仓）/ deferred（构建期实测回填）",
+        "size_reason": "deferred 原因（§1）：私有仓鉴权 / gitlab API 无 size / 反爬待 token；deferred 必填",
     },
     "remotes": {
         "platform": "平台名（repos.platform 外键）",
