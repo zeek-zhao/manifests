@@ -7,3 +7,5 @@ out/
 # B10-5/P1：落地目录可能数 GB，防止误提交
 .repo-mirror/
 pool-tools/
+# B12/§3.2：push_fast.sh 运行日志不进 git（避免脚本把自身日志 commit）
+logs/

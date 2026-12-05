@@ -396,6 +396,9 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
         "group": group,
         "image": image,
         "format": "git-mirror",
+        # B12/P0-2：has_encrypted = any(encrypted)，meta tag 是否产出的唯一判据，
+        # 随清单发布，消费侧（预检/落位）据此决定是否要求/拉取 -meta，与构建侧同口径。
+        "has_encrypted": any(bool(e.get("encrypted")) for e in entries),
         "jwe_recipient": str(jwe_recipient),
         "lfs_policy": "LFS 指针随池分发，大文件内容不含（与普通 clone 语义一致；GIT_LFS_SKIP_SMUDGE=1）",
         "skipped": skipped,
@@ -720,10 +723,17 @@ def main(argv=None):
         elif s == "push":
             stage_push(args, image, refs["pool_stable"])
         elif s == "meta":
-            if any(e.get("encrypted") for e in entries):
+            # B12/P0-2：has_encrypted 为唯一判据——build 阶段已写入 pools-manifest.json，
+            # 这里从清单读取，杜绝第二套 any(encrypted) 口径漂移；清单缺失时按 entries 兜底。
+            _pm_path = Path(args.ctx) / args.group / "pools-manifest.json"
+            if _pm_path.is_file():
+                _has_enc = bool(json.loads(_pm_path.read_text(encoding="utf-8")).get("has_encrypted"))
+            else:
+                _has_enc = any(e.get("encrypted") for e in entries)
+            if _has_enc:
                 stage_meta(args, entries, image, refs["meta_date"], refs["meta_stable"])
             else:
-                print("META_SKIP %s：纯明文组（零 private 仓）无 payload 可分发，不产 -meta tag" % args.group)
+                print("META_SKIP %s：纯明文组（has_encrypted=false，零 private 仓）无 payload 可分发，不产 -meta tag" % args.group)
     print("POOL_BUILD_DONE %s" % ",".join(stages))
 
 

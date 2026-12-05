@@ -60,6 +60,19 @@ LANDING_ROOT_EXPLICIT=0
 # B10/D-L1：落位根标记文件（绝对路径+创建时间），后续运行校验一致，防止半套 mirror。
 LANDING_MARK=".landing-root"
 
+# B12/P0-1：统一失败出口——任何阻断都走这里，保证"原因 + 原始日志 + 固定退出码"。
+# 退出码语义：0 成功 / 2 参数错 / 5 依赖镜像缺失 / 6 缺私钥 / 7 落位校验失败 / 1 其它。
+# 用法：fail <rc> <一句话原因> [补充行...]
+fail() {
+  local rc="$1"; shift
+  printf '\n' >&2
+  printf '✗ 失败（rc=%s）：%s\n' "$rc" "$1" >&2; shift
+  local _l
+  for _l in "$@"; do printf '  %s\n' "$_l" >&2; done
+  printf '  原始日志目录：%s（.precheck.err / .pubtags.err / .orch.err）\n' "$TOOLS_DIR" >&2
+  exit "$rc"
+}
+
 # B4.6：-h/--help 用法——与 docs/GUIDE-restore-oneclick 命令示例逐字一致。
 usage() {
   cat <<EOF
@@ -284,7 +297,7 @@ fi
 # kit 镜像 = FROM scratch + COPY ... /kit/（单层，层内路径 kit/<file>）。
 kit_bootstrap() {  # $1=image_ref  $2=dest → 0 成功（仅取启动闭包 3 文件）
   python3 - "$1" "$2" <<'PY' || return 1
-import io, json, os, sys, tarfile, urllib.request
+import io, json, os, sys, tarfile, time, urllib.request, urllib.error
 ref, dest = sys.argv[1], sys.argv[2]
 base = os.environ.get("GHCR_BASE", "https://ghcr.io")
 BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}  # P0：kit_pull 顶层 import 闭包
@@ -293,22 +306,43 @@ repo = ref.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[-1]
 tag = ref.rsplit(":", 1)[1]
 accept = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
           "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
-def fetch(url, tok=None):
-    req = urllib.request.Request(url, headers={"Accept": accept})
-    if tok: req.add_header("Authorization", "Bearer " + tok)
-    with urllib.request.urlopen(req, timeout=60) as r: return json.load(r)
+def fetch(url, tok=None, retries=10, timeout=15):
+    # B12：国内链路 502/超时抖动——短超时 + 多次快速重试（退避上限 4s），
+    # 更适合"偶发窗口"型抖动：长超时会把一次尝试拖死，快速失败重试反而能撞上可用窗口。
+    last = None
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"Accept": accept})
+            if tok: req.add_header("Authorization", "Bearer " + tok)
+            with urllib.request.urlopen(req, timeout=timeout) as r: return json.load(r)
+        except Exception as e:
+            last = e
+            if i < retries - 1:
+                time.sleep(min(2 ** i, 4))
+    raise RuntimeError("bootstrap fetch 失败（重试 %d 次）：%s %s" % (retries, url, last))
 tok = fetch(base + "/token?service=ghcr.io&scope=repository:%s:pull" % repo)["token"]
 man = fetch(base + "/v2/%s/manifests/%s" % (repo, tag), tok)
 if "manifests" in man:
     cand = [m for m in man["manifests"] if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
     if len(cand) != 1: raise SystemExit("kit index 无法唯一定位平台层")
     man = fetch(base + "/v2/%s/manifests/%s" % (repo, cand[0]["digest"]), tok)
+def fetch_blob(url, retries=10, timeout=40):
+    """B12：blob 下载同样带短超时+快速重试——国内链路对大 blob 的 502 更频繁。"""
+    last = None
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except Exception as e:
+            last = e
+            if i < retries - 1:
+                time.sleep(min(2 ** i, 4))
+    raise RuntimeError("bootstrap blob 下载失败（重试 %d 次）：%s %s" % (retries, url, last))
+
 got = set()
 for layer in man.get("layers", []):
-    req = urllib.request.Request(base + "/v2/%s/blobs/%s" % (repo, layer["digest"]),
-                                 headers={"Authorization": "Bearer " + tok})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        raw = r.read()
+    raw = fetch_blob(base + "/v2/%s/blobs/%s" % (repo, layer["digest"]))
     with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
         for m in tf.getmembers():
             name = m.name.rstrip("/").rsplit("/", 1)[-1]
@@ -352,14 +386,30 @@ fi
 
 if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
   mkdir -p "$TOOLS_DIR"
+  # B12：bootstrap 成功一次后单独重试 kit_pull——国内链路抖动下，token 窗口稍纵即逝，
+  # 重做 bootstrap 浪费已成功的窗口；--yes 模式也重试 N 次而非首次失败即退出。
+  _boot_ok=0
   while :; do
     # T1：bootstrap 只取 kit_pull.py（最小引导），全量解包统一走 kit_pull.py（流式 + 单一实现）
-    if kit_bootstrap "$IMG_REF" "$TOOLS_DIR" && \
-       python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR"; then break; fi
-    [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包重取失败即退出"; exit 1; }
-    ask "工具包拉取/解包失败，重试(r) 或 退出(q): " _a
+    if kit_bootstrap "$IMG_REF" "$TOOLS_DIR"; then _boot_ok=1; break; fi
+    [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包 bootstrap 失败即退出"; exit 1; }
+    ask "工具包 bootstrap 失败，重试(r) 或 退出(q): " _a
     case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
   done
+  [ "$_boot_ok" = 1 ] || fail 1 "工具包 bootstrap 未成功"
+  _pull_ok=0
+  for _pull_try in 1 2 3 4 5; do
+    if python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR"; then _pull_ok=1; break; fi
+    echo "工具包解包失败（第 $_pull_try 次），${_pull_try}/5 ..."
+    [ "$_pull_try" -lt 5 ] && sleep $((_pull_try * 2))
+  done
+  if [ "$_pull_ok" -ne 1 ]; then
+    [ "$ASSUME_YES" = 1 ] && fail 1 "工具包解包失败（重试 5 次），--yes 模式退出"
+    while :; do
+      ask "工具包解包失败，重试(r) 或 退出(q): " _a
+      case "$_a" in r|R) python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR" && break ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
+    done
+  fi
   (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"
   [ -f "$TOOLS_DIR/ctd-decoder" ] && chmod +x "$TOOLS_DIR/ctd-decoder" 2>/dev/null || true
   [ -f "$TOOLS_DIR/pool-installer.sh" ] && chmod +x "$TOOLS_DIR/pool-installer.sh" 2>/dev/null || true
@@ -518,23 +568,51 @@ fi
 # 禁止"将跳过继续跑"——链路不完整一律阻断，报领域可读错误，禁止 traceback。
 PUBLISHED_TAGS="$TOOLS_DIR/.published-tags.txt"
 GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$TOOLS_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
+if [ ! -s "$PUBLISHED_TAGS" ]; then
+  fail 5 "无法从 registry 获取已发布镜像 tag 全集（链路不可达），阻断还原" \
+    "下一步：检查网络/ghcr.io 可达性，或重新执行 CI 发布（group-pool.yml）"
+fi
+# B12/P0-1：预期非零调用一律显式捕获，禁止 set -e 吃掉退出码导致「打印完计划就静默退出」。
 _PRECHECK_OK=0
-if [ -s "$PUBLISHED_TAGS" ]; then
-  GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" precheck \
-    --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --published-file "$PUBLISHED_TAGS" \
-    > "$TOOLS_DIR/.precheck.json" 2>"$TOOLS_DIR/.precheck.err"
-  _PRECHECK_OK=$?
-else
-  echo "错误：无法从 registry 获取已发布镜像 tag（链路破坏/不可达），阻断还原；请检查网络或重新执行 CI 发布。" >&2
-  cat "$TOOLS_DIR/.pubtags.err" >&2 2>/dev/null || true
-  exit 1
-fi
+GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" precheck \
+  --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --published-file "$PUBLISHED_TAGS" \
+  > "$TOOLS_DIR/.precheck.json" 2>"$TOOLS_DIR/.precheck.err" || _PRECHECK_OK=$?
 if [ "$_PRECHECK_OK" -ne 0 ]; then
-  echo "== 依赖镜像预检未通过 ==" >&2
-  cat "$TOOLS_DIR/.precheck.err" >&2 2>/dev/null || true
-  exit 1
+  # 打印三件事：① 缺哪个桶 ② 影响哪些仓（≤10 + 省略号）③ 下一步该做什么。
+  _precheck_msg=$(python3 - "$TOOLS_DIR/.precheck.json" "$TOOLS_DIR/.precheck.err" <<'PY' 2>/dev/null
+import json, sys
+j = {}
+try:
+    j = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    pass
+miss = j.get("missing") or []
+imp = j.get("impact") or {}
+L = []
+if miss:
+    L.append("缺失镜像桶: %s" % ", ".join(miss))
+    origins = []
+    for m in miss:
+        for o in imp.get(m, []):
+            if o not in origins:
+                origins.append(o)
+    L.append("影响 %d 仓：%s%s" % (
+        len(origins), ", ".join(origins[:10]),
+        " ...（省略 %d 条）" % (len(origins) - 10) if len(origins) > 10 else ""))
+else:
+    try:
+        raw = open(sys.argv[2], encoding="utf-8").read().strip()
+    except Exception:
+        raw = ""
+    L.append(raw or "预检失败（无结构化输出）")
+print(" | ".join(L))
+PY
+)
+  fail 5 "依赖镜像预检未通过（组→仓→image 链路不完整）" \
+    "${_precheck_msg:-见 .precheck.err}" \
+    "下一步：重新执行 CI 发布缺失的桶（group-pool.yml，images 留空=全量 16 桶）"
 fi
-echo "依赖镜像预检通过（组→仓→image 集合，<image>/<image>-meta 均在 ghcr 存在）"
+echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted 决定是否需要 meta）"
 
 # ---- 私钥：跨所有选中组一次判定；整段只问一次；回车=跳过加密仓并列出 N 仓 ----
 _NEED_KEY=0
@@ -546,7 +624,11 @@ if [ "$_NEED_KEY" = 1 ]; then
   echo "-- 所选组含加密仓，需要 JWE 私钥（≠ GitHub PAT）——只询问一次--"
   echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=回推代码用，二者互不可替代（本脚本不询问 PAT）。"
   if [ "$ASSUME_YES" = 1 ]; then
-    [ -z "$KEY_FOUND" ] && echo "非交互模式：未提供 --key-dir 且含加密仓——将跳过加密仓、仅还原公开仓" >&2
+    # B12/P0-1：rc=6 缺私钥——非交互（--yes）含加密仓却无 key 必须显式阻断，
+    # 不允许"部分跳过继续跑"（红线5）。交互模式仍保留回车跳过的降级路径。
+    [ -z "$KEY_FOUND" ] && fail 6 "所选组含加密仓但未提供可用的 JWE 私钥（rc=6）" \
+      "请加 --key-dir <dir>（含 jwe.key / key.txt）后重试" \
+      "JWE 私钥用于解 ghcr 加密层，≠ GitHub PAT"
   elif [ -z "$KEY_FOUND" ]; then
     while :; do
       ask "请输入 key 文件完整路径（回车=跳过全部加密仓）: " _kd
@@ -595,9 +677,9 @@ GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
 _orch_rc=$?
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
-  echo "错误：orchestrator plan→apply→verify 未通过（rc=$_orch_rc）"
-  cat "$TOOLS_DIR/.orch.err" >&2
-  exit 1
+  fail 7 "orchestrator plan→apply→verify 未通过（落位/校验失败，rc=$_orch_rc）" \
+    "原始错误（.orch.err 末 8 行）：" \
+    "$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"
 fi
 echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="
 

@@ -2460,8 +2460,9 @@ def then_b5_active_five(ctx):
     active = [p for p in (root).rglob("*.md") if "90-archive" not in p.parts]
     names = {p.name for p in active}
     want = {"GUIDE-repo-download-sync.md", "GUIDE-restore-oneclick.md",
-            "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md"}
-    assert len(active) == 5 and names == want, "活跃文档不符: %s" % sorted(names)
+            "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md",
+            "GUIDE-git-push-cn.md"}  # B12/§3.1：国内推送加速指南
+    assert len(active) == 6 and names == want, "活跃文档不符: %s" % sorted(names)
 
 
 @step("then", r'归档目录含全部历史 md 且 catalog 在内')
@@ -3060,9 +3061,10 @@ def then_b10_blob_retry(ctx):
 @step("given", r"B10 快照夹具含私有与各平台仓")
 def given_b10_snap(ctx):
     ctx["b10_snap2"] = {"repositories": [
-        {"path": "a/x", "groups": ["g"], "image": "g", "name": "o/x.git", "origin": "o/x.git", "platform": "gitee", "branch": "master"},
-        {"path": "p/y", "groups": ["g"], "image": "private", "name": "o/y.git", "origin": "o/y.git", "platform": "github", "branch": "main"},
-        {"path": "r/z", "groups": ["g"], "image": "other", "name": "o/z.git", "origin": "o/z.git", "platform": "yocto", "branch": "dev"},
+        # B12/P0-2：g/other 纯明文桶（无 private 仓），private 桶含加密仓 → has_encrypted=true。
+        {"path": "a/x", "groups": ["g"], "image": "g", "name": "o/x.git", "origin": "o/x.git", "platform": "gitee", "branch": "master", "仓库属性": "public"},
+        {"path": "p/y", "groups": ["g"], "image": "private", "name": "o/y.git", "origin": "o/y.git", "platform": "github", "branch": "main", "仓库属性": "private"},
+        {"path": "r/z", "groups": ["g"], "image": "other", "name": "o/z.git", "origin": "o/z.git", "platform": "yocto", "branch": "dev", "仓库属性": "public"},
     ]}
 
 
@@ -3101,15 +3103,19 @@ def then_b10_unified_manifest(ctx):
 def when_b10_precheck(ctx):
     import importlib as _il
     orch = _il.import_module("pool_orchestrator")
+    # B12/P0-2：base 齐全、缺所有 -meta。仅加密桶 private 应因缺 meta 阻断；
+    # 纯明文桶 g/other 无 meta 也放行（构建侧故意不产 -meta）。
     ctx["b10_precheck"] = orch.precheck_images(
-        ["g"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])  # 缺全部 -meta
+        ["g"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])
 
 
 @step("then", r"预检返回不通过且列出受影响仓与阻断文案")
 def then_b10_precheck(ctx):
     p = ctx["b10_precheck"]
-    assert p["ok"] is False, "P0-3：缺 meta 却通过"
-    assert set(p["missing"]) == {"g", "private", "other"}, p["missing"]
+    assert p["ok"] is False, "B12/P0-2：加密桶缺 meta 却通过"
+    assert set(p["missing"]) == {"private"}, "B12/P0-2：纯明文桶 g/other 不应因缺 meta 阻断：%s" % p["missing"]
+    assert p["detail"]["g"]["has_encrypted"] is False, "B12/P0-2：g 桶 has_encrypted 判定错误"
+    assert p["detail"]["private"]["has_encrypted"] is True, "B12/P0-2：private 桶 has_encrypted 判定错误"
     assert "o/y.git" in p["impact"]["private"], "P0-3：未列出受影响仓"
 
 
@@ -3146,3 +3152,90 @@ def then_b10_postpush(ctx):
     assert "POSTPUSH_MISSING_META=private" in r.stderr, r.stderr
     import shutil as _sh
     _sh.rmtree(td, ignore_errors=True)
+
+
+# ======================= B12：一键还原修通 + 推送加速 =======================
+
+@step("given", r"B12 has_encrypted 判据夹具")
+def given_b12_enc(ctx):
+    import importlib as _il
+    cfg = _il.import_module("pool_config")
+    repos = [
+        {"image": "esp", "groups": ["g"], "仓库属性": "public", "origin": "o/a.git"},
+        {"image": "private", "groups": ["g"], "仓库属性": "private", "origin": "o/b.git"},
+        {"image": "private", "groups": ["g"], "仓库属性": "public", "origin": "o/c.git"},
+        {"image": "other", "groups": ["g"], "仓库属性": "public", "origin": "o/d.git"},
+    ]
+    ctx["b12_repos"] = repos
+    ctx["b12_enc_map"] = cfg.image_encryption_map(repos)
+
+
+@step("then", r"纯明文桶 has_encrypted 为假而含私有桶为真")
+def then_b12_enc_map(ctx):
+    m = ctx["b12_enc_map"]
+    assert m["esp"] is False, "B12/P0-2：esp 纯明文桶误判为加密"
+    assert m["other"] is False, "B12/P0-2：other 纯明文桶误判为加密"
+    assert m["private"] is True, "B12/P0-2：private 含私有仓却判为明文"
+
+
+@step("when", r"纯明文桶仅有 base tag 无 meta 时预检")
+def when_b12_plain_precheck(ctx):
+    import importlib as _il
+    orch = _il.import_module("pool_orchestrator")
+    # 全部桶只有 base tag，无任何 -meta：esp/other 纯明文放行，private 加密桶缺 meta 阻断。
+    ctx["b12_precheck"] = orch.precheck_images(
+        ["g"], ctx["b12_repos"], ["esp", "other", "private"])
+
+
+@step("then", r"纯明文桶预检通过且加密桶缺 meta 仍阻断")
+def then_b12_plain_precheck(ctx):
+    p = ctx["b12_precheck"]
+    assert p["ok"] is False, "B12/P0-2：private 缺 meta 应阻断"
+    assert set(p["missing"]) == {"private"}, "B12/P0-2：纯明文桶不应因缺 meta 阻断：%s" % p["missing"]
+    assert p["detail"]["esp"]["meta_required"] is False
+    assert p["detail"]["private"]["meta_required"] is True
+
+
+@step("when", r"审视安装器与落位器的 meta 可选改造")
+def when_b12_source(ctx):
+    ctx["b12_inst"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    ctx["b12_mirror"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+    ctx["b12_exec"] = (_ROOT / "tools" / "consume" / "pool_orchestrator.py").read_text(encoding="utf-8")
+    ctx["b12_build"] = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+
+
+@step("then", r"安装器统一失败出口且预检非零被显式捕获")
+def then_b12_fail(ctx):
+    s = ctx["b12_inst"]
+    assert "fail() {" in s and "原始日志" in s, "B12/P0-1：缺统一 fail() 出口"
+    assert "|| _PRECHECK_OK=$?" in s, "B12/P0-1：预检调用未显式捕获退出码（set -e 会静默吞掉）"
+    for rc in ("fail 5", "fail 6", "fail 7"):
+        assert rc in s, "B12/P0-1：缺退出码语义 %s" % rc
+    assert "省略 %d 条" in s, "B12/P0-1：影响仓未做 ≤10+省略号截断"
+
+
+@step("then", r"落位执行器按桶 has_encrypted 决定是否传 meta")
+def then_b12_meta_wiring(ctx):
+    m, e, b, i = ctx["b12_mirror"], ctx["b12_exec"], ctx["b12_build"], ctx["b12_inst"]
+    assert "在线落位需要 --meta" not in m, "B12/P0-2：pool_mirror 仍硬性要求 --meta"
+    assert "enc_map.get(image" in e and '"--meta", ref + "-meta"' in e, "B12/P0-2：executor 未按桶判据传 meta"
+    assert "has_encrypted" in b and "any(bool(e.get(\"encrypted\"))" in b, "B12/P0-2：构建侧未写 has_encrypted 到清单"
+    assert "has_encrypted 决定是否需要 meta" in i, "B12/P0-2：installer 预检未按 has_encrypted 判据"
+
+
+@step("given", r"审视推送加速脚本与指南")
+def given_b12_push(ctx):
+    ctx["b12_pushsh"] = (_ROOT / "tools" / "sync" / "push_fast.sh").read_text(encoding="utf-8")
+    ctx["b12_pushdoc"] = (_ROOT / "docs" / "00-guide" / "GUIDE-git-push-cn.md").read_text(encoding="utf-8")
+    ctx["b12_rest"] = (_ROOT / "tools" / "sync" / "_rest_push.py").read_text(encoding="utf-8")
+
+
+@step("then", r"推送脚本含通道探测重试退避与 REST 降级")
+def then_b12_push(ctx):
+    s, d, r = ctx["b12_pushsh"], ctx["b12_pushdoc"], ctx["b12_rest"]
+    assert "probe_ssh" in s and "ssh.github.com" in s, "B12/§3.2：缺 SSH:443 通道探测"
+    assert "2 ** i" in s and "MAX_RETRY" in s, "B12/§3.2：缺指数退避重试"
+    assert "_rest_push.py" in s, "B12/§3.2：缺 REST 降级"
+    assert "不打印" in d or "不会把 token" in d, "B12/§3.1：文档未声明 token 脱敏"
+    assert "logs/push-" in s, "B12/§3.2：日志路径不符"
+    assert "git/trees" in r and 'X-GitHub-Api-Version' in r, "B12/§3.2：REST 降级非 Trees API"

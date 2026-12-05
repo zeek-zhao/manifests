@@ -159,3 +159,31 @@ def installer_version():
 def kit_tag():
     """B4.5/D13：kit 镜像固定 tag（stable 指向最新）。"""
     return str(_g("installer", "kit_tag", "kit"))
+
+
+# --- B12/P0-2：has_encrypted 唯一判据（构建侧/消费侧共用）---
+def _repo_is_private(repo):
+    """仓库是否加密仓：快照'仓库属性'==private（与构建期 pool_build 口径一致）。"""
+    return str((repo or {}).get("仓库属性", "")).strip() == "private"
+
+
+def image_has_encrypted(repositories, image):
+    """桶 has_encrypted：桶内任一仓为 private 即 True（any(encrypted) 同口径）。
+
+    这是 meta tag 是否必需的唯一判据——纯明文桶无 payload 可分发，构建侧故意
+    不产 -meta；消费侧预检/落位不得再无条件要求 meta。
+    """
+    for r in repositories or []:
+        if str((r or {}).get("image", "")).strip() == image and _repo_is_private(r):
+            return True
+    return False
+
+
+def image_encryption_map(repositories):
+    """一次算出 {image: has_encrypted}，供批量查询（precheck/executor）。"""
+    out = {}
+    for r in repositories or []:
+        im = str((r or {}).get("image", "")).strip()
+        if im:
+            out[im] = out.get(im, False) or _repo_is_private(r)
+    return out

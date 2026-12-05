@@ -257,7 +257,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None,
                    help="镜像引用（ghcr.io/owner/manifests:<image>[-<date>]；与 --from-restore 二选一）")
-    p.add_argument("--meta", default=None, help="meta 镜像（同 tag + -meta；在线模式必填）")
+    p.add_argument("--meta", default=None,
+                   help="meta 镜像（同 tag + -meta；B12/P0-2：仅加密桶落位需要，纯明文桶省略）")
     p.add_argument("--from-restore", default=None, metavar="DIR",
                    help="复用 pool_restore 产物目录（含 pools-manifest.json + projects/）——离线零下载落位")
     p.add_argument("--images", default=None,
@@ -276,8 +277,9 @@ def main(argv=None):
 
     if not args.image and not args.from_restore:
         raise SystemExit("error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）")
-    if args.image and not args.meta and not args.from_restore:
-        raise SystemExit("error: 在线落位需要 --meta（同 tag + -meta）")
+    # B12/P0-2：--meta 不再硬性必填。纯明文桶（has_encrypted=false）构建侧不产 -meta，
+    # 落位走明文层直拉，无需 meta；仅加密仓在被解时才由 fetch_repo_tar 抛 EncryptedKeyRequired。
+    # 若确实碰到加密层而没给 meta，fetch_repo_tar 会以领域异常明确报错，不在此处一刀切。
 
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)

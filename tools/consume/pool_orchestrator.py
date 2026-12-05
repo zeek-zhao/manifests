@@ -117,25 +117,38 @@ def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, L
 
 def precheck_images(groups: Iterable[str], repositories: List[Dict],
                     published_tags: Iterable[str]) -> Dict:
-    """B10-3/P0：逐桶校验 <image> 与 <image>-meta 均已发布，任一缺失即阻断。
+    """B10-3/P0 + B12/P0-2：逐桶校验 tag 完整性，任一缺失即阻断。
+
+    判据统一到 has_encrypted（B12/P0-2 核心）：
+      - base tag <image>（或 <image>-YYYYMMDD）所有桶都必须有；
+      - meta tag <image>-meta（或 <image>-meta-YYYYMMDD）仅 has_encrypted=true 的桶要求；
+        纯明文桶构建侧故意不产 meta，不得因其缺失而误判（旧逻辑的致命矛盾）。
+    has_encrypted 由 pool_config.image_encryption_map 从快照'仓库属性'派生，
+    与构建期 pools-manifest 的 any(encrypted) 同口径——这是唯一判据，不猜 tag 命名。
 
     published_tags: registry tags/list 得到的 tag 全集（含稳定 tag 与日期 tag）。
     返回 {"ok": bool, "required": [image,...], "missing": [image,...],
-          "impact": {image: [origin,...]}, "detail": {image: {"base":bool,"meta":bool}}}。
+          "impact": {image: [origin,...]},
+          "detail": {image: {"base":bool,"meta":bool,"has_encrypted":bool,"meta_required":bool}}}。
     """
+    from pool_config import image_encryption_map
     routed = route_images(groups, repositories)
+    enc_map = image_encryption_map(repositories)
     tags = {str(t).strip() for t in (published_tags or []) if str(t).strip()}
     required = sorted(routed)
     missing, detail = [], {}
     for image in required:
         # 稳定 tag <image> 或任一日期 tag <image>-YYYYMMDD 均视为 base 已发布；
-        # meta 同理（<image>-meta 或 <image>-meta-YYYYMMDD）。
+        # meta 同理（<image>-meta 或 <image>-meta-YYYYMMDD），但仅加密桶要求。
         base_ok = image in tags or any(
             t == image or t.startswith(image + "-") and not t.startswith(image + "-meta")
             for t in tags)
         meta_tag = image + "-meta"
-        meta_ok = meta_tag in tags or any(t.startswith(meta_tag + "-") for t in tags)
-        detail[image] = {"base": base_ok, "meta": meta_ok}
+        meta_present = meta_tag in tags or any(t.startswith(meta_tag + "-") for t in tags)
+        meta_required = bool(enc_map.get(image, False))
+        meta_ok = (not meta_required) or meta_present
+        detail[image] = {"base": base_ok, "meta": meta_present,
+                         "has_encrypted": meta_required, "meta_required": meta_required}
         if not (base_ok and meta_ok):
             missing.append(image)
     return {"ok": not missing, "required": required, "missing": missing,
@@ -353,13 +366,17 @@ def run(groups: Iterable[str], snapshot_path: str,
 
 def kit_executor_factory(tools_dir: str, landing_root: str,
                          key_file: str = "", decoder: str = "",
-                         jobs: int = 4) -> Callable[[str, List[str], bool], None]:
+                         jobs: int = 4,
+                         repositories: Optional[List[Dict]] = None) -> Callable[[str, List[str], bool], None]:
     """B7-3：真实 executor——按 image 调用 pool_mirror 落位（短名由 pool_restore 归一）。
 
     executor 零交互：key 由上层一次性取得后注入；每个镜像只调一次（E2）。
     B10-1/P0：jobs 透传给 pool_mirror --jobs（目录隔离后并发安全，默认 4）。
+    B12/P0-2：按桶 has_encrypted 决定是否传 --meta——纯明文桶构建侧不产 -meta，
+    再传 --meta 会触发 pool_mirror 的"在线必须 --meta"或落位时拉不存在的 meta。
     """
     import subprocess
+    from pool_config import image_encryption_map
 
     py = sys.executable
     # B9-1/P0-2：tools_dir 允许相对，进入前 resolve 一次；脚本与 cwd 统一用同一绝对目录，
@@ -367,16 +384,20 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
     tools_abs = str(Path(tools_dir).resolve())
     mirror_py = str(Path(tools_abs) / "pool_mirror.py")
     landing_abs = str(Path(landing_root).resolve())
+    enc_map = image_encryption_map(repositories or [])
 
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
         ref = "manifests:" + image  # B7-5 短名归一在 pool_restore._full 完成
-        cmd = [py, mirror_py, "--image", ref, "--meta", ref + "-meta",
+        cmd = [py, mirror_py, "--image", ref,
                "--mirror-root", landing_abs, "--jobs", str(max(1, int(jobs or 4)))]
-        if need_key and key_file:
+        meta_required = bool(enc_map.get(image, False))
+        if meta_required:
+            cmd += ["--meta", ref + "-meta"]
+        if need_key and key_file and meta_required:
             cmd += ["--key", key_file]
-        if decoder:
+        if decoder and meta_required:
             cmd += ["--decoder", decoder]
-        print("apply[%s]: %s" % (image, " ".join(cmd)), flush=True)
+        print("apply[%s]: meta=%s → %s" % (image, meta_required, " ".join(cmd)), flush=True)
         subprocess.run(cmd, check=True, cwd=tools_abs)
 
     return _exec
@@ -458,8 +479,11 @@ def main(argv=None):
                 print("noop apply[%s]: %d 仓（need_key=%s，零下载）" % (image, len(origins), need_key))
             executor = _noop
         else:
+            # B12/P0-2：注入快照 repositories，executor 按桶 has_encrypted 决定 --meta 传否。
+            _snap_repos = json_load(args.snapshot).get("repositories", [])
             executor = kit_executor_factory(args.tools_dir, args.landing_root,
-                                            args.key, args.decoder, jobs=args.jobs)
+                                            args.key, args.decoder, jobs=args.jobs,
+                                            repositories=_snap_repos)
         result = run(groups, args.snapshot, executor,
                      landing_root=args.landing_root, verify_only=args.verify_only,
                      disk_verify=(args.executor != "noop"))  # B9-3：noop 演练不 stat 磁盘
