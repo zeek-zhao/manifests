@@ -3132,8 +3132,9 @@ def when_b10_precheck(ctx):
     orch = _il.import_module("pool_orchestrator")
     # B12/P0-2：base 齐全、缺所有 -meta。仅加密桶 private 应因缺 meta 阻断；
     # 纯明文桶 g/other 无 meta 也放行（构建侧故意不产 -meta）。
+    # B17：闭包按桶直取，入参=桶名列表（与生产 consume --group=IMAGES 同口径）。
     ctx["b10_precheck"] = orch.precheck_images(
-        ["g"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])
+        ["g", "private", "other"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])
 
 
 @step("then", r"预检返回不通过且列出受影响仓与阻断文案")
@@ -3214,8 +3215,9 @@ def when_b12_plain_precheck(ctx):
     import importlib as _il
     orch = _il.import_module("pool_orchestrator")
     # 全部桶只有 base tag，无任何 -meta：esp/other 纯明文放行，private 加密桶缺 meta 阻断。
+    # B17：闭包按桶直取，入参=桶名列表（与生产 consume --group=IMAGES 同口径）。
     ctx["b12_precheck"] = orch.precheck_images(
-        ["g"], ctx["b12_repos"], ["esp", "other", "private"])
+        ["esp", "other", "private"], ctx["b12_repos"], ["esp", "other", "private"])
 
 
 @step("then", r"纯明文桶预检通过且加密桶缺 meta 仍阻断")

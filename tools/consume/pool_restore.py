@@ -438,8 +438,20 @@ def main(argv=None):
 
     if args.list_tags:
         # B10-3/P0：原始 tag 全集（含 -meta/日期 tag），供 precheck 精确校验每个 image 与 -meta。
+        # B17：私有 package 的 tags/list 匿名不可见（private 桶会被误报缺失）——
+        # 注入 GH_PAT 时直接走 PAT 交换，不赌匿名（2026-12-07 CI 实锤）。
         repo_path = OWNER + "/manifests"
-        tok, _mode = ghcr_token(repo_path)
+        pat = (os.environ.get("GH_PAT") or "").strip()
+        if pat:
+            import base64
+            _req = urllib.request.Request(
+                GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % repo_path)
+            _req.add_header("Authorization", "Basic "
+                            + base64.b64encode(("x-access-token:%s" % pat).encode()).decode())
+            with urllib.request.urlopen(_req, timeout=TIMEOUT_JSON) as _resp:
+                tok = json.load(_resp).get("token", "")
+        else:
+            tok, _mode = ghcr_token(repo_path)
         data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
         for tag in sorted(set(data.get("tags", []))):
             print(tag)

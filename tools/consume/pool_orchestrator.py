@@ -97,18 +97,21 @@ class ImageNotPublished(RuntimeError):
 
 
 def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, List[str]]:
-    """B10-3/P0：选中组 → 归属仓 → 路由出完整 image 集合（去重）。
+    """B10-3/P0 + B17：选中的桶 → 归属仓清单。
 
-    路由规则已固化在快照的 image 列（Excel 机器列，生成时按私有→private、
-    否则 topic、无 topic→other、超大仓独立桶算好），此处直接取用并按 image 分组。
+    B17 口径：consume 传来的 --groups 实为桶名列表（B16 起桶=还原单元），
+    闭包按快照 image 列直取（Excel 机器列，私有→private、topic、other）；
+    不再按 Excel groups 列做组交集——多组仓混桶致 precheck 误报（2026-12-07 CI 实锤）。
     返回 {image: [origin,...]}（origin 去重排序）。
     """
     sel = set(g.strip() for g in (groups or []) if str(g).strip())
     out: Dict[str, List[str]] = defaultdict(list)
+    # B17：--groups 实为桶名列表（B16 起桶=还原单元），闭包按 image 直取；
+    # 组维度交集会把 Excel 多组仓（groups=[esp,zeek] 的 private 仓）混入无关桶。
     for r in repositories:
-        if not (sel & set(r.get("groups") or [])):
-            continue
         image = str(r.get("image") or "").strip() or "other"
+        if image not in sel:
+            continue
         origin = _origin(r)
         if origin and origin not in out[image]:
             out[image].append(origin)
