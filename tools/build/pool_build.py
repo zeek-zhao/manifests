@@ -294,6 +294,32 @@ def split_oversized_bucket(entries, threshold_gb, measured_mb=None):
 
 # ---------------------------------------------------------------- fetch
 
+def _head_of(bare, name):
+    """B16/F-65：head 提取+硬校验——非 40 位 hex（如悬空 HEAD 字面量 'HEAD'）直接报错不入池。"""
+    head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
+        raise RuntimeError("rev-parse HEAD 异常（%s）: %r——分支解析或克隆不完整" % (name, head))
+    return head
+
+
+def _pick_branch(bare, branch):
+    """B16/F-65：默认分支选定。
+
+    优先级：Excel 配置分支存在 > main > master > 字典序首个分支。
+    bare 仓 fetch 已完成后调用；返回目标分支名。
+    """
+    out = sh(["git", "-C", str(bare), "for-each-ref",
+              "--format=%(refname:short)", "refs/heads/"], capture=True)
+    heads = [x.strip() for x in (out or "").splitlines() if x.strip()]
+    if branch and branch in heads:
+        return branch
+    if "main" in heads:
+        return "main"
+    if "master" in heads:
+        return "master"
+    return heads[0] if heads else branch
+
+
 def stage_fetch(args, entries):
     ctx = Path(args.ctx) / args.group
     tars = ctx / "pools" / args.group
@@ -333,7 +359,6 @@ def stage_fetch(args, entries):
                      "-c", "gc.auto=0", "-c", "maintenance.auto=false",
                      "fetch", "--prune", "--quiet", auth,
                      "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
-                    ["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/" + branch],
                 ]
                 for cmd in cmds:
                     r = subprocess.run(
@@ -342,6 +367,25 @@ def stage_fetch(args, entries):
                     if r.returncode != 0:
                         break
                 if r.returncode == 0:
+                    # F-65：默认分支探测（在 fetch 成功后，此时 refs/heads 可枚举）——
+                    # Excel 未配 branch 或配置分支不存在时，以远端实际分支为准
+                    # （如 ROBOTIS 三仓无 main 只有 master/humble；旧逻辑悬空指向
+                    # refs/heads/main → rev-parse HEAD 输出字面量 'HEAD' 入池被校验拒收）。
+                    target = _pick_branch(bare, branch)
+                    if target != branch:
+                        print("  警告[F65 分支修正]: %s 无分支 %s，改用 %s（Excel 请补正）"
+                              % (ent["name"], branch or "（未配置）", target))
+                        ent["branch"] = target
+                    sr = subprocess.run(
+                        ["git", "-C", str(bare), "symbolic-ref", "HEAD",
+                         "refs/heads/" + target],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    if sr.returncode != 0:
+                        err = sr.stderr.decode(errors="replace").strip()[:200] or "symbolic-ref 失败"
+                        shutil.rmtree(work, ignore_errors=True)
+                        work.mkdir(parents=True, exist_ok=True)
+                        bare = work / "r.git"
+                        continue
                     err = None
                     break
                 err = r.stderr.decode(errors="replace").strip().splitlines()[-1:] or ["未知错误"]
@@ -353,7 +397,8 @@ def stage_fetch(args, entries):
                 print("  fetch %s 降级跳过：%s" % (path, err))
                 skipped.append({"name": ent["name"], "url": url, "reason": err})
                 continue
-            head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True)
+            head = _head_of(bare, ent["name"])
+            # F-65：_head_of 内含硬校验——非 40 位 hex（如悬空 HEAD 字面量）直接报错不入池。
             # B6/E12：子模块仓告警——子模块引用不随单仓 tar 自动拉取，显式告警不静默失败。
             subs = detect_submodules(bare)
             if subs:

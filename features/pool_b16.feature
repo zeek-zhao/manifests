@@ -49,3 +49,10 @@
     假如 ghcr tag 全集含桶主 tag testenv 与 testenv-20261206 与 kit 与退役 smoke
     当 运行 O6 发布漂移分类
     那么 漂移为空 且 真矩阵外 bogus-bucket 仍被拦截
+
+  @SC-B16-09
+  场景: SC-B16-09 默认分支探测与 head 硬校验（F-65：无 main 仓不再产 'HEAD' 字面量）
+    假如 本地 bare 仓只有 master 分支 且 Excel 分支为空
+    当 运行默认分支探测
+    那么 目标分支为 master
+    并且 对空仓运行 head 校验报异常

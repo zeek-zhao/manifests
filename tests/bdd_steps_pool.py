@@ -3763,3 +3763,44 @@ def then_o6_drift_empty_real_blocked(ctx):
     assert "esp" in pub and "zeek" in pend
     _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
     assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
+
+
+@step("given", r"本地 bare 仓只有 master 分支 且 Excel 分支为空")
+def given_bare_master_only(ctx):
+    tmp = Path(tempfile.mkdtemp(prefix="bdd-f65-"))
+    bare = tmp / "r.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(bare)], check=True)
+    src = tmp / "src"
+    src.mkdir()
+    for cmd in (
+        ["git", "init", "--quiet", "-b", "master", str(src)],
+        ["git", "-C", str(src), "-c", "user.email=a@b.c", "-c", "user.name=t", "commit",
+         "--allow-empty", "-q", "-m", "init"],
+        ["git", "-C", str(src), "push", "--quiet", str(bare), "master"],
+    ):
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ctx["f65_bare"] = bare
+    ctx["f65_branch"] = ""
+
+
+@step("when", r"运行默认分支探测")
+def when_pick_branch(ctx):
+    import pool_build
+    ctx["f65_target"] = pool_build._pick_branch(ctx["f65_bare"], ctx["f65_branch"])
+
+
+@step("then", r"目标分支为 master")
+def then_target_master(ctx):
+    assert ctx["f65_target"] == "master", "F-65：探测分支=%s" % ctx["f65_target"]
+
+
+@step("then", r"对空仓运行 head 校验报异常")
+def then_head_reject(ctx):
+    import pool_build
+    empty = Path(tempfile.mkdtemp(prefix="bdd-f65e-")) / "e.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(empty)], check=True)
+    try:
+        pool_build._head_of(empty, "fixture/empty.git")
+        raise AssertionError("F-65：空仓 head 校验未报异常")
+    except RuntimeError:
+        pass
