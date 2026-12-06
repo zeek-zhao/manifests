@@ -682,8 +682,19 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     if not raw:
         raise RuntimeError("F-67 补绑失败：content get %s 为空" % want)
     raw_bytes = raw.encode() if isinstance(raw, str) else raw
-    media = (json.loads(raw_bytes) or {}).get("mediaType") or \
-        "application/vnd.docker.distribution.manifest.v2+json"
+    body_json = json.loads(raw_bytes) or {}
+    media = body_json.get("mediaType")
+    if not media:
+        # F-77：OCI manifest/index 合法省略 mediaType 字段（由 Content-Type 承载），
+        # 盲 fallback docker v2 会让 Content-Type 与 body 结构不符 → MANIFEST_INVALID。
+        if "manifests" in body_json:
+            media = "application/vnd.oci.image.index.v1+json"
+        elif any(str(l.get("mediaType", "")).startswith("application/vnd.oci.")
+                 for l in body_json.get("layers") or []) \
+                or str((body_json.get("config") or {}).get("mediaType", "")).startswith("application/vnd.oci."):
+            media = "application/vnd.oci.image.manifest.v1+json"
+        else:
+            media = "application/vnd.docker.distribution.manifest.v2+json"
     put = urllib.request.Request(
         base, data=raw_bytes, method="PUT",
         headers={"Authorization": "Bearer %s" % reg_tok, "Content-Type": media})
