@@ -461,6 +461,8 @@ def main(argv=None):
                     help="B10-1：pool_mirror 落位并发度（默认 4，目录隔离后安全）")
     rn.add_argument("--tag", default="", help="B14/P0-3：固定镜像日期/ci tag（如 ci123456-20261206；空=稳定 tag）")
     rn.add_argument("--verify-only", action="store_true")
+    rn.add_argument("--result-json", default="",
+                    help="B17/P1-2：结果 JSON 额外落盘路径（stdout 仍输出；落盘失败仅告警）")
 
     args = p.parse_args(argv)
     if args.cmd == "plan":
@@ -509,8 +511,15 @@ def main(argv=None):
         result = run(groups, args.snapshot, executor,
                      landing_root=args.landing_root, verify_only=args.verify_only,
                      disk_verify=(args.executor != "noop"), tag=args.tag)  # B9-3：noop 演练不 stat 磁盘
-        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "tag", "ok")},
-                         ensure_ascii=False, indent=2))
+        out = json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "tag", "ok")},
+                         ensure_ascii=False, indent=2)
+        print(out)
+        if args.result_json:  # B17/P1-2：显式落盘（stderr 人类日志不受影响）
+            try:
+                Path(args.result_json).write_text(out, encoding="utf-8")
+                print("RESULT_JSON %s" % args.result_json, file=sys.stderr, flush=True)
+            except OSError as exc:
+                print("WARN result-json 落盘失败（%s），stdout 仍可用" % exc, file=sys.stderr)
         return 0 if result["ok"] else 3
     return 0
 

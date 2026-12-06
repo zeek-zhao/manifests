@@ -37,3 +37,25 @@
   当 运行还原组菜单派生
   那么 菜单不含组 "ai,app,blog,devops,smoke"
   并且 菜单按桶口径计数 zeek 为 "21"
+
+@SC-B17-06
+场景: 还原进度可观测（逐仓标记+下载进度+stderr 双写）
+  当 检视还原工具与编排器脚本
+  那么 还原输出应含进度标记 RESTORE_START 与 RESTORE_PROGRESS 与 blob 下载进度行
+  并且 安装器编排段应 stderr 双写 tee 终端与 .orch.err 文件
+
+@SC-B17-07
+场景: 编排结果显式落盘 --result-json
+  当 检视编排器脚本
+  那么 编排器 run 应支持 --result-json 参数落盘且 stdout 仍输出 JSON
+
+@SC-B17-08
+场景: 磁盘水位预检不足即拒并独立退出码 rc=9
+  当 模拟 df 可用 100MB 并运行磁盘预检 需要 2048MB
+  那么 预检应拒绝且错误包含 ENOSPC 与 rc=9
+  并且 落位器应有 ENOSPC 汇总与独立退出码 9
+
+@SC-B17-09
+场景: 安装器对磁盘失败给出专项处置指引
+  当 检视安装器脚本
+  那么 安装器编排失败段应对 rc=9 或 ENOSPC 输出 df 与处置指引

@@ -725,14 +725,23 @@ _MANIFEST_DIR="$MIRROR_ROOT_ABS/manifest"
 set +e
 # B14/P0-1：--tools-dir 传仓库代码目录（pool_mirror.py 走仓库最新版，含 8 处 Accept 头）；
 # decoder/ctd-decoder 是编译产物，仅 kit 有，仍从 TOOLS_DIR 取。
+# B17/P1-2：stderr 双写（tee 终端+文件）——还原进度（RESTORE_START/PROGRESS/DL n%/OK）
+# 实时可见；stdout 保持纯净（只承载最终 JSON，重定向 .orch-result.json）。
 GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
   --tools-dir "$CODE_DIR" --landing-root "$MIRROR_ROOT_ABS" \
   --key "$_KEYF" --decoder "$_DECODER_ABS" --jobs "$JOBS" --tag "$DATE_TAG" \
-  >"$TOOLS_DIR/.orch-result.json" 2>"$TOOLS_DIR/.orch.err"
+  >"$TOOLS_DIR/.orch-result.json" 2> >(tee "$TOOLS_DIR/.orch.err" >&2)
 _orch_rc=$?
+sleep 1  # B17/P1-2：等 tee 进程替换的异步写盘完成，防 fail 读 .orch.err 时截断
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
+  if [ "$_orch_rc" -eq 9 ] || grep -q "ENOSPC" "$TOOLS_DIR/.orch.err" 2>/dev/null; then
+    fail 7 "落位失败：磁盘空间不足（rc=9，非网络/密钥问题）——已落位仓会自动续做" \
+      "当前磁盘（df -h）：$(df -h "$MIRROR_ROOT_ABS" 2>/dev/null | tail -1)" \
+      "处置：换大盘目录重跑（安装器选自定义落位目录），或清理空间后重跑；" \
+      "原始错误（.orch.err 末 8 行）：$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"
+  fi
   fail 7 "orchestrator plan→apply→verify 未通过（落位/校验失败，rc=$_orch_rc；未写清单，磁盘无脏清单）" \
     "原始错误（.orch.err 末 8 行）：" \
     "$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"

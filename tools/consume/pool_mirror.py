@@ -282,6 +282,38 @@ def _write_xml(rows, fetch_base, xml_out, group):
         encoding="utf-8")
 
 
+def _disk_free_kb(path):
+    """B17/P1-3：df -Pk 读取路径所在文件系统可用 KB；读取失败返回 None（预检降级跳过）。"""
+    import subprocess
+    try:
+        out = subprocess.run(["df", "-Pk", str(path)], capture_output=True,
+                             text=True, timeout=10).stdout
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 4:
+                return int(parts[3])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def disk_precheck(path, min_free_mb, what):
+    """B17/P1-3：落位磁盘水位预检。不足抛 PoolError（消息含 rc=9 语义与处置指引）。
+    min_free_mb<=0 关闭；df 不可用时静默放行（预检是尽力而为，不阻塞离线环境）。"""
+    if min_free_mb <= 0:
+        return
+    free_kb = _disk_free_kb(path)
+    if free_kb is None:
+        return
+    need_kb = min_free_mb << 10
+    if free_kb < need_kb:
+        raise PoolError(
+            "MIRROR_ENOSPC_PRE %s：磁盘可用 %.1fGB，低于水位 %.1fGB（落位解压峰值约为"
+            " 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑"
+            "（已落位仓 PoolState 命中自动续做）。退出码 rc=9。" %
+            (what, free_kb / (1 << 20), min_free_mb / 1024.0))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None,
@@ -301,6 +333,8 @@ def main(argv=None):
     p.add_argument("--fresh", action="store_true", help="强制重建（忽略 PoolState/HEAD 命中）")
     p.add_argument("--jobs", type=int, default=MIRROR_JOBS,
                    help="并行落位线程数（默认 %d，config.yaml）" % MIRROR_JOBS)
+    p.add_argument("--min-free-mb", type=int, default=2048,
+                   help="B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）")
     # B7-5：--repos / --flat 已删除（子集按下游 orchestrator 计划传入；落位固定 project-objects）。
     args = p.parse_args(argv)
 
@@ -312,6 +346,8 @@ def main(argv=None):
 
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    # B17/P1-3：启动磁盘预检（默认 2GB 水位，--min-free-mb 覆盖）——不足提前阻断，
+    # 不下载完才发现盘满；ENOSPC 单仓级识别已有（B13/P1-2）。
     # D10/B7-4：fetch 用绝对路径指向 mirror 真身；默认由 root 派生。
     fetch_base = args.fetch_base or ("file://%s" % project_objects_path(root, "x.git").rsplit("/x.git", 1)[0])
     xml_out = args.xml_out or str(root / "default-local.xml")
@@ -406,6 +442,8 @@ def main(argv=None):
             return "done", {"origin": origin, "dest": str(dest), "head": head}, (
                 "SKIP_MIRROR %s（已落位同 HEAD）" % origin)
         # B10-1/P0：独立子目录，sha1(origin)[:12] 稳定且按仓唯一（重跑命中同一目录）。
+        # B17/P1-3：每仓落位前水位（512MB）——中途盘满提前拦截该仓，已落位仓不回滚
+        disk_precheck(root, 512, origin)
         repo_work = Path(work) / hashlib.sha1(origin.encode("utf-8")).hexdigest()[:12]
         try:
             repo_work.mkdir(parents=True, exist_ok=True)
@@ -449,8 +487,11 @@ def main(argv=None):
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=jobs) as _ex:
                 results = list(_ex.map(lambda o: _place_one(o, by_origin[o]), origins))
+        _enospc_failed = 0  # B17/P1-3：磁盘类失败计数（rc=9 依据）
         for _kind, _row, _note in results:
             print(_note, flush=True)
+            if _kind == "failed" and _note and "ENOSPC" in _note:
+                _enospc_failed += 1
             if _kind == "done":
                 done.append(_row)
                 if _row:
@@ -493,9 +534,23 @@ def main(argv=None):
         print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
               % (xml_out, fetch_base))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
+        # B17/P1-3：磁盘类失败（预检/水位/ENOSPC）独立 rc=9；其余失败 rc=1
+        if _enospc_failed:
+            print("MIRROR_ENOSPC_SUMMARY %d 个仓因磁盘不足失败（rc=9）；已落位仓重跑自动续做"
+                  % _enospc_failed, file=sys.stderr)
+            raise SystemExit(9)
+        if failed:
+            raise SystemExit(1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except PoolError as exc:
+        msg = str(exc)
+        print("error: %s" % msg, file=sys.stderr)
+        # B17/P1-3：磁盘水位类失败独立 rc=9（区别于网络/数据/密钥失败），
+        # installer/e2e 可据此给出专项处置指引。
+        raise SystemExit(9 if "ENOSPC" in msg else 1)

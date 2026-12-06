@@ -110,13 +110,16 @@ def ghcr_token(image_repo):
         raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
 
 
-def http_blob(url, token, dest, resume=True, _retry=1):
+def http_blob(url, token, dest, resume=True, _retry=1, label=""):
     """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
     服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
     下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。
 
     B10-1/P0：part.replace() 在并发/外部清理下可能抛 FileNotFoundError（另一线程已
     rename 或 part 被清）——兜底重下一次，绝不把该异常直接抛成 traceback。
+
+    B17/P1-2：下载进度到 stderr（每 64MiB 或收到 Content-Length 时按 25% 步进），
+    label=仓库名（进度行可读）；续传时 offset 计入百分比。
     """
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + ".part")
@@ -133,8 +136,22 @@ def http_blob(url, token, dest, resume=True, _retry=1):
             mode = "ab"  # 续传：从 part 末尾追加
         else:
             mode = "wb"  # 200 全量（或不支持 Range）回退重头
+        total = offset + int(resp.headers.get("Content-Length") or 0)
+        done = offset
+        _next_mark = 0
         with open(part, mode) as fh:
-            shutil.copyfileobj(resp, fh, 1 << 20)
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                # B17/P1-2：进度行——大 blob（>64MiB）按 64MiB 步进，小 blob 静默（防刷屏）
+                if total > (64 << 20) and done - _next_mark >= (64 << 20):
+                    _next_mark = done
+                    print("DL %s %d%%（%dMiB/%dMiB）"
+                          % (label or dest.name, done * 100 // max(total, 1),
+                             done >> 20, total >> 20), file=sys.stderr, flush=True)
     try:
         part.replace(dest)
     except FileNotFoundError:
@@ -147,7 +164,7 @@ def http_blob(url, token, dest, resume=True, _retry=1):
             except OSError:
                 pass
         if _retry > 0:
-            http_blob(url, token, dest, resume=False, _retry=_retry - 1)
+            http_blob(url, token, dest, resume=False, _retry=_retry - 1, label=label)
         else:
             raise RuntimeError("blob 落盘失败（rename 重试后仍缺）: %s" % dest)
 
@@ -348,7 +365,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
                     payload_bin.name,
                     [p.name for p in (work / "payloads").glob("*.bin")]))
             enc_blob = work / "enc-layer.bin"
-            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob)
+            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob, label=repo)
             dec_tar = work / "dec-layer.tar"
             decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
         else:
@@ -467,8 +484,12 @@ def main(argv=None):
     skipped = []
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         futures = {ex.submit(_restore_one, args, r): r for r in repos}
+        _done_n = 0
         for fut in as_completed(futures):
             name = futures[fut]
+            _done_n += 1
+            # B17/P1-2：完成心跳——每仓一行进度（含跳过），用户可见剩余量
+            print("RESTORE_PROGRESS %d/%d" % (_done_n, len(repos)), file=sys.stderr, flush=True)
             try:
                 fut.result()
             except (EncryptedKeyRequired, RepoNotInManifest) as exc:
@@ -479,8 +500,24 @@ def main(argv=None):
         print("密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）")
 
 
+def _disk_free_kb(path):
+    """B17/P1-3：df -Pk 可用 KB（失败返回 None，预检降级跳过）。"""
+    try:
+        out = subprocess.run(["df", "-Pk", str(path)], capture_output=True,
+                             text=True, timeout=10).stdout
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 4:
+                return int(parts[3])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def _restore_one(args, repo):
     """单仓还原 + 落盘 + 对账打印（多仓并行时每线程独立调用）。"""
+    # B17/P1-2：RESTORE_START 逐仓行——长跑时用户可见哪些仓在进行中
+    print("RESTORE_START %s" % repo, file=sys.stderr, flush=True)
     work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
     try:
         last_exc = None
@@ -519,6 +556,12 @@ def _restore_one(args, repo):
         rel = _proj_rel(entry)
         proj_dir = Path(args.out) / "projects" / rel
         proj_dir.mkdir(parents=True, exist_ok=True)
+        # B17/P1-3：解压前水位预检（<1GB 拒该仓）——tar 解压是峰值 I/O，提前拦住
+        # 比解到一半 ENOSPC 干净；已落位仓重跑自动续做。
+        _free = _disk_free_kb(proj_dir)
+        if _free is not None and _free < (1 << 10):
+            raise RuntimeError("磁盘可用 %.1fGB < 1GB 水位（落位盘将满，tar 解压必失败）；"
+                                "换 --out 到大盘或清理后重跑" % (_free / (1 << 20)))
         subprocess.run(["tar", "-xf", str(tar_p), "-C", str(proj_dir)], check=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)

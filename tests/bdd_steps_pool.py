@@ -4067,3 +4067,82 @@ def then_b17_guard_empty(ctx):
     import pool_manifest_repo as _pmr
     assert ctx["b17_err"] is None, ctx["b17_err"]
     assert _pmr._check_cross_group_dup(Path(ctx["b17_inc"]), ctx["b17_union"]) == []
+
+
+# --- B17/MS-2~4：进度可观测 + result-json + 磁盘预检 rc=9 + 失败指引（SC-B17-06~09）---
+
+@step("when", r"检视还原工具与编排器脚本")
+def when_b17_inspect_restore(ctx):
+    from pathlib import Path
+    ctx["b17_src"] = {
+        "restore": Path("tools/consume/pool_restore.py").read_text(encoding="utf-8"),
+        "orch": Path("tools/consume/pool_orchestrator.py").read_text(encoding="utf-8"),
+        "installer": Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8"),
+        "mirror": Path("tools/consume/pool_mirror.py").read_text(encoding="utf-8"),
+    }
+
+
+@step("when", r"检视编排器脚本")
+def when_b17_inspect_orch(ctx):
+    when_b17_inspect_restore(ctx)
+
+
+@step("when", r"检视安装器脚本")
+def when_b17_inspect_installer(ctx):
+    when_b17_inspect_restore(ctx)
+
+
+@step("then", r"还原输出应含进度标记 RESTORE_START 与 RESTORE_PROGRESS 与 blob 下载进度行")
+def then_b17_progress_marks(ctx):
+    r = ctx["b17_src"]["restore"]
+    for mark in ("RESTORE_START %s", "RESTORE_PROGRESS %d/%d", '"DL %s %d%%'):
+        assert mark in r, "pool_restore 缺进度标记 %r" % mark
+
+
+@step("then", r"安装器编排段应 stderr 双写 tee 终端与 .orch.err 文件")
+def then_b17_tee(ctx):
+    assert '2> >(tee "$TOOLS_DIR/.orch.err" >&2)' in ctx["b17_src"]["installer"], \
+        "installer 编排段未 stderr 双写"
+
+
+@step("then", r"编排器 run 应支持 --result-json 参数落盘且 stdout 仍输出 JSON")
+def then_b17_result_json(ctx):
+    o = ctx["b17_src"]["orch"]
+    assert '"--result-json"' in o, "orchestrator 缺 --result-json 参数"
+    assert "RESULT_JSON %s" in o and "print(out)" in o, "落盘后应仍输出 stdout JSON"
+
+
+@step("when", r"模拟 df 可用 (\d+)MB 并运行磁盘预检 需要 (\d+)MB")
+def when_b17_precheck(ctx, free_mb, need_mb):
+    import pool_mirror as _pm
+    _orig = _pm._disk_free_kb
+    _pm._disk_free_kb = lambda path: int(free_mb) << 10
+    try:
+        _pm.disk_precheck("/tmp", int(need_mb), "测试落位盘")
+        ctx["b17_pre_err"] = None
+    except _pm.PoolError as e:
+        ctx["b17_pre_err"] = str(e)
+    finally:
+        _pm._disk_free_kb = _orig
+
+
+@step("then", r"预检应拒绝且错误包含 ENOSPC 与 rc=9")
+def then_b17_precheck_rejected(ctx):
+    assert ctx["b17_pre_err"], "预检应拒绝"
+    assert "ENOSPC" in ctx["b17_pre_err"] and "rc=9" in ctx["b17_pre_err"], ctx["b17_pre_err"]
+
+
+@step("then", r"落位器应有 ENOSPC 汇总与独立退出码 9")
+def then_b17_rc9(ctx):
+    if "b17_src" not in ctx:
+        when_b17_inspect_restore(ctx)
+    m = ctx["b17_src"]["mirror"]
+    assert "MIRROR_ENOSPC_SUMMARY" in m and "SystemExit(9)" in m, "pool_mirror 缺 rc=9 出口"
+    assert "磁盘可用" in ctx["b17_src"]["restore"], "pool_restore 缺解压前水位"
+
+
+@step("then", r"安装器编排失败段应对 rc=9 或 ENOSPC 输出 df 与处置指引")
+def then_b17_installer_guidance(ctx):
+    i = ctx["b17_src"]["installer"]
+    assert '_orch_rc" -eq 9' in i and "df -h" in i and "磁盘空间不足" in i, \
+        "installer 缺磁盘失败专项指引"
