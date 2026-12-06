@@ -2389,13 +2389,14 @@ def given_b4_plan_fixture(ctx):
         {"name": "o/skip.git", "groups": ["other"], "image": "other", "仓库属性": "public", "仓库大小(MB)": 99},
     ]
     from pool_orchestrator import plan
-    ctx["b4_plan"] = plan(["robot", "vue"], ctx["b4_repos"], landing_root="mirror")
+    # B17/F-79：桶口径后 private 仓须显式选桶（groups 不再越桶带入）
+    ctx["b4_plan"] = plan(["robot", "vue", "private"], ctx["b4_repos"], landing_root="mirror")
 
 
 @step("then", r'plan 输出组数仓数镜像体积私钥标志与落位目录')
 def then_b4_plan_output(ctx):
     p = ctx["b4_plan"]
-    assert p["groups"] == ["robot", "vue"] and p["repo_count"] == 4, p
+    assert p["groups"] == ["private", "robot", "vue"] and p["repo_count"] == 4, p
     assert p["image_count"] == 3 and "scene" not in p, p
     assert p["total_volume_mb"] == 42.0, p
     assert p["landing_root"] == "mirror" and len(p["origins"]) == 4, p
@@ -2422,7 +2423,7 @@ def when_b4_apply(ctx):
             {"name": "o/b.git", "groups": ["vue"], "image": "private", "仓库属性": "private", "仓库大小(MB)": 5},
             {"name": "o/c.git", "groups": ["vue"], "image": "vue", "仓库属性": "public", "仓库大小(MB)": 7},
         ]
-        ctx["b4_plan"] = plan(["robot", "vue"], repos)
+        ctx["b4_plan"] = plan(["robot", "vue", "private"], repos)
     calls = []
     def executor(image, origins, need_key):
         calls.append((image, tuple(origins), need_key))
@@ -2564,8 +2565,8 @@ def when_b8_e2(ctx):
              _b8_repo("o/o.git", "other", ["other"]),
              _b8_repo("o/l.git", "linux", ["linux"]),
              _b8_repo("o/q.git", "qt", ["qt"])]
-    ctx["b8"] = plan(["robot", "vue", "other", "linux", "qt"], repos)
-    ctx["b8_keys"] = [plan(["robot", "vue"], repos)["need_key"]]
+    ctx["b8"] = plan(["robot", "vue", "other", "linux", "qt", "private"], repos)
+    ctx["b8_keys"] = [plan(["robot", "vue", "private"], repos)["need_key"]]
 
 
 @step("then", r"need_key 单一为真且镜像集合已去重")
@@ -2617,7 +2618,7 @@ def then_b8_e4(ctx):
 @step("when", r"E5 选 owner 组 zeek 生成计划")
 def when_b8_e5(ctx):
     from pool_orchestrator import plan
-    repos = [_b8_repo("zeek-zhao/r%d.git" % i, "other", ["zeek"]) for i in range(63)]
+    repos = [_b8_repo("zeek-zhao/r%d.git" % i, "zeek", ["zeek"]) for i in range(63)]
     ctx["b8"] = plan(["zeek"], repos)
 
 
@@ -2632,7 +2633,7 @@ def when_b8_e6(ctx):
     from pool_orchestrator import plan
     repos = [_b8_repo("o/pub%d.git" % i, "other", ["other"]) for i in range(15)]
     repos += [_b8_repo("o/priv%d.git" % i, "private", ["other"], priv=True, mb=5) for i in range(19)]
-    ctx["b8"] = plan(["other"], repos)
+    ctx["b8"] = plan(["other", "private"], repos)
 
 
 @step("then", r"计划含体积汇总且 need_key 为真（含私有）")
@@ -2710,7 +2711,8 @@ def when_b8_e11(ctx):
     from pool_orchestrator import plan
     repos = [_b8_repo("o/p.git", "private", ["vue"], priv=True),
              _b8_repo("o/v.git", "vue", ["vue"])]
-    ctx["b8"] = (plan(["vue"], repos), plan(["vue"], [repos[1]]))
+    # B17/F-79：桶口径——私有仓路由到 private 须显式选 private 桶
+    ctx["b8"] = (plan(["vue", "private"], repos), plan(["vue"], [repos[1]]))
 
 
 @step("then", r"私有仓只进 private 且 need_key 为真，公开组为假")

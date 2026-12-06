@@ -59,7 +59,11 @@ def plan(selection: Iterable[str], repositories: List[Dict],
     返回计划 dict：groups/repos/images/volume_mb/need_key/landing_root/origins。
     """
     sel = set(g.strip() for g in (selection or []) if str(g).strip())
-    selected = [r for r in repositories if sel & set(r.get("groups") or [])]
+    # B17/F-79：过滤口径与 route_images/precheck 统一为桶（image∈selection）。
+    # groups 口径会把 Excel 多组私有仓（groups 含 linux/zeek，image=private）混入
+    # 计划，apply 出计划外桶且 404（CI 实锤：linux,zeek 组合 apply[private] rc=7）。
+    selected = [r for r in repositories
+                if (str(r.get("image") or "").strip() or "other") in sel]
     origins = [_origin(r) for r in selected]
     route = image_route or {}
     images: Dict[str, List[str]] = defaultdict(list)
