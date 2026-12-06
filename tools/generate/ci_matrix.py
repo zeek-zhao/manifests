@@ -148,6 +148,9 @@ def _classify_images(published_csv, allow_retired=None):
     """
     matrix = set(_snapshot_images())
     retired = _retired_set(allow_retired)
+    # B16/F-63：非桶镜像白名单——合法存在但不参与桶矩阵发布校验的镜像 tag。
+    # kit=消费工具链（原有硬编码），testenv=测试环境镜像（B16/MS-2 testenv.yml 推送）。
+    non_bucket = {"kit", "testenv"}
     tags = [t.strip() for t in (published_csv or "").split(",") if t.strip()]
     tagset = set(tags)
     # 每个 tag 归一到 image（含矩阵外的）
@@ -173,9 +176,9 @@ def _classify_images(published_csv, allow_retired=None):
             published.append(image)
         else:
             drift.append(image)  # 有 tag 却无主 tag（只剩 meta 或异常）→ 漂移
-    # 矩阵外镜像名（如 esp32）→ 漂移；但退役白名单（smoke）的遗留 tag 忽略。
+    # 矩阵外镜像名（如 esp32）→ 漂移；退役白名单（smoke）遗留 tag 与非桶镜像（kit/testenv）忽略。
     outside = sorted(im for im in seen_images
-                     if im and im != "kit" and im not in matrix and im not in retired)
+                     if im and im not in non_bucket and im not in matrix and im not in retired)
     drift = sorted(set(drift) | set(outside))
     return published, pending, drift
 

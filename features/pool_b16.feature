@@ -43,3 +43,9 @@
     假如 feature 文件 "pool_build.feature" 的 SC-M37-03 行含标签 "@publish-state"
     当 以排除标签 "publish-state" 构建 BDD 套件（仅 pool_build.feature）
     那么 SC-M37-03 被跳过且其余场景无失败
+
+  @SC-B16-08
+  场景: SC-B16-08 非桶镜像豁免 O6 漂移判定（F-63：testenv/kit 合法存在不参与桶校验）
+    假如 ghcr tag 全集含桶主 tag testenv 与 testenv-20261206 与 kit 与退役 smoke
+    当 运行 O6 发布漂移分类
+    那么 漂移为空 且 真矩阵外 bogus-bucket 仍被拦截

@@ -3742,3 +3742,24 @@ def then_excluded_skip_rest_green(ctx, scid):
     skipped_ids = [t.id() for t, _ in res.skipped]
     assert any(scid in i for i in skipped_ids), "场景 %s 未被跳过（skipped=%s）" % (scid, skipped_ids)
     assert res.testsRun >= 2, "套件仅 1 用例，未覆盖其余场景"
+
+
+@step("given", r"ghcr tag 全集含桶主 tag testenv 与 testenv-20261206 与 kit 与退役 smoke")
+def given_o6_tags_with_non_bucket(ctx):
+    ctx["o6_tags"] = "esp,esp-meta,esp-20261205,testenv,testenv-20261206,kit,kit-20261206,smoke,smoke-meta"
+
+
+@step("when", r"运行 O6 发布漂移分类")
+def when_o6_classify(ctx):
+    import ci_matrix
+    ctx["o6_result"] = ci_matrix.verify_images(ctx["o6_tags"])
+
+
+@step("then", r"漂移为空 且 真矩阵外 bogus-bucket 仍被拦截")
+def then_o6_drift_empty_real_blocked(ctx):
+    import ci_matrix
+    pub, pend, drift = ctx["o6_result"]
+    assert drift == [], "F-63：非桶镜像被判漂移 %s" % drift
+    assert "esp" in pub and "zeek" in pend
+    _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
+    assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
