@@ -173,7 +173,7 @@ jobs:
           repo sync -j4 --local-only || echo "WARN: 部分池外仓未检出（构建侧降级，在线回源补齐）"
           cd "$GITHUB_WORKSPACE"
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
-            --groups "$GROUPS" --workspace "$RUNNER_TEMP/ws" --check-checkout
+            --groups "$IMAGES" --workspace "$RUNNER_TEMP/ws" --check-checkout
       - name: 幂等复跑（同组再跑一次，manifest 不变）
         id: idem
         run: |
