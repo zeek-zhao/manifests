@@ -239,8 +239,6 @@ def _dedup_union(inc: Path, union: list) -> dict:
                 changed = True
             new_lines.append(line)
         if changed:
-            body = [ln for ln in f.read_text(encoding="utf-8").splitlines()
-                    if not ln.strip().startswith("<project")]
             # 保持非 project 行（XML 声明/manifest 标签）在原位置：按原顺序重拼
             out, it = [], iter(new_lines)
             for ln in f.read_text(encoding="utf-8").splitlines():
