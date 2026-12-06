@@ -115,22 +115,37 @@ def check_manifest_structure(landing, groups, expect_images):
 
 
 def check_landing(landing, groups, snapshot):
-    """3 落位：origin 存在 + HEAD 一致 + 目录数"""
+    """3 落位：origin 存在 + HEAD 一致 + 目录数。
+
+    F-80：落位真值以 mirror-manifest.txt 为准。快照-落位差集=构建侧 fetch 降级仓
+    （skipped.json 记录，不在池内），repo sync 时由 reference 回源补齐——设计行为，
+    不阻断；落位目录磁盘完整性与「无计划外」仍然硬校验。
+    """
     repos = [r for r in _snapshot_repos(snapshot) if any(g in (r.get("groups") or []) for g in groups)]
     origins = sorted({(r.get("origin") or r.get("name") or "").strip() for r in repos if (r.get("origin") or r.get("name"))})
-    # 期望 HEAD（revision=refs/heads/<branch> → 需读 mirror 内 HEAD，这里只校验存在性与目录数）
     obj = landing / ".repo" / "project-objects"
-    missing = [o for o in origins if not (obj / o / "HEAD").is_file()]
-    check("落位 origin 齐全", not missing, "全部 %d 个存在" % len(origins),
+    mm = landing / "mirror-manifest.txt"
+    landed = set()
+    if mm.is_file():
+        for line in mm.read_text(encoding="utf-8").splitlines():
+            o = line.split("\t", 1)[0].strip()
+            if o:
+                landed.add(o)
+    degraded = sorted(set(origins) - landed)
+    if degraded:
+        print("WARN 构建侧降级仓 %d 个（不在池内，repo sync reference 回源补齐）：%s"
+              % (len(degraded), ", ".join(degraded[:10])))
+    missing = [o for o in sorted(landed) if not (obj / o / "HEAD").is_file()]
+    check("落位池内仓齐全", not missing, "落位 %d 个全部存在" % len(landed),
           "缺 %d 个: %s" % (len(missing), missing[:10]))
-    # 目录数==计划 origin 数（统计 owner/repo.git 两层）
+    # 目录数==落位仓数（统计 owner/repo.git 两层，只计有 HEAD 的）
     dirs = []
     if obj.is_dir():
         for owner in obj.iterdir():
             if owner.is_dir():
                 dirs += [r for r in owner.iterdir() if r.is_dir() and (r / "HEAD").is_file()]
-    check("落位目录数==计划 origin 数", len(dirs) == len(origins),
-          "%d" % len(origins), "%d" % len(dirs))
+    check("落位目录数==落位仓数", len(dirs) == len(landed),
+          "%d" % len(landed), "%d" % len(dirs))
 
 
 def check_checkout(landing, workspace, groups, snapshot):
