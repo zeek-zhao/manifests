@@ -26,6 +26,8 @@ jobs:
       - name: md 内链校验（P2-1）
         run: python3 tools/generate/check_md_links.py
       - name: unittest BDD（N9）
+        env:
+          BDD_EXCLUDE_TAGS: publish-state  # 发布态断言不挡代码门禁（B16/F-61）
         run: python3 -m unittest discover -s tests
         env:
           PYTHONPATH: tools

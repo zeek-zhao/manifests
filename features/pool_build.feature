@@ -50,7 +50,7 @@
 当 校验配置组在快照均登记有仓
 那么 校验无空组 且组 "rk" 至少 7 仓
 
-  @SC-M37-03
+  @SC-M37-03 @publish-state
   场景: B2 镜像发布门禁（矩阵内镜像必须存在）
     当 校验镜像发布覆盖 已发布组 "ai,app,blog,devops,linux,log,openharmony,other,private,qt,raspberrypi,rk,robot,tools,vue,esp"
     那么 镜像门禁通过且无缺失

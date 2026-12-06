@@ -95,6 +95,10 @@ jobs:
       - name: 安装依赖（config.yaml 权威清单读取）
         run: python3 -m pip install --quiet PyYAML==6.0.2
       - name: BDD 门禁（场景红则不构建，M16）
+        env:
+          # 发布态验证类场景（@publish-state，依赖 ghcr 远端 tag）不阻断门禁——
+          # 首次发布桶死锁防线（B16/F-61）：发布前断言发布态恒红。
+          BDD_EXCLUDE_TAGS: publish-state
         run: python3 -m unittest tests.test_bdd_features -v
       - name: ghcr 历史版本清理（D13 packages API：keep=2 + stray 全删 + kit 保护）
         env:

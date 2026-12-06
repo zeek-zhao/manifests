@@ -37,3 +37,9 @@
     假如 Excel 已合并 obsidian 双行
     当 用派生规则重算快照 image 列
     那么 zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config
+
+  @SC-B16-07
+  场景: SC-B16-07 门禁排除标签跳过发布态场景（F-61：发布前断言发布态恒红）
+    假如 feature 文件 "pool_build.feature" 的 SC-M37-03 行含标签 "@publish-state"
+    当 以排除标签 "publish-state" 构建 BDD 套件（仅 pool_build.feature）
+    那么 SC-M37-03 被跳过且其余场景无失败

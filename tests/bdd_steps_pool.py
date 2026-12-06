@@ -7,6 +7,8 @@ import argparse
 import contextlib
 import io
 import json
+import os
+import unittest
 import unittest.mock as mock
 import re
 import shutil
@@ -3703,3 +3705,40 @@ def then_b16_zeek_bucket(ctx):
     assert {"ai", "app", "blog", "devops"} <= retired, "B16/MS-3：退役桶未入 config：%s" % sorted(retired)
     live = {r.get("image") for r in snap.get("repositories", [])}
     assert not (live & {"ai", "app", "blog", "devops"}), "B16/MS-3：快照仍产出退役桶：%s" % (live & {"ai", "app", "blog", "devops"})
+
+
+@step("given", r"feature 文件 \"([\w.\-]+)\" 的 ([\w\-]+) 行含标签 \"(@[\w\-]+)\"")
+def given_feature_has_tag(ctx, fname, scid, tag):
+    import bdd_runner as br  # noqa: F401
+    text = (Path("features") / fname).read_text(encoding="utf-8")
+    feat = br.parse_feature(text, source=fname)
+    scn = next(s for s in feat["scenarios"] if s["id"] == scid)
+    assert tag.lstrip("@") in (scn.get("tags") or []), "场景 %s 缺标签 %s（tags=%s）" % (scid, tag, scn.get("tags"))
+    ctx["excl_feature"] = fname
+
+
+@step("when", r"以排除标签 \"([\w\-]+(?:,[\w\-]+)*)\" 构建 BDD 套件（仅 ([\w.\-]+)）")
+def when_build_suite_excluding(ctx, tags, fname):
+    import bdd_runner as br
+    old = os.environ.get("BDD_EXCLUDE_TAGS")
+    os.environ["BDD_EXCLUDE_TAGS"] = tags
+    try:
+        tmp = Path(tempfile.mkdtemp(prefix="bdd-excl-"))
+        shutil.copy(Path("features") / fname, tmp / fname)
+        suite = br.build_suite(features_dir=tmp)
+    finally:
+        if old is None:
+            os.environ.pop("BDD_EXCLUDE_TAGS", None)
+        else:
+            os.environ["BDD_EXCLUDE_TAGS"] = old
+    res = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+    ctx["excl_result"] = res
+
+
+@step("then", r"([\w\-]+) 被跳过且其余场景无失败")
+def then_excluded_skip_rest_green(ctx, scid):
+    res = ctx["excl_result"]
+    assert not res.failures and not res.errors, "套件存在失败：%s" % ([f[0].id() for f in res.failures + res.errors])
+    skipped_ids = [t.id() for t, _ in res.skipped]
+    assert any(scid in i for i in skipped_ids), "场景 %s 未被跳过（skipped=%s）" % (scid, skipped_ids)
+    assert res.testsRun >= 2, "套件仅 1 用例，未覆盖其余场景"
