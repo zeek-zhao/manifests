@@ -1,12 +1,12 @@
-# TSK-20261206-035-B16-testenv-oneclick-v1.0
+# TSK-20261206-035-B16-testenv-oneclick-v1.1
 
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | TSK-20261206-035-b16-testenv-oneclick |
-| 版本 | v1.0（2026-12-06）：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
-| 编制 / 审核 | AI Agent (zeek.zhao) / 待用户确认 |
-| 状态 | 待确认（四项决策点见 §6，确认后生效） |
-| 基线 | main @ 2efc4f7（B14，本地 BDD 176 绿）；ghcr 缺 other/private 桶，kit 停在 kit-20261205 |
+| 版本 | v1.1（2026-12-06）：执行记录 MS-1~MS-3（用户四决策已确认）。v1.0：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
+| 编制 / 审核 | AI Agent (zeek.zhao) / 用户已确认（zeek 桶 owner 派生/obsidian 合行/新分支/不内置 ctr-enc） |
+| 状态 | 生效中（MS-4 进行中：全桶 dispatch 已排队） |
+| 基线 | feat/b16-testenv-oneclick @ 90bf483（main @ 2efc4f7 分出） |
 | 关联 | LOG-20261128-017；GUIDE-20261128-017-pool-consume-v1.9；TSK-20261204-034 |
 
 ## 1. 背景（实码复核后的修正事实）
@@ -86,3 +86,13 @@ ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 orig
 ## 7. 红线（提示词 §6 全文沿用）
 
 私有仓单一 private 桶；落位真身 `<landing>/.repo/project-objects/<origin>`；remote 四原名；缺桶阻断不跳过；不放宽门禁换绿；生产 jwe.key 永不进 CI/镜像；正式 tag 只允许 main；分支只发 `ci<sha7>-<runid>`；不用代理站替换 ghcr.io；未修 CI 前不动业务逻辑；不恢复 --flat/--repos/--from-pool/浅克隆/locked.xml。
+
+## 8. 执行记录（v1.1 追加）
+
+| 里程碑 | 提交 | 内容 | 验证 |
+|---|---|---|---|
+| MS-1 CI 四根因 | 46859e8 | kit_pull.py `_extract_layer` 权限位恢复（ctd-decoder test -x）；group-pool 磁盘门禁 awk 直取（兜底失效）；e2e-smoke 删退役 `--repo`；归档两文件 pre-commit 修复 | 本地 BDD 绿；三主干随后续提交全绿 |
+| MS-2 testenv | 42ab15f | Dockerfile.testenv（工具链无 ctr-enc，决策 ④）；testenv.yml 构建+回拉验证；GUIDE §5a 引导章节（restore-oneclick 禁用词约束，章节迁移记录） | testenv 构建绿；TESTENV_VERIFY_OK |
+| MS-3 去重+zeek 桶 | 90bf483 | derive_image owner 派生（决策 ①，private 优先）；obsidian 合行 131→130（决策 ②）；retired_images 增 ai/app/blog/devops；pool_manifest_repo 分片过滤改 image 维度+default.xml 跨分片重复检测；16 桶文案改快照派生 | BDD 182 场景（仅 SC-M37-03 待 MS-4 发布自绿）；桶 16→13；zeek 桶 21 仓 |
+| MS-4 全桶发布 | （进行中） | group-pool dispatch（images 空+tag_mode=ci）@ 90bf483 已排队 | 待 CI 绿后补记 |
+| MS-6 收口 | （待执行） | 退役 20 versions 真删（cleanup_retired dry-run 已命中）+ci tag 验证+合 main | 待执行 |
