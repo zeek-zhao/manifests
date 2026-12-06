@@ -181,7 +181,7 @@ jobs:
         id: idem
         run: |
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
-            --groups "$GROUPS" --idempotent-baseline "$RUNNER_TEMP/before.json"
+            --groups "$IMAGES" --idempotent-baseline "$RUNNER_TEMP/before.json"
           KEY_ARG=""
           if [ "${{ needs.prepare.outputs.mode }}" = "full" ] && [ -f "$RUNNER_TEMP/e2e-jwe/jwe.key" ]; then
             KEY_ARG="--key-dir $RUNNER_TEMP/e2e-jwe"
@@ -189,7 +189,7 @@ jobs:
           bash tools/consume/pool-installer.sh --group "$IMAGES" --yes \
             --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4 $KEY_ARG
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
-            --groups "$GROUPS" --idempotent-before "$RUNNER_TEMP/before.json"
+            --groups "$IMAGES" --idempotent-before "$RUNNER_TEMP/before.json"
       - name: 上传证据 artifact
         if: always()
         uses: actions/upload-artifact@v4
