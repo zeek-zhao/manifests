@@ -629,14 +629,25 @@ def _repunch_tag(args, image_ref, tok):
     tag = image_ref.rsplit(":", 1)[1]
     reg_tok = _ghcr_api_token(tok, repo)
     base = "%s/v2/%s/manifests/%s" % (GHCR_BASE, repo, tag)
-    head = urllib.request.Request(base, headers={"Authorization": "Bearer %s" % reg_tok},
-                                  method="HEAD")
+    # ghcr 内容协商：不带 Accept 的 manifests 请求直接 400（手工补绑实证）
+    accept = ", ".join([
+        "application/vnd.docker.distribution.manifest.v2+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.index.v1+json"])
+    head = urllib.request.Request(base, headers={"Authorization": "Bearer %s" % reg_tok,
+                                                 "Accept": accept}, method="HEAD")
     try:
         urllib.request.urlopen(head, timeout=30)
         return "tag OK"
     except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = (e.read() or b"").decode(errors="replace")[:200]
+        except Exception:
+            pass
         if e.code != 404:
-            raise
+            raise RuntimeError("F-67 回拉校验 HTTP %s（tag=%s）：%s" % (e.code, tag, body)) from e
     digest = (ctr_enc(args, ["images", "ls", "--format", "{{.Target.Digest}}",
                              "name==" + image_ref], capture=True) or "").strip().splitlines()
     digest = digest[-1].strip() if digest else ""
