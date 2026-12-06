@@ -625,7 +625,9 @@ def _repunch_tag(args, image_ref, tok):
     """
     import urllib.error
     import urllib.request
-    repo = image_ref.rsplit("/", 1)[0].replace("https://", "")
+    # D4 单一来源：pool 镜像恒发往 manifests 仓（owner/manifests）——
+    # 旧 rsplit 解析 image_ref 会丢仓段（ghcr.io/<owner>/manifests:tag → ghcr.io/<owner>）→ 400
+    repo = _manifest_repo_path()
     tag = image_ref.rsplit(":", 1)[1]
     reg_tok = _ghcr_api_token(tok, repo)
     base = "%s/v2/%s/manifests/%s" % (GHCR_BASE, repo, tag)
