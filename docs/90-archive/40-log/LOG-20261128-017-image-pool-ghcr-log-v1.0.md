@@ -227,3 +227,11 @@
 - BDD 101/101（新增 SC-M35-12 pool_cleanup CLI 防回归）；ruff 0；离线全套（一致性门禁/快照/md 内链/py_compile）绿。
 - F-59 教训：docstring 追加说明时 old_string 未含闭合 """，new_string 又带一个 → 双闭合引号使字符串定界错位，异常延迟到 80 行后才报 SyntaxError；对策：改动 docstring 必须把闭合引号行纳入 old/new 配对。
 - F-60 教训：GUIDE 变更记录加版本行会触发 SC-M21-01 三处一致校验（文件名/头部/变更末行）——版本递增必须四处同步（文件重命名+标题+编号行+版本行），引用（README/pool_kit）一并更新。
+
+## A20.13 B16 F-67~F-73 tag 绑定缺陷链（2026-12-06）
+
+- **现象**：MS-4 后 ci tag 构建成功但 ghcr 上 tag 不落（PUSH_OK 日志与 registry 状态矛盾）。
+- **根因链**：ctr-enc push 对 blobs 已存在的同 digest 镜像跳过 by-tag manifest PUT；cleanup_history 曾把只挂裸主 tag 的 version 判 stray 删（双因素）。ghcr 三面（HEAD/GET/packages API）均有缓存假绿或残缺视图，排障时不能互证。
+- **修复**（feat/b16-testenv-oneclick 7 提交）：_repunch_tag 确定性自愈（无条件 PUT+复核）、_docker_pull_verify 消费者终验（docker login/pull，失败 raise）、_plain_ctr 标准 ctr 回退、ci tag 认知（ci_matrix 剥后缀）、脚本模式 NameError（main 块后置）。
+- **验收**：group-pool@47637307056 success，TAG_BIND 双 tag repunched + PULL_VERIFY zeek/ci-tag 双 OK（runner 真实 docker pull）。jenkins（中国区）边缘同步延迟属 ghcr 全球一致性，不阻塞。
+- **手工补绑**：27 tag（13 主+13 ci+private-meta）恢复 MS-4 期间缺失绑定；流程=token 交换→GET raw（Accept 四值）→PUT（Content-Type=raw mediaType）。

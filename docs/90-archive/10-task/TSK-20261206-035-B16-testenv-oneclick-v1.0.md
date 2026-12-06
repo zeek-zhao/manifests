@@ -87,7 +87,7 @@ ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 orig
 
 私有仓单一 private 桶；落位真身 `<landing>/.repo/project-objects/<origin>`；remote 四原名；缺桶阻断不跳过；不放宽门禁换绿；生产 jwe.key 永不进 CI/镜像；正式 tag 只允许 main；分支只发 `ci<sha7>-<runid>`；不用代理站替换 ghcr.io；未修 CI 前不动业务逻辑；不恢复 --flat/--repos/--from-pool/浅克隆/locked.xml。
 
-## 8. 执行记录（v1.1 追加）
+## 8. 执行记录（v1.2 追加至 F-73 终局）
 
 | 里程碑 | 提交 | 内容 | 验证 |
 |---|---|---|---|
@@ -98,3 +98,17 @@ ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 orig
 | F-61~F-66 缺陷链 | 9b9a80c/1dfca94/d5241cb/039a90d/a5f7a0f/73fa388/861add4/fb4a74d | F-61 BDD 门禁排除标签（publish-state 不阻断构建门禁）+ci.yml env 块合并；F-62 catalog.md 重生成+门禁步补 openpyxl；F-63 O6 漂移豁免 testenv/kit；F-64 tar 竞态（gc.auto=0+maintenance.auto=false+tar 重试 3）；F-65 默认分支探测+head 硬校验（ROBOTIS 三仓无 main）；F-66 tag_mode=ci 接线（分支强制 ci\<sha7\>-\<runid\>） | BDD 183 场景真绿（无 skip）；robot 单桶绿；SC-M37-03 fixture 对齐 13 桶真矩阵 |
 | MS-6 收口 | fb4a74d | 退役 20 versions 真删（20/20 成功，ghcr 退役前缀残留 0）；ci tag 全桶验证 dispatch（run 47614218594）进行中；日期 tag 回收（删除分支产生的 20261206 versions，恢复「正式 tag 只允许 main」）+合流 main+main 重建正式日期 tag 待执行 | 待 ci tag 构建绿后执行 |
 | F-67 tag 不落 | 78276ab/83a4be1/1329574 | **根因**：同 digest 重复构建时 ctr-enc push 跳过 PUT manifest by tag（blobs 已存在）→ci tag/主 tag 绑定不落（日志 PUSH_OK 但 GET 404，packages versions 零记录）；**叠加缺陷**：cleanup_history 把只挂裸主 tag 的 version 判 stray 删除，双因素使固定名 tag 持续缺失。修复：①`_repunch_tag`（push 后 HEAD 回拉校验；404→`ctr_enc images ls --format {{.Target.Digest}}` 取 digest→`content get` 取 raw→按 raw mediaType PUT 补绑，stage_push 对日期 tag+stable 主 tag 双调用，TAG_BIND 日志）；②`_classify_history` 提纯（kit/裸主 tag 进保护列表不再当 stray）；③SC-B16-10/11 | BDD 187/187 真绿；ruff 全绿；**手工补绑 27 tag**（13 主+13 ci+private-meta，ghcr 终态 67 tags）恢复现状；zeek 单桶 ci dispatch 验证 TAG_BIND 真实工作（待构建） |
+| F-68~F-69 | 47565de/622f189 | F-68 ci tag 认知：`ci_matrix._tag_to_image` 剥 `-ci[sha7]-[runid]` 后缀（存量 ci tag 不再判矩阵外 DRIFT）；F-69 脚本模式 NameError：`if __name__` 块之后还有 8 个 def（M18 段），脚本执行时未定义即调用——main 块移到文件末尾（AST 复核 main 后零 def） | group-pool CI 绿；zeek ci dispatch 至 pool 步 |
+| F-69c~F-69d | 80dbc0c/6c5b7db | F-69c `_repunch_tag` repo 段错位（`image_ref.rsplit("/",1)[0]` 丢仓段 400）→`_manifest_repo_path()` 单一来源；F-69d 幽灵绑定：HEAD 回拉「tag OK」=指向旧 digest 的存在性检查（PUT 后 Get 不一致也放行）→重写：want digest 五级锚定（参数→push digest 行→manifest 行正则→ctr ls 表格解析）+不一致打印 TAG_DRIFT+PUT 后复核 `_get_digest()==want` 否则 raise | zeek ci dispatch success；TAG_BIND 双 tag |
+| F-70~F-73 终局 | 5f06839/06463c1/10473bf/14b1d03/b20999b/d455c48/fcbda17/3b732cb/9ab3fd3/fa42bab/977c426 | **F-70~72 锚定链完善**：ctr push 输出 digest 行→manifest sha256 正则→`_plain_ctr`（POOL_CTR_BIN 标准 ctr 回退）`images ls name==` 表格解析（-q 无 digest 是误判）；GET 级验证（HEAD 有缓存假绿）+Accept 协商四值（docker v2+OCI manifest/index/list）。**F-73 终局方案=确定性自愈**：_repunch_tag 删 GET 预判改**无条件** content get→PUT→GET 复核；stage_push 末尾 `_docker_pull_verify`（docker login --password-stdin 纯密码+docker pull 真实拉取，失败 raise——**ghcr HEAD/GET/packages API 三面均有缓存假绿或残缺视图，唯一权威判据=消费者 pull**）。踩坑：subprocess.run 无 capture 参数（capture_output）；--password-stdin 只传纯密码；stable 入参是完整引用（tag 取末段防 double-host） | **group-pool@47637307056 success：TAG_BIND 双 tag repunched→PULL_VERIFY zeek OK+ci-tag OK（runner 真实 docker pull 双通过）**。jenkins 侧（中国区边缘）同步延迟不阻塞（旧 digest 日期 tag 可拉；手工 PUT 中国区发起即时生效） |
+| ghcr 行为档案 | —（观察记录） | ①同 digest 重复 push：ctr-enc 跳过 by-tag PUT，唯一可靠补救=主动 PUT manifest（与发起地域相关：中国区 PUT 即时全球可拉，美区 PUT 中国边缘同步延迟）；②packages versions API 视角残缺（有 version 无 tag/有 tag 无 version 均见）；③HEAD 与 GET 可不一致（HEAD 缓存假绿）；④docker API 路径=/v2/zeek-zhao/manifests/manifests/<tag>（IMAGE_NAME=manifests，第二段为 API 固定词） | 本任务 7 轮 dispatch 实测证据链 |
+
+---
+
+## 9. v1.2 变更记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-12-06 | 任务书初版（四决策确认） |
+| v1.1 | 2026-12-06 | 执行记录 MS-1~MS-6+F-61~F-67 缺陷链 |
+| v1.2 | 2026-12-06 | F-68~F-73 终局：确定性自愈 push+docker pull 消费者终验；ghcr 行为档案（三面假绿/地域同步）；PULL_VERIFY 验收证据 |
