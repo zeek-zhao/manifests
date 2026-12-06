@@ -121,7 +121,6 @@ jobs:
       CI_TAG: ${{ needs.prepare.outputs.ci_tag }}
       GROUPS: ${{ needs.prepare.outputs.groups }}
       IMAGES: ${{ needs.prepare.outputs.images }}
-      GH_PAT: ${{ secrets.GH_PAT }}   # B17：--list-tags 须认证才可见 private 桶 tag
     steps:
       - uses: actions/checkout@v4
       # B14/P0-5：full 模式下载临时私钥，交给 installer --key-dir 真验私有桶解密。
