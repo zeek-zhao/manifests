@@ -40,6 +40,7 @@ import threading
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import urllib.error
 from pathlib import Path
@@ -134,7 +135,7 @@ def _pull_token(repo_path):
         return tok, mode
     return ghcr_token(repo_path)
 
-def http_blob(url, token, dest, resume=True, _retry=1, label=""):
+def http_blob(url, token, dest, resume=True, _retry=3, label=""):
     """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
     服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
     下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。
@@ -144,6 +145,10 @@ def http_blob(url, token, dest, resume=True, _retry=1, label=""):
 
     B17/P1-2：下载进度到 stderr（每 64MiB 或收到 Content-Length 时按 25% 步进），
     label=仓库名（进度行可读）；续传时 offset 计入百分比。
+
+    B17/F-80k：网络类异常（URLError/DNS/SSL/Errno 9/超时）指数退避重试（默认 3 次），
+    .part 保留作续传起点（ghcr 支持 Range，M32 实测）；part 若因异常中断损坏，
+    解密层魔数校验兜底清 part 重下（_restore_one except 分支）。
     """
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + ".part")
@@ -155,27 +160,41 @@ def http_blob(url, token, dest, resume=True, _retry=1, label=""):
         offset = part.stat().st_size
         headers["Range"] = "bytes=%d-" % offset
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
-        if offset and resp.status == 206:
-            mode = "ab"  # 续传：从 part 末尾追加
-        else:
-            mode = "wb"  # 200 全量（或不支持 Range）回退重头
-        total = offset + int(resp.headers.get("Content-Length") or 0)
-        done = offset
-        _next_mark = 0
-        with open(part, mode) as fh:
-            while True:
-                chunk = resp.read(1 << 20)
-                if not chunk:
-                    break
-                fh.write(chunk)
-                done += len(chunk)
-                # B17/P1-2：进度行——大 blob（>64MiB）按 64MiB 步进，小 blob 静默（防刷屏）
-                if total > (64 << 20) and done - _next_mark >= (64 << 20):
-                    _next_mark = done
-                    print("DL %s %d%%（%dMiB/%dMiB）"
-                          % (label or dest.name, done * 100 // max(total, 1),
-                             done >> 20, total >> 20), file=sys.stderr, flush=True)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
+            if offset and resp.status == 206:
+                mode = "ab"  # 续传：从 part 末尾追加
+            else:
+                mode = "wb"  # 200 全量（或不支持 Range）回退重头
+            total = offset + int(resp.headers.get("Content-Length") or 0)
+            done = offset
+            _next_mark = 0
+            with open(part, mode) as fh:
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    # B17/P1-2：进度行——大 blob（>64MiB）按 64MiB 步进，小 blob 静默（防刷屏）
+                    if total > (64 << 20) and done - _next_mark >= (64 << 20):
+                        _next_mark = done
+                        print("DL %s %d%%（%dMiB/%dMiB）"
+                              % (label or dest.name, done * 100 // max(total, 1),
+                                 done >> 20, total >> 20), file=sys.stderr, flush=True)
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError, ValueError) as exc:
+        # F-80k：full 组合（64 仓/1010MB/8 线程）实测网络抖动形态——DNS -3、SSL
+        # RECORD_LAYER_FAILURE、[Errno 9] Bad file descriptor 共 20+ 仓一轮失败。
+        # part 保留=Range 续传起点；指数退避 2/4/8s。
+        if _retry > 0:
+            wait_s = 2 ** (4 - _retry)
+            print("RETRY %s %ds 后重试（%d/%d）：%s"
+                  % (label or dest.name, wait_s, 4 - _retry, 3, exc),
+                  file=sys.stderr, flush=True)
+            time.sleep(wait_s)
+            return http_blob(url, token, dest, resume=True,
+                             _retry=_retry - 1, label=label)
+        raise
     try:
         part.replace(dest)
     except FileNotFoundError:
