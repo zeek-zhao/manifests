@@ -114,6 +114,12 @@ jobs:
           TAG_IN: ${{ inputs.tag }}
         run: |
           # B2/D6：image 矩阵唯一出处 = dispatch inputs > 快照 image 列派生（快照派生）
+          # 红线 7（F-66）：正式日期 tag 只允许 main；分支（tag_mode=ci）强制派生
+          # ci<sha7>-<runid> 临时 tag，杜绝分支产物占用正式 tag 名。
+          if [ "${{ inputs.tag_mode }}" = "ci" ] && [ -z "$TAG_IN" ]; then
+            TAG_IN="ci${GITHUB_SHA:0:7}-$GITHUB_RUN_ID"
+          fi
+          export TAG_IN
           python3 tools/generate/ci_matrix.py plan >> "$GITHUB_OUTPUT"
 
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
