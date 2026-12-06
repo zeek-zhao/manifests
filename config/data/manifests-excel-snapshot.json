@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:cdc6faf454c962a3afd95f47ef7e2c43beb0260f440a500d066dc295d7d073af",
-  "generated_at": "2026-12-05T09:29:02Z",
+  "source_digest": "sha256:7043d6d3aa6409c8fd8d55cfc3d104233036ea19dbb1392476d1c4a53df85f16",
+  "generated_at": "2026-12-06T03:17:10Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -1654,7 +1654,7 @@
       "仓库大小(MB)": "1.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "linux",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2044,31 +2044,7 @@
       "仓库大小(MB)": "37.1",
       "suggested_action": "待确认：附件多为个人内容，考虑转私有",
       "note": "",
-      "image": "other",
-      "size_source": "measured",
-      "size_reason": ""
-    },
-    {
-      "name": "zeek-zhao/obsidian.git",
-      "path": "project/obsidian-md",
-      "branch": "markdown",
-      "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "language": "nodejs",
-      "groups": [
-        "zeek"
-      ],
-      "linkfiles": [],
-      "description": "Obsidian 笔记库（obsidian / markdown 双分支挂载）",
-      "purpose": "同 obsidian 仓 markdown 分支的独立挂载",
-      "contents": "markdown 分支笔记内容",
-      "relations": "与 project/obsidian 同仓双分支检出（obsidian 双分支先例）；附件共用 attachments",
-      "标签分类": "笔记与知识库",
-      "仓库大小(MB)": "31.3",
-      "suggested_action": "保留",
-      "note": "",
-      "image": "private",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2092,7 +2068,7 @@
       "仓库大小(MB)": "33.3",
       "suggested_action": "保留",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2337,7 +2313,7 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "保留",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2410,7 +2386,7 @@
       "仓库大小(MB)": "1",
       "suggested_action": "保留",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "api-zero",
       "size_reason": "API size=0 micro repo, clone --bare verified: 1 commit/≈128KB"
     },
@@ -2501,7 +2477,7 @@
       "仓库大小(MB)": "",
       "suggested_action": "待确认：gitee 条目，未纳入本次 GitHub 盘点",
       "note": "",
-      "image": "linux",
+      "image": "zeek",
       "size_source": "deferred",
       "size_reason": "gitee anti-crawl 403, pending gitee token; build-time du -sm"
     },
@@ -2551,7 +2527,7 @@
       "仓库大小(MB)": "3",
       "suggested_action": "保留",
       "note": "",
-      "image": "blog",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2576,7 +2552,7 @@
       "仓库大小(MB)": "25.9",
       "suggested_action": "保留",
       "note": "",
-      "image": "blog",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2726,7 +2702,7 @@
       "仓库大小(MB)": "0.9",
       "suggested_action": "保留",
       "note": "",
-      "image": "app",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2751,7 +2727,7 @@
       "仓库大小(MB)": "3",
       "suggested_action": "保留",
       "note": "",
-      "image": "devops",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2825,7 +2801,7 @@
       "仓库大小(MB)": "1.8",
       "suggested_action": "保留",
       "note": "",
-      "image": "linux",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2849,7 +2825,7 @@
       "仓库大小(MB)": "4",
       "suggested_action": "保留",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2874,7 +2850,7 @@
       "仓库大小(MB)": "77.9",
       "suggested_action": "",
       "note": "",
-      "image": "robot",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2924,7 +2900,7 @@
       "仓库大小(MB)": "0.6",
       "suggested_action": "",
       "note": "",
-      "image": "ai",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -2949,7 +2925,7 @@
       "仓库大小(MB)": "0.5",
       "suggested_action": "",
       "note": "",
-      "image": "ai",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -3049,7 +3025,7 @@
       "仓库大小(MB)": "1",
       "suggested_action": "",
       "note": "",
-      "image": "devops",
+      "image": "zeek",
       "size_source": "api-zero",
       "size_reason": "API size=0 micro repo, clone --bare verified: 3 commits/≈160KB"
     },
@@ -3074,7 +3050,7 @@
       "仓库大小(MB)": "53.5",
       "suggested_action": "",
       "note": "",
-      "image": "robot",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -3099,7 +3075,7 @@
       "仓库大小(MB)": "1.8",
       "suggested_action": "",
       "note": "",
-      "image": "app",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -3148,7 +3124,7 @@
       "仓库大小(MB)": "4.7",
       "suggested_action": "",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -3172,7 +3148,7 @@
       "仓库大小(MB)": "0.2",
       "suggested_action": "",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     },
@@ -3196,7 +3172,7 @@
       "仓库大小(MB)": "0.1",
       "suggested_action": "",
       "note": "",
-      "image": "other",
+      "image": "zeek",
       "size_source": "measured",
       "size_reason": ""
     }

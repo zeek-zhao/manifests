@@ -12,7 +12,7 @@
 
   @SC-B14-02
   场景: SC-B14-02 退役桶遗留 tag 不再被判矩阵外漂移
-    假如 发布 tag 全集含 16 桶与 smoke 遗留 tag
+    假如 发布 tag 全集含 全桶与退役遗留 tag
     当 用该全集跑 verify-images
     那么 退役桶 smoke 遗留 tag 被忽略且 rc 为 0
 

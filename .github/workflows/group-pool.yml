@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: "逗号分隔的镜像名（如 robot,vue,private；空=全部 16 桶）"
+        description: "逗号分隔的镜像名（如 robot,vue,private；空=全部桶（快照派生））"
         required: false
         default: ""
       tag:
@@ -93,8 +93,12 @@ jobs:
       - name: 检出（读组清单）
         uses: actions/checkout@v4
       - name: 安装依赖（config.yaml 权威清单读取）
-        run: python3 -m pip install --quiet PyYAML==6.0.2
+        run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5  # BDD 门禁读 Excel 快照场景（F-62）
       - name: BDD 门禁（场景红则不构建，M16）
+        env:
+          # 发布态验证类场景（@publish-state，依赖 ghcr 远端 tag）不阻断门禁——
+          # 首次发布桶死锁防线（B16/F-61）：发布前断言发布态恒红。
+          BDD_EXCLUDE_TAGS: publish-state
         run: python3 -m unittest tests.test_bdd_features -v
       - name: ghcr 历史版本清理（D13 packages API：keep=2 + stray 全删 + kit 保护）
         env:
@@ -109,14 +113,20 @@ jobs:
           IMAGES: ${{ inputs.images }}
           TAG_IN: ${{ inputs.tag }}
         run: |
-          # B2/D6：image 矩阵唯一出处 = dispatch inputs > 快照 image 列派生（16 桶）
+          # B2/D6：image 矩阵唯一出处 = dispatch inputs > 快照 image 列派生（快照派生）
+          # 红线 7（F-66）：正式日期 tag 只允许 main；分支（tag_mode=ci）强制派生
+          # ci<sha7>-<runid> 临时 tag，杜绝分支产物占用正式 tag 名。
+          if [ "${{ inputs.tag_mode }}" = "ci" ] && [ -z "$TAG_IN" ]; then
+            TAG_IN="ci${GITHUB_SHA:0:7}-$GITHUB_RUN_ID"
+          fi
+          export TAG_IN
           python3 tools/generate/ci_matrix.py plan >> "$GITHUB_OUTPUT"
 
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
         run: python3 tools/generate/ci_matrix.py verify-groups
 
       - name: O6 校验兜底（B13/bootstrap + B14/retired：零 tag=PENDING 放行，退役桶忽略，仅真 DRIFT 阻断）
-        # 修复 bootstrap 死锁：旧逻辑把「从未发布」当「发布漂移」拦截，导致 16 桶永远发不出来。
+        # 修复 bootstrap 死锁：旧逻辑把「从未发布」当「发布漂移」拦截，导致 全部桶照常发出来。
         # B14/P0-2：smoke 等退役桶的遗留 tag 由 config.yaml retired_images 排除，不再让 O6 死锁。
         # 直连 ghcr.io（token 端点实测 200/0.55s）；禁止用 ghcr.nju.edu.cn 代理（其 token 端点 502）。
         env:
@@ -142,7 +152,7 @@ jobs:
           # bootstrap=true 或 registry 不可达时：仍跑 verify-images 的 DRIFT 判定（本地零 tag 放行）。
           # registry 完全不可达（PUBLISHED 空）时传空串 → 全部 PENDING 放行，不阻断首次发布。
           PUBLISHED_GROUPS="$PUBLISHED" python3 tools/generate/ci_matrix.py verify-images
-          echo "O6 通过：PENDING（首次发布桶）放行，退役桶（config.yaml retired_images）遗留 tag 忽略；pool 矩阵照常构建全部 16 桶"
+          echo "O6 通过：PENDING（首次发布桶）放行，退役桶（config.yaml retired_images）遗留 tag 忽略；pool 矩阵照常构建全部桶（快照派生）"
 
   pool:
     needs: plan
@@ -198,7 +208,9 @@ jobs:
 
       - name: 磁盘水位门禁（B2：单仓全量克隆前预估，不足即提前失败）
         run: |
-          AVAIL_KB=$(df -Pk out 2>/dev/null | awk 'NR==2{print $4}' || df -Pk . | awk 'NR==2{print $4}')
+          AVAIL_KB=$(df -Pk . | awk 'NR==2{print $4}')
+          # B16/T-035-03：旧写法 `df -Pk <产物目录> 2>/dev/null | awk ... || df -Pk .` 中 || 被管道吞（rc=awk），
+          # 产物目录不存在时 AVAIL_KB 为空 → 0<12GB 恒拒绝（CI 全红根因之一）。workspace 恒存在，直接取。
           # 保守预估：单桶最多预留 12GB，低于 16GB 可用空间即拒绝（D8 全量克隆不浅仓）
           echo "可用磁盘 ${AVAIL_KB}KB，单桶预留 12582912KB"
           if [ "${AVAIL_KB:-0}" -lt 12582912 ]; then
@@ -250,6 +262,9 @@ jobs:
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock $JWE_PUB_ARG
 
       - name: 红线自检 + push（encrypted 层未加密即拒绝）
+        env:
+          # F-70：fork ctr-enc 的 images 查询子命令不可用——TAG_BIND 锚定查询走标准 ctr
+          POOL_CTR_BIN: /tmp/containerd-bin/bin/ctr
         run: |
           python3 tools/build/pool_build.py --stage push --image "$IMAGE" --tag "$TAG" --ctx out/pool \
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock

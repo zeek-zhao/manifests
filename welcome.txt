@@ -1,0 +1,7 @@
+testenv — manifests 一键还原工具环境（B16/MS-2）
+
+  1) docker login ghcr.io -u <user>        # 需 GH_PAT（read:packages）
+  2) python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./kit
+  3) bash ./kit/pool-installer.sh          # 或 python3 kit/pool_restore.py --help
+
+手册：docs/00-guide/GUIDE-restore-oneclick.md（§7 测试环境镜像）

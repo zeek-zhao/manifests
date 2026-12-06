@@ -158,4 +158,3 @@ manifests/
 **两条消费路径**：标准 repo（清单 XML → repo init/sync）与镜像池（ghcr 加密镜像 → 一键还原 → `projects/<origin>.git` → 本地 mirror → repo XML）。凭证分层：JWE 私钥（解加密层，仅 private 仓需要）与 GitHub 凭证（`GH_PAT` 构建/packages；`GH_TOKEN` REST API）互不可替代；还原拉镜像默认不需要 PAT。
 
 **import 口径**：脚本裸名 import + 顶部 bootstrap 注入各 chain 目录到 `sys.path`，兼容仓库内多目录与 kit 扁平分发两种布局。`pool_build`→`pool_restore` 的下载函数复用属短期跨链依赖，后续可下沉到 `common/`（见 DSN-002 §6）。详细命令见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) 与 [M4 配置手册](../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)。
-

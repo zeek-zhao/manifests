@@ -120,7 +120,7 @@ def lfs_repos():
 
 
 def retired_images():
-    """B14/P0-2：退役镜像白名单（历史的、现已不在 16 桶矩阵的镜像名）。
+    """B14/P0-2：退役镜像白名单（历史的、现已不在当前桶矩阵（快照派生）的镜像名）。
 
     verify-images 的 DRIFT 判定忽略这些镜像的遗留 tag，避免 O6 死锁。
     PyYAML 不可用（离线 kit）时回退内置 ['smoke']，保证老 kit 也不会误判。

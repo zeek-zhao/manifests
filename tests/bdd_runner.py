@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unittest
 from pathlib import Path
@@ -29,7 +30,7 @@ _STEP_RES = (
     ("then", re.compile(r"^(?:那么|Then)\s+(.+)$")),
     ("given", re.compile(r"^(?:而且|并且|And|But)\s+(.+)$")),  # And/But 沿用上一段
 )
-_TAG_RE = re.compile(r"^@([\w\-]+)$")
+_TAG_RE = re.compile(r"^@([\w\-]+(?:\s+@[\w\-]+)*)$")
 
 
 class BddError(ValueError):
@@ -82,12 +83,14 @@ def parse_feature(text, source="<feature>"):
             continue
         m = _TAG_RE.match(line)
         if m:
+            tags = re.findall(r"@([\w\-]+)", line)
             if scn is not None and scn["name"] is not None:
                 # 上一个场景已命名，本 tag 开启新场景
-                scn = {"id": None, "name": None, "steps": []}
+                scn = {"id": None, "name": None, "steps": [], "tags": []}
             if scn is None:
-                scn = {"id": None, "name": None, "steps": []}
-            scn["id"] = m.group(1)
+                scn = {"id": None, "name": None, "steps": [], "tags": []}
+            scn["id"] = tags[0]
+            scn["tags"] = tags  # B16/F-61：多标签支持（@SC-xx @publish-state…）
             continue
         m = _FEATURE_RE.match(line)
         if m:
@@ -96,7 +99,7 @@ def parse_feature(text, source="<feature>"):
         m = _SCENARIO_RE.match(line)
         if m:
             if scn is None:
-                scn = {"id": None, "name": None, "steps": []}
+                scn = {"id": None, "name": None, "steps": [], "tags": []}
             if not scn["id"]:
                 raise BddError("%s:%d 场景缺少编号 tag（@SC-…）" % (source, no))
             scn["name"] = m.group(1).strip()
@@ -154,9 +157,16 @@ def build_suite(features_dir=None, registries=None):
         if registry is None:
             raise BddError("feature %r 无对应步骤注册表" % feature["name"])
         methods = {}
+        # B16/F-61：门禁排除标签（env 逗号分隔）——发布态验证类场景（依赖 ghcr 远端
+        # 状态）不得阻断构建门禁，否则首次发布桶死锁（发布前断言发布态恒红）。
+        _excl = set(
+            t.strip() for t in os.environ.get("BDD_EXCLUDE_TAGS", "").split(",") if t.strip()
+        )
         for scn in feature["scenarios"]:
             def make(scn=scn, registry=registry):
                 def test(self):
+                    if _excl and (set(scn.get("tags") or ()) & _excl):
+                        self.skipTest("excluded by gate: BDD_EXCLUDE_TAGS")
                     run_scenario(scn, registry)
                 test.__doc__ = "%s %s" % (scn["id"], scn["name"])
                 return test

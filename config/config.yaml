@@ -78,6 +78,10 @@ lists:
   # 被判"矩阵外漂移"→ CI 红→ other/private 永不发布）。新增下线桶在此登记即可。
   retired_images:
     - smoke
+    - ai          # B16 桶重组退役：owner=zeek-zhao 公开仓并入 zeek 桶（TSK-20261206-035 MS-3）
+    - app
+    - blog
+    - devops
   lfs_repos: []                     # 原 config/pool-lfs-whitelist.txt（空，降级预留）
   proxy_candidates:                 # 原 pool-mirrors.txt + installer 数组（C-2 单一来源）
     - host: ghcr.nju.edu.cn

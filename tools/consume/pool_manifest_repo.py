@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -123,9 +124,12 @@ def _render_group_from_snapshot(group: str, snapshot: dict) -> str:
 
     B10-2/P0：project 必须同时带 path/name/remote（platform 原名）/
     revision=refs/heads/<branch> / dest-branch=<branch>；remote 永不用 image 名。
+    B16/MS-3 多组去重：过滤维度=image==group（桶唯一键，与池构建/kit 分片同维度）。
+    旧口径 groups 列表含 group 会让多组仓（groups=[robot,zeek]）进多个分片，
+    default.xml 并集 include 即 repo duplicate project——分组重叠由此根除。
     """
     projects = [r for r in snapshot.get("repositories", [])
-                if group in (r.get("groups") or [])]
+                if str(r.get("image") or "").strip() == group]
     lines = [XML_DECL, "<manifest>"]
     for r in projects:
         branch = str(r.get("branch") or "").strip()
@@ -154,6 +158,31 @@ def _source_dirs(kit_dir: str = ""):
     here = Path(__file__).resolve().parent
     dirs.append(here.parent.parent / "manifests" / "include")  # <repo>/manifests/include
     return [d for d in dirs if d.is_dir()]
+
+
+def _project_names(xml_path: Path) -> set:
+    """解析分片中全部 project name（跨分片去重检测用）。"""
+    try:
+        text = xml_path.read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return set(re.findall(r'<project\b[^>]*\bname="([^"]+)"', text))
+
+
+def _check_cross_group_dup(inc: Path, union: list) -> list:
+    """B16/MS-3：并集组分片间的 project name 重复检测（多组还原重复的守门）。
+
+    返回 [name -> 组列表] 描述串列表；非空即 raise，让问题停在清单生成期，
+    而不是 repo init 时以 duplicate project 深处堆栈炸出。
+    """
+    seen = {}
+    dups = []
+    for g in union:
+        for name in sorted(_project_names(inc / ("group-%s.xml" % g))):
+            if name in seen:
+                dups.append("%s -> %s+%s" % (name, seen[name], g))
+            seen[name] = g
+    return dups
 
 
 def ensure_manifest_repo(landing_root: str, groups: list,
@@ -211,6 +240,11 @@ def ensure_manifest_repo(landing_root: str, groups: list,
 
     # default.xml：按并集重写 include 行（排序保证幂等；分片不动）。
     # B13/P0-2：内容无变化时不重写（保留 mtime），避免无谓的 commit 漂移。
+    # B16/MS-3：写 default.xml 前做跨分片 project 重复检测（多组还原重复守门）。
+    dups = _check_cross_group_dup(inc, union)
+    if dups:
+        raise RuntimeError("多组并集存在重复 project（组间重叠），请改用桶分片或清理历史分片：\n  "
+                           + "\n  ".join(dups[:10]))
     new_default = _render_default_xml(union, fetch)
     if not default_xml.exists() or default_xml.read_text(encoding="utf-8") != new_default:
         _atomic_write(default_xml, new_default)

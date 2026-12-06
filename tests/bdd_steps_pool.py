@@ -7,6 +7,8 @@ import argparse
 import contextlib
 import io
 import json
+import os
+import unittest
 import unittest.mock as mock
 import re
 import shutil
@@ -1939,7 +1941,7 @@ def then_matrix_exact(ctx, matrix_json, tag):
 def then_matrix_from_file(ctx):
     import datetime
     from ci_matrix import _snapshot_images
-    want = _snapshot_images()  # B2/D6：image 维度由快照派生（16 桶）
+    want = _snapshot_images()  # B2/D6：image 维度由快照派生（快照派生）
     assert ctx["cm"]["matrix"] == {"image": want}, "matrix 未覆盖快照派生全部镜像"
     assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
         "tag 非当日 UTC: %s" % ctx["cm"]["tag"]
@@ -3094,7 +3096,9 @@ def given_b10_snap(ctx):
 def when_b10_dyn_group(ctx):
     import importlib as _il
     mod = _il.import_module("pool_manifest_repo")
-    ctx["b10_dyn_xml"] = mod._render_group_from_snapshot("g", ctx["b10_snap2"])
+    # B16/MS-3：分片过滤=image 维度（桶唯一键）——三桶各渲一份拼接，platform 覆盖不变
+    ctx["b10_dyn_xml"] = "\n".join(
+        mod._render_group_from_snapshot(g, ctx["b10_snap2"]) for g in ("g", "private", "other"))
 
 
 @step("then", r"分片 remote 无 image 名且 project 带 path 与 revision 与 dest-branch")
@@ -3447,7 +3451,7 @@ def then_b14_consumer_kit(ctx):
     assert "勿用一键还原" in s, "B14/P0-1：回拉失败未显式提示勿用一键还原"
 
 
-@step("given", r"发布 tag 全集含 16 桶与 smoke 遗留 tag")
+@step("given", r"发布 tag 全集含 全桶与退役遗留 tag")
 def given_b14_tags(ctx):
     tags = ["ai", "app", "blog", "devops", "esp", "linux", "log", "openharmony",
             "other", "private", "qt", "raspberrypi", "rk", "robot", "tools", "vue"]
@@ -3467,8 +3471,10 @@ def when_b14_verify_images(ctx):
 @step("then", r"退役桶 smoke 遗留 tag 被忽略且 rc 为 0")
 def then_b14_retired(ctx):
     pub, pending, drift = ctx["b14_verify"]
-    assert not drift, "B14/P0-2：退役桶 smoke 遗留 tag 仍被判 drift：%s" % drift
+    assert not drift, "B14/P0-2：退役桶遗留 tag 仍被判 drift：%s" % drift
     assert "smoke" not in pub and "smoke" not in pending, "B14/P0-2：smoke 不应出现在矩阵桶分类中"
+    # B16/MS-3：桶重组后 ai/app/blog/devops 并入 zeek，随 config retired_images 一并退役
+    assert not ({"ai", "app", "blog", "devops"} & set(pub)), "B16/MS-3：退役桶混入发布分类：%s" % ctx["b14_verify"][0]
 
 
 @step("when", r"审视编排器与 e2e 断言脚本")
@@ -3533,3 +3539,384 @@ def then_b14_jwe(ctx):
     assert "$JWE_PUB_ARG" in gp and "jwe_pub_override" in gp, "B14/P0-5：encrypt 段未接 jwe-pub"
     assert "jwe_pub_override: ${{ needs.prepare.outputs.jwe_pub_b64 }}" in e2e, "B14/P0-5：build 未传 jwe_pub_override"
     assert "openssl genrsa" in e2e and "e2e-jwe-key" in e2e, "B14/P0-5：full 未生成/传递临时密钥对"
+
+
+# ---------------------------------------------------------------- B16（TSK-035）
+
+import io as _io  # noqa: E402
+import os as _os  # noqa: E402
+import stat as _stat  # noqa: E402
+
+
+@step("given", r"一个含 kit/hello（mode 0755）与 kit/notes（mode 0644）的层 tar")
+def given_b16_layer_tar(ctx):
+    import kit_pull  # noqa: E402
+    ctx["kit_pull"] = kit_pull
+    d = tempfile.mkdtemp(prefix="b16-layer-")
+    blob = _os.path.join(d, "layer.tar")
+    with tarfile.open(blob, "w") as tf:
+        for name, mode, data in (("kit/hello", 0o755, b"#!/bin/sh\necho hi\n"), ("kit/notes", 0o644, b"hi")):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            ti.mode = mode
+            tf.addfile(ti, _io.BytesIO(data))
+    ctx["b16_blob"] = blob
+    ctx["b16_dest"] = _os.path.join(d, "out")
+
+
+@step("when", r"解层到临时目录")
+def when_b16_extract(ctx):
+    ctx["b16_files"] = ctx["kit_pull"]._extract_layer(ctx["b16_blob"], ctx["b16_dest"])
+
+
+@step("then", r"hello 具有执行位 notes 没有 且 清单恰为 hello notes")
+def then_b16_exec_bit(ctx):
+    hello = Path(ctx["b16_dest"]) / "hello"
+    notes = Path(ctx["b16_dest"]) / "notes"
+    assert hello.exists() and notes.exists(), "解层缺文件"
+    assert hello.stat().st_mode & _stat.S_IXUSR, "B16/T-035-02：执行位丢失（ctd-decoder test -x 根因）"
+    assert not (notes.stat().st_mode & _stat.S_IXUSR), "普通文件不应带执行位"
+    assert sorted(ctx["b16_files"]) == ["hello", "notes"], "解层清单不符"
+
+
+@step("when", r"检查 group-pool workflow 文本")
+def when_b16_gp_text(ctx):
+    ctx["b16_gp"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"磁盘门禁不再依赖管道兜底 且 直接读 workspace 可用空间")
+def then_b16_disk_gate(ctx):
+    gp = ctx["b16_gp"]
+    assert "df -Pk out" not in gp, "B16/T-035-03：管道兜底吞 rc 模式仍在（AVAIL_KB 恒空）"
+    assert "AVAIL_KB=$(df -Pk . | awk" in gp, "B16/T-035-03：磁盘门禁未直接读 workspace"
+
+
+@step("when", r"检查 e2e-smoke workflow 文本")
+def when_b16_e2e_text(ctx):
+    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"还原步骤不再传 --repo 且 对账断言保留 product-sample 布局")
+def then_b16_e2e_norepo(ctx):
+    e2e = ctx["b16_e2e"]
+    assert "--repo " not in e2e, "B16/T-035-04：e2e-smoke 仍使用退役 --repo 参数"
+    assert "projects/zeek-zhao/product-sample.git" in e2e, "B16/T-035-04：对账断言丢失 M33 布局"
+    assert "SKIP_RESTORE" in e2e, "B16/T-035-04：增量验证缺失"
+
+
+@step("when", r"检查 testenv 工作流与镜像定义文本")
+def when_b16_testenv_text(ctx):
+    ctx["b16_df"] = (_ROOT / "Dockerfile.testenv").read_text(encoding="utf-8")
+    ctx["b16_tv"] = (_ROOT / ".github" / "workflows" / "testenv.yml").read_text(encoding="utf-8")
+    ctx["b16_guide"] = (_ROOT / "docs" / "00-guide" / "GUIDE-repo-download-sync.md").read_text(encoding="utf-8")
+
+
+@step("then", r"Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并回拉验证 且 GUIDE 含 testenv 章节")
+def then_b16_testenv(ctx):
+    df, tv, gd = ctx["b16_df"], ctx["b16_tv"], ctx["b16_guide"]
+    for t in ("git", "python3", "openssl", "uuid-runtime", "curl", "jq"):
+        assert t in df, "B16/MS-2：Dockerfile 缺 %s" % t
+    assert "FROM ubuntu:24.04" in df, "B16/MS-2：基座须为 ubuntu 24.04"
+    assert not any(ln.startswith("COPY") and "kit" in ln for ln in df.splitlines()), "B16/MS-2：kit 不内置（使用时拉，随 ci tag 最新）"
+    assert "-f Dockerfile.testenv" in tv and ":testenv-$TAG_DATE" in tv and '"$REF:testenv"' in tv, "B16/MS-2：双 tag 未推"
+    assert "docker run --rm" in tv and "TESTENV_VERIFY_OK" in tv, "B16/MS-2：回拉验证缺失"
+    assert "## 5a. 测试环境镜像" in gd, "B16/MS-2：GUIDE 章节缺失"
+    assert "manifests:testenv" in gd, "B16/MS-2：GUIDE 缺镜像引用"
+
+
+@step("given", r"快照含跨组仓 groups robot zeek 且 image 为 zeek")
+def given_b16_dup_snap(ctx):
+    ctx["b16_snap"] = {"repositories": [
+        {"name": "zeek-zhao/cross.git", "path": "project/cross", "platform": "github",
+         "branch": "main", "groups": ["robot", "zeek"], "image": "zeek"},
+        {"name": "third/robot-only.git", "path": "robot/only", "platform": "github",
+         "branch": "dev", "groups": ["robot"], "image": "robot"},
+    ]}
+
+
+@step("when", r"动态渲染 robot 与 zeek 两个组分片")
+def when_b16_render_two(ctx):
+    import pool_manifest_repo as pmr
+    ctx["b16_pmr"] = pmr
+    ctx["b16_robot_xml"] = pmr._render_group_from_snapshot("robot", ctx["b16_snap"])
+    ctx["b16_zeek_xml"] = pmr._render_group_from_snapshot("zeek", ctx["b16_snap"])
+
+
+@step("then", r"跨组仓仅出现在 zeek 分片 且 跨分片重复检测为空")
+def then_b16_no_dup(ctx):
+    assert "zeek-zhao/cross.git" not in ctx["b16_robot_xml"], "B16/MS-3：robot 分片混入 zeek 桶仓（groups 旧口径）"
+    assert "third/robot-only.git" in ctx["b16_robot_xml"], "B16/MS-3：robot 分片丢本桶仓"
+    assert "zeek-zhao/cross.git" in ctx["b16_zeek_xml"], "B16/MS-3：zeek 分片缺跨组仓"
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="b16-dup-"))
+    inc = d / "include"
+    inc.mkdir()
+    (inc / "group-robot.xml").write_text(ctx["b16_robot_xml"], encoding="utf-8")
+    (inc / "group-zeek.xml").write_text(ctx["b16_zeek_xml"], encoding="utf-8")
+    assert ctx["b16_pmr"]._check_cross_group_dup(inc, ["robot", "zeek"]) == [], "B16/MS-3：合法分片误报重复"
+
+
+@step("then", r"人为重复分片时检测函数报出重叠仓")
+def and_b16_dup_detected(ctx):
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="b16-dup2-"))
+    inc = d / "include"
+    inc.mkdir()
+    (inc / "group-a.xml").write_text('<manifest>\n  <project path="x" name="same/repo.git" />\n</manifest>\n', encoding="utf-8")
+    (inc / "group-b.xml").write_text('<manifest>\n  <project path="y" name="same/repo.git" />\n</manifest>\n', encoding="utf-8")
+    dups = ctx["b16_pmr"]._check_cross_group_dup(inc, ["a", "b"])
+    assert dups and "same/repo.git" in dups[0], "B16/MS-3：重复检测未报重叠仓"
+
+
+@step("given", r"Excel 已合并 obsidian 双行")
+def given_b16_obsidian(ctx):
+    from openpyxl import load_workbook
+    wb = load_workbook(_ROOT / "config" / "data" / "manifests.xlsx", read_only=True)
+    ws = wb.active
+    hdr = [c.value for c in ws[1]]
+    ni, pi = hdr.index("name"), hdr.index("path")
+    rows = [r for r in ws.iter_rows(min_row=2, values_only=True)
+            if r and str(r[ni]) == "zeek-zhao/obsidian.git"]
+    ctx["b16_obs_rows"] = [(r[pi] if pi is not None else None) for r in rows]
+
+
+@step("when", r"用派生规则重算快照 image 列")
+def when_b16_rederive(ctx):
+    import json
+    import generate_manifests as gm
+    snap = json.loads((_ROOT / "config" / "data" / "manifests-excel-snapshot.json").read_text(encoding="utf-8"))
+    owner = (snap.get("config") or {}).get("self_owner", "")
+    for r in snap.get("repositories", []):
+        r["image"] = gm.derive_image(r, owner)
+    ctx["b16_rederived"] = snap
+
+
+@step("then", r"zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config")
+def then_b16_zeek_bucket(ctx):
+    import yaml  # noqa: F401  PyYAML 在 CI 门禁环境可用；离线场景由 pool_config 兜底
+    snap = ctx["b16_rederived"]
+    zeek = [r for r in snap.get("repositories", []) if r.get("image") == "zeek"]
+    assert zeek, "B16/MS-3：zeek 桶为空"
+    assert all(r.get("仓库属性") != "private" for r in zeek), "B16/MS-3：私有仓混入 zeek 桶"
+    assert all(str(r.get("name", "")).startswith("zeek-zhao/") for r in zeek), "B16/MS-3：非 zeek-zhao 仓混入"
+    assert len(ctx["b16_obs_rows"]) == 1, "B16/MS-3：obsidian 未合并为一行（%s）" % ctx["b16_obs_rows"]
+    import pool_config
+    retired = set(pool_config.retired_images())
+    assert {"ai", "app", "blog", "devops"} <= retired, "B16/MS-3：退役桶未入 config：%s" % sorted(retired)
+    live = {r.get("image") for r in snap.get("repositories", [])}
+    assert not (live & {"ai", "app", "blog", "devops"}), "B16/MS-3：快照仍产出退役桶：%s" % (live & {"ai", "app", "blog", "devops"})
+
+
+@step("given", r"feature 文件 \"([\w.\-]+)\" 的 ([\w\-]+) 行含标签 \"(@[\w\-]+)\"")
+def given_feature_has_tag(ctx, fname, scid, tag):
+    import bdd_runner as br  # noqa: F401
+    text = (Path("features") / fname).read_text(encoding="utf-8")
+    feat = br.parse_feature(text, source=fname)
+    scn = next(s for s in feat["scenarios"] if s["id"] == scid)
+    assert tag.lstrip("@") in (scn.get("tags") or []), "场景 %s 缺标签 %s（tags=%s）" % (scid, tag, scn.get("tags"))
+    ctx["excl_feature"] = fname
+
+
+@step("when", r"以排除标签 \"([\w\-]+(?:,[\w\-]+)*)\" 构建 BDD 套件（仅 ([\w.\-]+)）")
+def when_build_suite_excluding(ctx, tags, fname):
+    import bdd_runner as br
+    old = os.environ.get("BDD_EXCLUDE_TAGS")
+    os.environ["BDD_EXCLUDE_TAGS"] = tags
+    try:
+        tmp = Path(tempfile.mkdtemp(prefix="bdd-excl-"))
+        shutil.copy(Path("features") / fname, tmp / fname)
+        suite = br.build_suite(features_dir=tmp)
+    finally:
+        if old is None:
+            os.environ.pop("BDD_EXCLUDE_TAGS", None)
+        else:
+            os.environ["BDD_EXCLUDE_TAGS"] = old
+    res = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+    ctx["excl_result"] = res
+
+
+@step("then", r"([\w\-]+) 被跳过且其余场景无失败")
+def then_excluded_skip_rest_green(ctx, scid):
+    res = ctx["excl_result"]
+    assert not res.failures and not res.errors, "套件存在失败：%s" % ([f[0].id() for f in res.failures + res.errors])
+    skipped_ids = [t.id() for t, _ in res.skipped]
+    assert any(scid in i for i in skipped_ids), "场景 %s 未被跳过（skipped=%s）" % (scid, skipped_ids)
+    assert res.testsRun >= 2, "套件仅 1 用例，未覆盖其余场景"
+
+
+@step("given", r"ghcr tag 全集含桶主 tag testenv 与 testenv-20261206 与 kit 与退役 smoke")
+def given_o6_tags_with_non_bucket(ctx):
+    ctx["o6_tags"] = "esp,esp-meta,esp-20261205,testenv,testenv-20261206,kit,kit-20261206,smoke,smoke-meta"
+
+
+@step("given", r"ghcr tag 全集含 桶主 tag zeek 与 验证 tag zeek-cifb4a74d-47614218594 与 日期 tag zeek-20261206")
+def given_o6_tags_with_ci(ctx):
+    ctx["o6_tags"] = "zeek,zeek-cifb4a74d-47614218594,zeek-20261206,zeek-meta"
+
+
+@step("then", r"ci 验证 tag 不入漂移 且 真矩阵外 bogus-bucket 仍被拦截")
+def then_o6_ci_tag_ok(ctx):
+    import ci_matrix
+    pub, _pend, drift = ctx["o6_result"]
+    assert drift == [], "F-68：ci tag 被判矩阵外漂移 %s" % drift
+    assert "zeek" in pub, "F-68：主 tag 在时应为 published"
+    _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
+    assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
+
+
+@step("when", r"运行 O6 发布漂移分类")
+def when_o6_classify(ctx):
+    import ci_matrix
+    ctx["o6_result"] = ci_matrix.verify_images(ctx["o6_tags"])
+
+
+@step("then", r"漂移为空 且 真矩阵外 bogus-bucket 仍被拦截")
+def then_o6_drift_empty_real_blocked(ctx):
+    import ci_matrix
+    pub, pend, drift = ctx["o6_result"]
+    assert drift == [], "F-63：非桶镜像被判漂移 %s" % drift
+    assert "esp" in pub and "zeek" in pend
+    _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
+    assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
+
+
+@step("given", r"本地 bare 仓只有 master 分支 且 Excel 分支为空")
+def given_bare_master_only(ctx):
+    tmp = Path(tempfile.mkdtemp(prefix="bdd-f65-"))
+    bare = tmp / "r.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(bare)], check=True)
+    src = tmp / "src"
+    src.mkdir()
+    for cmd in (
+        ["git", "init", "--quiet", "-b", "master", str(src)],
+        ["git", "-C", str(src), "-c", "user.email=a@b.c", "-c", "user.name=t", "commit",
+         "--allow-empty", "-q", "-m", "init"],
+        ["git", "-C", str(src), "push", "--quiet", str(bare), "master"],
+    ):
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ctx["f65_bare"] = bare
+    ctx["f65_branch"] = ""
+
+
+@step("when", r"运行默认分支探测")
+def when_pick_branch(ctx):
+    import pool_build
+    ctx["f65_target"] = pool_build._pick_branch(ctx["f65_bare"], ctx["f65_branch"])
+
+
+@step("then", r"目标分支为 master")
+def then_target_master(ctx):
+    assert ctx["f65_target"] == "master", "F-65：探测分支=%s" % ctx["f65_target"]
+
+
+@step("then", r"对空仓运行 head 校验报异常")
+def then_head_reject(ctx):
+    import pool_build
+    empty = Path(tempfile.mkdtemp(prefix="bdd-f65e-")) / "e.git"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(empty)], check=True)
+    try:
+        pool_build._head_of(empty, "fixture/empty.git")
+        raise AssertionError("F-65：空仓 head 校验未报异常")
+    except RuntimeError:
+        pass
+
+
+@step("given", r"registry 对目标 tag 的预判不可信 且 containerd 可取 manifest")
+def given_f67_registry_404(ctx):
+    import pool_build
+    ctx["calls"] = []
+
+    class _Args:
+        address = "/tmp/fake.sock"
+        ctr_enc = "ctr-enc-fake"
+
+    ctx["f67_args"] = _Args()
+    ctx["f67_put_done"] = False
+    raw = json.dumps({"mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                      "config": {}, "layers": []}).encode()
+    ctx["f67_want"] = "sha256:" + "a" * 64
+    ctx["f67_ghost"] = "sha256:" + "b" * 64  # F-69d 幽灵绑定：registry 指向旧 digest
+
+    def fake_ctr_enc(_args, sub, capture=False):
+        ctx["calls"].append(tuple(sub))
+        if sub[:2] == ["images", "ls"]:
+            return ("ghcr.io/zeek-zhao/manifests:zeek-cifb4a74d-1 "
+                    "application/vnd.docker.distribution.manifest.v2+json "
+                    + ctx["f67_want"] + " 25.0 KiB linux/amd64\n")
+        if sub[:2] == ["content", "get"]:
+            return raw.decode()
+        raise AssertionError("意外 ctr_enc 调用 %s" % (sub,))
+
+    ctx["_real"] = (pool_build.ctr_enc, pool_build._ghcr_api_token)
+    pool_build.ctr_enc = fake_ctr_enc
+    pool_build._ghcr_api_token = lambda _pat, _repo: "fake-reg-token"
+
+    def fake_urlopen(req, timeout=30):
+        ctx.setdefault("calls_http", []).append(req.method)
+        if req.get_method() == "GET":  # F-72：验证走 GET（HEAD 有缓存假绿）
+            digest = ctx["f67_want"] if ctx["f67_put_done"] else ctx["f67_ghost"]
+            resp = type("R", (), {"status": 200,
+                                  "headers": {"Docker-Content-Digest": digest},
+                                  "read": lambda self: b"",
+                                  "__enter__": lambda self: self,
+                                  "__exit__": lambda self, *a: None})()
+            return resp
+        ctx["f67_put_done"] = True
+        resp = type("R", (), {"status": 201, "read": lambda self: b"",
+                              "__enter__": lambda self: self,
+                              "__exit__": lambda self, *a: None})()
+        return resp
+
+    ctx["f67_urlopen_patch"] = fake_urlopen
+
+
+@step("when", r"运行 tag 绑定回拉补绑")
+def when_f67_repunch(ctx):
+    import urllib.request
+    import pool_build
+    real_urlopen = urllib.request.urlopen
+    urllib.request.urlopen = ctx["f67_urlopen_patch"]
+    try:
+        ctx["f67_result"] = pool_build._repunch_tag(
+            ctx["f67_args"], "ghcr.io/zeek-zhao/manifests:zeek-cifb4a74d-1", "pat",
+            want_digest=ctx["f67_want"])
+    finally:
+        urllib.request.urlopen = real_urlopen
+        pool_build.ctr_enc, pool_build._ghcr_api_token = ctx["_real"]
+
+
+@step("then", r"无条件按 raw mediaType 发起 PUT 补绑 且 PUT 后 GET 复核一致")
+def then_f67_put_done(ctx):
+    methods = ctx.get("calls_http") or []
+    # F-73：无预判 GET（假绿不可信）——无条件 PUT → GET 复核，恰好两拍
+    assert methods == ["PUT", "GET"], \
+        "F-73：无条件 PUT→GET 复核（预判 GET 已删），实得 %s" % methods
+    assert ctx["f67_result"] == "repunched", "F-73：无条件补绑恒返回 repunched"
+    assert any(isinstance(c, tuple) and c[:2] == ("content", "get") for c in ctx["calls"]), \
+        "PUT 的 raw 应来自 containerd content get"
+
+
+@step("given", r"packages versions 中存在仅挂裸主 tag 的版本")
+def given_f67_bare_version(ctx):
+    ctx["versions"] = [
+        {"id": 1, "metadata": {"container": {"tags": ["zeek"]}}},
+        {"id": 2, "metadata": {"container": {"tags": ["zeek-20261206"]}}},
+        {"id": 3, "metadata": {"container": {"tags": []}}},
+        {"id": 4, "metadata": {"container": {"tags": ["kit"]}}},
+    ]
+
+
+@step("when", r"运行历史清理分类")
+def when_f67_history_classify(ctx):
+    import pool_build
+    ctx["f67_plan"] = pool_build._classify_history(ctx["versions"], keep=2)
+
+
+@step("then", r"裸主 tag 版本进入保护列表 不进删除计划")
+def then_f67_bare_protected(ctx):
+    plan, _protected_n = ctx["f67_plan"]
+    plan_ids = {vid for _, vid in plan}
+    assert 1 not in plan_ids, "F-67：裸主 tag version 被当 stray 删除"
+    assert 3 in plan_ids, "无 tag 版本应仍进删除计划"
+    assert 2 not in plan_ids, "窗口内日期 version 不应删"
+    assert 4 not in plan_ids, "kit 保护"

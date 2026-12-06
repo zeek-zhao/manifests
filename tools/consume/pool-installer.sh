@@ -664,7 +664,7 @@ PY
   fail 5 "依赖镜像预检未通过（组→仓→image 链路不完整）" \
     "${_precheck_msg:-见 .precheck.err}" \
     "这些桶从未发布过，属首次发布场景（O6 bootstrap 放行 PENDING，见 group-pool.yml §3）" \
-    "下一步：重新执行 CI 发布缺失的桶（group-pool.yml，images 留空=全量 16 桶）"
+    "下一步：重新执行 CI 发布缺失的桶（group-pool.yml，images 留空=全部桶（快照派生））"
 fi
 echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted 决定是否需要 meta）"
 

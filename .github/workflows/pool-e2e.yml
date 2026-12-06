@@ -10,7 +10,7 @@ on:
         required: false
         default: "esp"
       mode:
-        description: "quick|full（full=16 桶全量，耗时/磁盘大）"
+        description: "quick|full（full=全部桶全量，耗时/磁盘大）"
         required: false
         default: "quick"
         type: choice

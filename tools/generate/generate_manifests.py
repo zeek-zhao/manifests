@@ -110,12 +110,16 @@ IMAGE_OTHER = "other"
 
 
 def derive_image(repo: Dict, self_owner: str = "") -> str:
-    """D3/D4：派生机器列 image。私有→private；否则 topic slug；否则 other。
+    """D3/D4：派生机器列 image。私有→private；owner=self→zeek（B16 独立桶，用户拍板
+    「所有 owner 是 zeek-zhao 的就是 zeek」）；否则 topic slug；否则 other。
 
     纯函数：不写 Excel/xlsx，返回值经 load_from_excel/export_snapshot 注入快照。
+    private 优先于 zeek：私有仓保持专桶（加密面不变），公开 zeek 仓全量入 zeek 桶。
     """
     if str(repo.get("仓库属性") or "").strip() == "private":
         return IMAGE_PRIVATE
+    if self_owner and get_owner(str(repo.get("name") or "")) == self_owner:
+        return "zeek"
     return slugify(repo.get("topic") or "") or IMAGE_OTHER
 
 

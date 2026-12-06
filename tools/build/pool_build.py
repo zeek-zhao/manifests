@@ -294,6 +294,32 @@ def split_oversized_bucket(entries, threshold_gb, measured_mb=None):
 
 # ---------------------------------------------------------------- fetch
 
+def _head_of(bare, name):
+    """B16/F-65：head 提取+硬校验——非 40 位 hex（如悬空 HEAD 字面量 'HEAD'）直接报错不入池。"""
+    head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
+        raise RuntimeError("rev-parse HEAD 异常（%s）: %r——分支解析或克隆不完整" % (name, head))
+    return head
+
+
+def _pick_branch(bare, branch):
+    """B16/F-65：默认分支选定。
+
+    优先级：Excel 配置分支存在 > main > master > 字典序首个分支。
+    bare 仓 fetch 已完成后调用；返回目标分支名。
+    """
+    out = sh(["git", "-C", str(bare), "for-each-ref",
+              "--format=%(refname:short)", "refs/heads/"], capture=True)
+    heads = [x.strip() for x in (out or "").splitlines() if x.strip()]
+    if branch and branch in heads:
+        return branch
+    if "main" in heads:
+        return "main"
+    if "master" in heads:
+        return "master"
+    return heads[0] if heads else branch
+
+
 def stage_fetch(args, entries):
     ctx = Path(args.ctx) / args.group
     tars = ctx / "pools" / args.group
@@ -322,12 +348,17 @@ def stage_fetch(args, entries):
             for attempt in range(3):
                 cmds = [
                     ["git", "-c", "http.version=HTTP/1.1", "init", "--bare", "--quiet", str(bare)],
+                    # F-64：runner git 2.56 在 fetch 完成后会触发异步 auto-maintenance
+                    # （后台 gc 仍写 objects）→ 确定性打包报 "file changed as we read it"。
+                    # 仓库级显式关闭 gc 与后台维护；fetch 命令再带 -c 双保险。
+                    ["git", "-C", str(bare), "config", "gc.auto", "0"],
+                    ["git", "-C", str(bare), "config", "maintenance.auto", "false"],
                     ["git", "-C", str(bare),
                      "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=cat",
                      "-c", "filter.lfs.required=false", "-c", "http.version=HTTP/1.1",
+                     "-c", "gc.auto=0", "-c", "maintenance.auto=false",
                      "fetch", "--prune", "--quiet", auth,
                      "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
-                    ["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/" + branch],
                 ]
                 for cmd in cmds:
                     r = subprocess.run(
@@ -336,6 +367,25 @@ def stage_fetch(args, entries):
                     if r.returncode != 0:
                         break
                 if r.returncode == 0:
+                    # F-65：默认分支探测（在 fetch 成功后，此时 refs/heads 可枚举）——
+                    # Excel 未配 branch 或配置分支不存在时，以远端实际分支为准
+                    # （如 ROBOTIS 三仓无 main 只有 master/humble；旧逻辑悬空指向
+                    # refs/heads/main → rev-parse HEAD 输出字面量 'HEAD' 入池被校验拒收）。
+                    target = _pick_branch(bare, branch)
+                    if target != branch:
+                        print("  警告[F65 分支修正]: %s 无分支 %s，改用 %s（Excel 请补正）"
+                              % (ent["name"], branch or "（未配置）", target))
+                        ent["branch"] = target
+                    sr = subprocess.run(
+                        ["git", "-C", str(bare), "symbolic-ref", "HEAD",
+                         "refs/heads/" + target],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    if sr.returncode != 0:
+                        err = sr.stderr.decode(errors="replace").strip()[:200] or "symbolic-ref 失败"
+                        shutil.rmtree(work, ignore_errors=True)
+                        work.mkdir(parents=True, exist_ok=True)
+                        bare = work / "r.git"
+                        continue
                     err = None
                     break
                 err = r.stderr.decode(errors="replace").strip().splitlines()[-1:] or ["未知错误"]
@@ -347,25 +397,34 @@ def stage_fetch(args, entries):
                 print("  fetch %s 降级跳过：%s" % (path, err))
                 skipped.append({"name": ent["name"], "url": url, "reason": err})
                 continue
-            head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True)
+            head = _head_of(bare, ent["name"])
+            # F-65：_head_of 内含硬校验——非 40 位 hex（如悬空 HEAD 字面量）直接报错不入池。
             # B6/E12：子模块仓告警——子模块引用不随单仓 tar 自动拉取，显式告警不静默失败。
             subs = detect_submodules(bare)
             if subs:
                 ent["submodule_warning"] = ("仓库 %s 含子模块 %s；子模块内容不在本池分发范围，"
                                             "检出后需另行处理" % (ent["name"], ", ".join(subs)))
                 print("  警告[E12 子模块]: %s" % ent["submodule_warning"])
-            tmp = tars / ("%s.tar.tmp" % ent["name"])
-            final = tars / ("%s.tar" % ent["name"])
+            ent["head"] = head
             # 产物 = mirror bare 本体（M15：下载对象从 HEAD 快照改为仓库镜像，
             # 消费侧解压落位后 repo 可直接 file:// 指向；clone 已禁用 lfs filter，
             # 指针文件原样入池，打包本身不触发任何 git filter）。
-            ent["head"] = head
             # B1.3/E10：确定性打包——同内容 → 同 digest（--sort/mtime@0/owner0/group0/numeric）。
-            with open(tmp, "wb") as fh:
-                subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0",
-                                "--group=0", "--numeric-owner",
-                                "-C", str(bare), "-cf", "-", "."],
-                               stdout=fh, check=True)
+            # F-64：tar 对 objects 的读竞态（git 后台维护尾流）重试 3 次，间隔 2s。
+            tmp = tars / ("%s.tar.tmp" % ent["name"])
+            final = tars / ("%s.tar" % ent["name"])
+            tar_rc = 1
+            for tar_attempt in range(3):
+                with open(tmp, "wb") as fh:
+                    tar_rc = subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0",
+                                             "--group=0", "--numeric-owner",
+                                             "-C", str(bare), "-cf", "-", "."],
+                                            stdout=fh).returncode
+                if tar_rc == 0:
+                    break
+                time.sleep(2)
+            if tar_rc != 0:
+                raise RuntimeError("tar 打包失败（%s）：objects 竞态未收敛或磁盘异常" % ent["name"])
             tmp.rename(final)  # 原子落盘：tar 完整写完才出现在正式路径
             digest = hashlib.sha256(final.read_bytes()).hexdigest()
             ent["tar"] = str(final)
@@ -516,6 +575,17 @@ def ctr_enc(args, sub, capture=False):
     return sh([args.ctr_enc, "-a", args.address, "--namespace", "pool"] + sub, env=env, capture=capture)
 
 
+def _plain_ctr(args, sub, capture=False):
+    """F-70：imgcrypt fork（v2.0.3）的 images 查询子命令不可用（images ls exit 1），
+    push progress 也不含 manifest/config 行——标准查询走 containerd 静态包自带的 ctr
+    （CI 设 POOL_CTR_BIN=/tmp/containerd-bin/bin/ctr，同一 socket/namespace）；
+    未配置（本地/BDD fake）时回退 fork ctr-enc。"""
+    plain = os.environ.get("POOL_CTR_BIN")
+    if plain:
+        return sh([plain, "-a", args.address, "--namespace", "pool"] + sub, capture=capture)
+    return ctr_enc(args, sub, capture=capture)
+
+
 def stage_encrypt(args, entries, image):
     ctx = Path(args.ctx) / args.group
     # docker save 明文 tar 仅存在于构建机 ctx 目录内（红线 2：不出构建机，随清理销毁）
@@ -556,6 +626,97 @@ def redline_check(layerinfo_text, manifest):
         raise RuntimeError("红线拦截：private 层未加密 %s，禁止推送公开镜像" % bad)
 
 
+def _repunch_tag(args, image_ref, tok, want_digest=None):
+    """F-73：ctr-enc push 的 by-tag manifest PUT 不可靠（zeek 桶 2026-12-06 连续
+    7 轮静默短路：blobs 上传 complete+push exit 0，但 tag 未落 registry、packages
+    API 无 version 注册；而 ghcr 的 HEAD/GET 对 push 端又有缓存假绿 200）——
+    预判验证全部不可信，改确定性自愈：无条件 content get raw → PUT by tag →
+    GET 复核 digest。PUT 幂等无害（12 个健康桶同样走此路径）。
+    返回 "repunched"；registry 异常或补绑失败一律 raise（CI 红）。
+    """
+    import urllib.request
+    # D4 单一来源：pool 镜像恒发往 manifests 仓（owner/manifests）——
+    # 旧 rsplit 解析 image_ref 会丢仓段（ghcr.io/<owner>/manifests:tag → ghcr.io/<owner>）→ 400
+    repo = _manifest_repo_path()
+    tag = image_ref.rsplit(":", 1)[1]
+    reg_tok = _ghcr_api_token(tok, repo)
+    base = "%s/v2/%s/manifests/%s" % (GHCR_BASE, repo, tag)
+    # ghcr 内容协商：不带 Accept 的 manifests 请求直接 400（手工补绑实证）
+    accept = ", ".join([
+        "application/vnd.docker.distribution.manifest.v2+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.index.v1+json"])
+    # F-70：期望 digest 多级锚定——①push 输出 digest 行（标准 ctr）②images ls -q
+    # 的 ref@digest 行（imgcrypt fork 无 digest 行；--format 模板在 fork exit 1 不可用）。
+    want = want_digest
+    if not (want or "").startswith("sha256:"):
+        try:
+            rows = (_plain_ctr(args, ["images", "ls", "name==" + image_ref],
+                               capture=True) or "").splitlines()
+        except RuntimeError:
+            rows = []  # F-70：fork 的 images ls 整体不可用（POOL_CTR_BIN 未配/失败）
+        for line in rows:
+            for tk in line.split():
+                # 表头（REF TYPE DIGEST ...）无 sha256 token，自动跳过
+                if tk.startswith("sha256:") and len(tk) == 71:
+                    want = tk
+                    break
+            if (want or "").startswith("sha256:"):
+                break
+    if not (want or "").startswith("sha256:"):
+        raise RuntimeError("F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）")
+
+    def _get_digest():
+        # F-72：验证必须用 GET——ghcr 对部分包的 HEAD 返回缓存假绿（HEAD 200+新
+        # digest 但 GET/pull 404，zeek 桶 2026-12-06 实证）。GET 4KB manifest 换真值。
+        # F-73：GET 仍有缓存假绿（runner 端 GET 200+digest 一致但 docker pull 404），
+        # 仅作 PUT 后复核，不作跳过 PUT 的依据。
+        with urllib.request.urlopen(urllib.request.Request(
+                base, headers={"Authorization": "Bearer %s" % reg_tok, "Accept": accept},
+                method="GET"), timeout=30) as resp:
+            return resp.headers.get("Docker-Content-Digest") or ""
+
+    # F-73 确定性自愈：跳过预判，无条件 PUT
+    raw = ctr_enc(args, ["content", "get", want], capture=True)
+    if not raw:
+        raise RuntimeError("F-67 补绑失败：content get %s 为空" % want)
+    raw_bytes = raw.encode() if isinstance(raw, str) else raw
+    media = (json.loads(raw_bytes) or {}).get("mediaType") or \
+        "application/vnd.docker.distribution.manifest.v2+json"
+    put = urllib.request.Request(
+        base, data=raw_bytes, method="PUT",
+        headers={"Authorization": "Bearer %s" % reg_tok, "Content-Type": media})
+    with urllib.request.urlopen(put, timeout=60) as resp:
+        if resp.status not in (200, 201):
+            raise RuntimeError("F-73 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
+    # F-69d：PUT 后复核 digest 真实一致（幽灵绑定/内容协商竞态兜底）
+    got = _get_digest()
+    if got != want:
+        raise RuntimeError("F-73 补绑复核失败：PUT 后 registry=%s 期望=%s（tag=%s）"
+                           % (got[:26], want[:26], tag))
+    return "repunched"
+
+
+def _docker_pull_verify(tok, repo_path, tag):
+    """F-73 消费者终验：ghcr 的 HEAD/GET/packages API 三面均有缓存假绿或残缺
+    视图，唯一权威判据=docker pull（runner 上有 docker daemon，工作流本就使用）。
+    失败 raise（CI 红）。tag 取 ref 末段（stable 可能是完整引用或裸 tag 名）。"""
+    import subprocess
+    full_ref = "ghcr.io/%s:%s" % (repo_path, tag.rsplit(":", 1)[-1])
+    login = subprocess.run(
+        ["docker", "login", "ghcr.io", "-u", OWNER, "--password-stdin"],
+        input=tok.encode(), capture_output=True)
+    if login.returncode != 0:
+        raise RuntimeError("F-73 docker login 失败：%s"
+                           % (login.stderr or login.stdout).decode(errors="replace")[-200:])
+    p = subprocess.run(["docker", "pull", full_ref], capture_output=True)
+    if p.returncode != 0:
+        raise RuntimeError("F-73 pull 终验失败 %s：%s" % (
+            full_ref, (p.stderr or p.stdout or b"").decode(errors="replace")[-200:]))
+    print("PULL_VERIFY %s OK" % full_ref)
+
+
 def stage_push(args, image, stable=None):
     info = ctr_enc(args, ["images", "layerinfo", "--platform", "linux/amd64", image], capture=True)
     print("--- layerinfo（红线审计）---\n%s" % (info or "(空)"), flush=True)
@@ -563,13 +724,29 @@ def stage_push(args, image, stable=None):
     man = json.loads((ctx / "pools-manifest.json").read_text(encoding="utf-8"))
     redline_check(info, man)
     tok = gh_pat()
-    ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
-                   "--user", OWNER + ":%s" % tok, image])
+    push_out = ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
+                              "--user", OWNER + ":%s" % tok, image], capture=True)
+    tail = (push_out or "").strip().splitlines()[-3:]
+    print("PUSH_TAIL %s" % " | ".join(tail))
+    # ctr push 的 progress 行格式：manifest sha256:xxx: done（docker 的 digest: 行 fork 不打）
+    m = (re.search(r"digest:\s*(sha256:[0-9a-f]{64})", push_out or "")
+         or re.search(r"\bmanifest\s+(sha256:[0-9a-f]{64})", push_out or ""))
+    # F-70：fork 无 digest 行时交由 _repunch_tag 多级锚定（ls -q ref@digest）
+    want = m.group(1) if m else None
+    note = _repunch_tag(args, image, tok, want_digest=want)
+    print("TAG_BIND %s %s" % (image, note))
     if stable:
         def ce(_args, cmd, capture=False):
             return ctr_enc(args, cmd, capture=capture)
 
         sync_stable(ce, image, stable, user=OWNER + ":%s" % tok)
+        note2 = _repunch_tag(args, stable, tok, want_digest=want)
+        print("TAG_BIND %s %s" % (stable, note2))
+    # F-73：消费者视角终验（日期 tag 为主；stable 缺省时仅验 push tag）
+    repo_path = _manifest_repo_path()
+    _docker_pull_verify(tok, repo_path, image.rsplit(":", 1)[1])
+    if stable:
+        _docker_pull_verify(tok, repo_path, stable)
     print("PUSH_OK %s" % image)
 
 
@@ -737,14 +914,6 @@ def main(argv=None):
     print("POOL_BUILD_DONE %s" % ",".join(stages))
 
 
-if __name__ == "__main__":
-    try:
-        main()
-    except RuntimeError as e:
-        print("FATAL: %s" % e, file=sys.stderr)
-        sys.exit(2)
-
-
 # ---- M18 ghcr 日期 tag 自动清理（保留策略落地）--------------------------
 
 def _manifest_repo_path():
@@ -846,6 +1015,44 @@ def cleanup_after_build(group, keep=3):
     print("EXTRA_PRUNE", extra_stale_tags(tags, keep=keep))
 
 
+def _classify_history(versions, keep=3):
+    """F-67：cleanup_history 的纯分类核心（无 IO，SC-B16-11 可单测）。
+
+    返回 (plan, protected_n)：plan=[(描述, version_id)]，protected_n=保护版本数。
+    - kit 精确 tag / 裸主 tag（固定名，无日期后缀）→ 保护（消费侧 :latest 语义，
+      retured 桶裸名由 cleanup_retired 单独清理）；
+    - <组>[-meta]-YYYYMMDD → 按组按日期降序 keep 个日期，窗口外删；
+    - 其余（无 tag 残渣）→ 全删。
+    """
+    dated_re = re.compile(r"^([a-z]+)-(meta-)?(\d{8})$")
+    protected, stray, by_group = [], [], {}
+    for v in versions:
+        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
+        if "kit" in tags:
+            protected.append(v)
+            continue
+        if any(re.fullmatch(r"[a-z][a-z0-9]*", t) for t in tags):
+            protected.append(v)
+            continue
+        hits = [m for m in (dated_re.match(t) for t in tags) if m]
+        if hits:
+            m = hits[0]
+            by_group.setdefault(m.group(1), []).append((m.group(3), v))
+        else:
+            stray.append((tags or ["<untagged>"], v))
+
+    plan = []
+    for g, items in sorted(by_group.items()):
+        dates = sorted({d for d, _ in items}, reverse=True)
+        stale_dates = set(dates[keep:])
+        for d, v in items:
+            if d in stale_dates:
+                plan.append(("%s-%s" % (g, d), v["id"]))
+    for tags, v in stray:
+        plan.append(("stray:%s" % ",".join(tags), v["id"]))
+    return plan, len(protected)
+
+
 def cleanup_history(keep=3, dry_run=True, token=None):
     """M32 历史债清理（GitHub packages API——registry v2 删 tag 405 不可删）：
 
@@ -858,7 +1065,6 @@ def cleanup_history(keep=3, dry_run=True, token=None):
     dry_run=True 只打印计划不删除。返回删除计划列表 [(tag描述, version_id), ...]。
     凭据仅环境变量 GH_PAT（需要 delete:packages scope）。
     """
-    import re
     import urllib.error
     import urllib.request
     tok = (token or cred_ghcr_token() or "").strip()
@@ -880,33 +1086,9 @@ def cleanup_history(keep=3, dry_run=True, token=None):
         page += 1
     print("枚举版本 %d 个（%d 页）" % (len(versions), page - 1))
 
-    dated_re = re.compile(r"^([a-z]+)-(meta-)?(\d{8})$")
-    protected, stray, by_group = [], [], {}
-    for v in versions:
-        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
-        if "kit" in tags:
-            protected.append(v)
-            continue
-        hits = [dated_re.match(t) for t in tags]
-        hits = [m for m in hits if m]
-        if hits:
-            m = hits[0]
-            by_group.setdefault(m.group(1), []).append((m.group(3), v))
-        else:
-            stray.append((tags or ["<untagged>"], v))
+    plan, protected_n = _classify_history(versions, keep=keep)
 
-    plan = []
-    for g, items in sorted(by_group.items()):
-        dates = sorted({d for d, _ in items}, reverse=True)
-        stale_dates = set(dates[keep:])
-        for d, v in items:
-            if d in stale_dates:
-                plan.append(("%s-%s" % (g, d), v["id"]))
-    for tags, v in stray:
-        plan.append(("stray:%s" % ",".join(tags), v["id"]))
-
-    print("保护（kit 稳定）：%d 个" % len(protected))
-    print("保留（每组最新 %d 个日期）：%d 个" % (keep, len(versions) - len(protected) - len(plan)))
+    print("保护（kit/裸主 tag 稳定）：%d 个" % protected_n)
     print("计划删除 %d 个版本%s" % (len(plan), "（dry-run，仅打印）" if dry_run else ""))
     for desc, vid in plan[:40]:
         print("  - %s (id=%d)" % (desc, vid))
@@ -929,3 +1111,11 @@ def cleanup_history(keep=3, dry_run=True, token=None):
     for desc, vid, code in failed[:10]:
         print("  失败: %s (id=%d) HTTP %d" % (desc, vid, code))
     return plan
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except RuntimeError as e:
+        print("FATAL: %s" % e, file=sys.stderr)
+        sys.exit(2)

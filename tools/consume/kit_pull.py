@@ -65,6 +65,32 @@ def kit_digest(image_ref: str) -> str:
     return hashlib.sha256(layer_digests.encode("utf-8")).hexdigest()
 
 
+def _extract_layer(blob, dest) -> list[str]:
+    """解 kit 层 tar：剥 kit/ 或 ./ 首段目录；按成员 mode 恢复权限位（B16/T-035-02）。
+
+    权限位是消费侧硬依赖：ctd-decoder 无执行位 → installer `test -x` 失败（consumer-kit
+    回拉验证 CI 全红根因之一）。手写 write_bytes 默认 644，必须显式 chmod。
+    """
+    out: list[str] = []
+    with tarfile.open(blob) as tf:
+        for m in tf.getmembers():
+            parts = Path(m.name).parts
+            if len(parts) < 2 or parts[0] not in ("kit", "."):
+                continue
+            rel = Path(*parts[1:])
+            if not rel.name:
+                continue
+            src = tf.extractfile(m)
+            if src is None:  # 目录项
+                continue
+            target = Path(dest) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(src.read())
+            target.chmod(m.mode & 0o777)
+            out.append(str(rel))
+    return out
+
+
 def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
     """从 kit 镜像解包 /kit/ 内容到 dest，返回解出的文件名列表。"""
     if "/" not in image_ref.rsplit(":", 1)[0]:
@@ -115,22 +141,7 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
             actual = h.hexdigest()
             if declared and actual != declared:
                 raise RuntimeError("kit 层 %d digest 校验失败（声明 %s / 实际 %s）" % (i, declared[:16], actual[:16]))
-            with tarfile.open(blob) as tf:
-                for m in tf.getmembers():
-                    # 层内路径 kit/<file>（COPY ... /kit/）→ 剥掉首段目录
-                    parts = Path(m.name).parts
-                    if len(parts) < 2 or parts[0] not in ("kit", "."):
-                        continue
-                    rel = Path(*parts[1:])
-                    if not rel.name:
-                        continue
-                    src = tf.extractfile(m)
-                    if src is None:  # 目录项
-                        continue
-                    target = dest / rel
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(src.read())
-                    out.append(str(rel))
+            out.extend(_extract_layer(blob, dest))
     return out
 
 

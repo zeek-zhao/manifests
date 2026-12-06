@@ -94,7 +94,7 @@ def cleanup_ci_tags(keep=2, dry_run=True, token=None):
 def cleanup_retired(dry_run=True, token=None, retired=None):
     """B14/P0-2：清理退役镜像的遗留 tag（默认 smoke 及其 meta/日期变体）。
 
-    只删除 tag 名命中退役名单前缀的版本，绝不碰 16 桶矩阵内镜像/kit/stable。
+    只删除 tag 名命中退役名单前缀的版本，绝不碰 当前桶矩阵内镜像/kit/stable。
     缺省 dry-run，--execute 才真删；失败只 warning。retired 名单从 config.yaml 派生。
     """
     import urllib.request
