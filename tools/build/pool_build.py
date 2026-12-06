@@ -47,6 +47,7 @@ import re
 import time
 import base64
 import urllib.request
+import urllib.parse
 from collections import defaultdict
 from pathlib import Path
 
@@ -719,6 +720,100 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     return "repunched"
 
 
+def _plain_ctr_cmd(args):
+    """F-80n：标准 ctr 命令列表版（_plain_ctr 的 capture 形态复用同一 socket）。"""
+    plain = os.environ.get("POOL_CTR_BIN")
+    if plain:
+        return [plain, "-a", args.address, "--namespace", "pool"]
+    return [os.environ.get("POOL_CTRENC_BIN", "ctr-enc"), "-a", args.address,
+            "--namespace", "pool"]
+
+
+def _repunch_raw(args, image_ref):
+    """F-80n：取 manifest 原始字节（containerd content store 按 digest 读）。"""
+    ref_tag = image_ref.rsplit("/", 1)[-1]
+    ls = _plain_ctr(args, ["images", "ls", "name==%s" % image_ref], capture=True)
+    m = re.search(r"sha256:[0-9a-f]{64}", ls or "")
+    if not m:
+        raise RuntimeError("F-80n 锚定 %s 失败（images ls 无 digest）" % ref_tag)
+    raw = ctr_enc(args, ["content", "get", m.group(0)], capture=True)
+    if not raw:
+        raise RuntimeError("F-80n content get manifest 为空（%s）" % ref_tag)
+    return raw
+
+
+def _blob_backfill(args, tok, repo_path, ref):
+    """F-80n：push 后对 manifest 声明的 blobs 逐个 HEAD 校验，缺失的从本地
+    containerd content 取 raw，走 ghcr blob upload API（POST init + PUT ?digest=）
+    回填并复核。根因：ctr-enc push 对大 blob 静默丢失而 manifest PUT 成功
+    （BLOB_UNKNOWN 实锤：private 桶 246MB enc 层 40 个仓批量缺失）。
+    任一 blob 回填后仍缺失 → raise（CI 红）。"""
+    reg_tok = _ghcr_api_token(tok, repo_path)
+    base = GHCR_BASE + "/v2/%s" % repo_path
+    raw = _repunch_raw(args, image_ref=ref)
+    man = json.loads(raw)
+    objs = [man.get("config")] + list(man.get("layers") or [])
+    missing = 0
+    for obj in objs:
+        if not obj:
+            continue
+        digest, size = obj.get("digest"), int(obj.get("size") or 0)
+        if not digest:
+            continue
+        head = urllib.request.Request(base + "/blobs/" + digest, method="HEAD",
+                                      headers={"Authorization": "Bearer %s" % reg_tok})
+        try:
+            with urllib.request.urlopen(head, timeout=30) as resp:
+                if resp.status == 200:
+                    continue
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+        except (urllib.error.URLError, OSError) as exc:
+            raise RuntimeError("F-80n blob HEAD %s 失败：%s" % (digest[:26], exc))
+        # 404 → 回填：ctr-enc content get 取 raw → upload API
+        blob_path = Path(args.ctx) / "blob-backfill.bin"
+        got = subprocess.run(_plain_ctr_cmd(args) + ["content", "get", digest],
+                             capture=True)
+        if got.returncode != 0 or not got.stdout:
+            raise RuntimeError("F-80n content get %s 失败 rc=%d（本地 content 缺失）"
+                               % (digest[:26], got.returncode))
+        blob_path.write_bytes(got.stdout)
+        if len(got.stdout) != size:
+            raise RuntimeError("F-80n content get %s 大小不符 %d != %s"
+                               % (digest[:26], len(got.stdout), size))
+        init = urllib.request.Request(base + "/blobs/uploads/", method="POST",
+                                      headers={"Authorization": "Bearer %s" % reg_tok})
+        with urllib.request.urlopen(init, timeout=60) as resp:
+            loc = resp.headers.get("Location")
+            if not loc:
+                raise RuntimeError("F-80n upload init 无 Location（%s）" % digest[:26])
+        if loc.startswith("/"):
+            loc = GHCR_BASE + loc
+        sep = "&" if "?" in loc else "?"
+        put = urllib.request.Request(
+            "%s%sdigest=%s" % (loc, sep, urllib.parse.quote(digest, safe="")),
+            method="PUT", data=got.stdout,
+            headers={"Authorization": "Bearer %s" % reg_tok,
+                     "Content-Type": "application/octet-stream",
+                     "Content-Length": str(len(got.stdout))})
+        with urllib.request.urlopen(put, timeout=900) as resp:
+            if resp.status not in (200, 201, 202):
+                raise RuntimeError("F-80n blob PUT %s → HTTP %s" % (digest[:26], resp.status))
+        with urllib.request.urlopen(urllib.request.Request(
+                base + "/blobs/" + digest, method="HEAD",
+                headers={"Authorization": "Bearer %s" % reg_tok}), timeout=30) as resp:
+            if resp.status != 200:
+                raise RuntimeError("F-80n blob 回填复核失败 %s → HTTP %s" % (digest[:26], resp.status))
+        missing += 1
+        print("BLOB_BACKFILL %s（%d MiB）" % (digest[:30], size >> 20), flush=True)
+        blob_path.unlink(missing_ok=True)
+    print("BLOB_VERIFY %s：声明 %d，回填 %d"
+          % (ref.rsplit("/", 1)[-1], len(objs), missing), flush=True)
+    if missing:
+        print("WARN F-80n：检测到 ctr-enc push 静默丢 blob %d 个（已回填）" % missing, flush=True)
+
+
 def _docker_pull_verify(tok, repo_path, tag):
     """F-73 消费者终验：ghcr 的 HEAD/GET/packages API 三面均有缓存假绿或残缺
     视图，唯一权威判据=docker pull（runner 上有 docker daemon，工作流本就使用）。
@@ -756,6 +851,9 @@ def stage_push(args, image, stable=None):
     want = m.group(1) if m else None
     note = _repunch_tag(args, image, tok, want_digest=want)
     print("TAG_BIND %s %s" % (image, note))
+    # F-80n：ctr-enc push 大 blob 静默丢失（BLOB_UNKNOWN 实锤）——manifest 声明的
+    # blobs 逐个 HEAD，缺则从本地 content 经 upload API 回填（含 meta/enc 全部层）
+    _blob_backfill(args, tok, _manifest_repo_path(), image)
     if stable:
         def ce(_args, cmd, capture=False):
             return ctr_enc(args, cmd, capture=capture)
