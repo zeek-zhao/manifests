@@ -653,12 +653,17 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     want = want_digest
     if not (want or "").startswith("sha256:"):
         try:
-            ls = (_plain_ctr(args, ["images", "ls", "-q", image_ref], capture=True) or "").split()
+            rows = (_plain_ctr(args, ["images", "ls", "name==" + image_ref],
+                               capture=True) or "").splitlines()
         except RuntimeError:
-            ls = []  # F-70：fork 的 images ls 整体不可用（sh 抛 RuntimeError 非_SystemExit）
-        for tok_ in ls:
-            if "@sha256:" in tok_:
-                want = tok_.rsplit("@", 1)[1]
+            rows = []  # F-70：fork 的 images ls 整体不可用（POOL_CTR_BIN 未配/失败）
+        for line in rows:
+            for tk in line.split():
+                # 表头（REF TYPE DIGEST ...）无 sha256 token，自动跳过
+                if tk.startswith("sha256:") and len(tk) == 71:
+                    want = tk
+                    break
+            if (want or "").startswith("sha256:"):
                 break
     if not (want or "").startswith("sha256:"):
         raise RuntimeError("F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）")
