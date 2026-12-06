@@ -641,7 +641,10 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     # 的 ref@digest 行（imgcrypt fork 无 digest 行；--format 模板在 fork exit 1 不可用）。
     want = want_digest
     if not (want or "").startswith("sha256:"):
-        ls = (ctr_enc(args, ["images", "ls", "-q", image_ref], capture=True) or "").split()
+        try:
+            ls = (ctr_enc(args, ["images", "ls", "-q", image_ref], capture=True) or "").split()
+        except SystemExit:
+            ls = []  # F-70：fork 的 images ls 整体不可用（exit 1 时 ctr_enc SystemExit）
         for tok_ in ls:
             if "@sha256:" in tok_:
                 want = tok_.rsplit("@", 1)[1]
@@ -697,7 +700,11 @@ def stage_push(args, image, stable=None):
     tok = gh_pat()
     push_out = ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
                               "--user", OWNER + ":%s" % tok, image], capture=True)
-    m = re.search(r"digest:\s*(sha256:[0-9a-f]{64})", push_out or "")
+    tail = (push_out or "").strip().splitlines()[-3:]
+    print("PUSH_TAIL %s" % " | ".join(tail))
+    # ctr push 的 progress 行格式：manifest sha256:xxx: done（docker 的 digest: 行 fork 不打）
+    m = (re.search(r"digest:\s*(sha256:[0-9a-f]{64})", push_out or "")
+         or re.search(r"\bmanifest\s+(sha256:[0-9a-f]{64})", push_out or ""))
     # F-70：fork 无 digest 行时交由 _repunch_tag 多级锚定（ls -q ref@digest）
     want = m.group(1) if m else None
     note = _repunch_tag(args, image, tok, want_digest=want)
