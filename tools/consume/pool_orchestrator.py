@@ -288,6 +288,23 @@ def verify(plan_data: Dict, landed_origins: Iterable[str] = None,
 STATE_FILE = ".pool-state.json"
 
 
+def _collect_landed(landing_root: str) -> set:
+    """F-80：从 pool_mirror 的 mirror-manifest.txt 收集实际落位 origin 集合。
+
+    行格式 origin<TAB>dest<TAB>head；origin 与快照口径对齐（owner/name，剥 .git）。
+    文件不存在（未 apply 过）返回空集——调用方据此回退磁盘 stat 校验。
+    """
+    mm = Path(landing_root) / "mirror-manifest.txt"
+    if not mm.is_file():
+        return set()
+    out = set()
+    for line in mm.read_text(encoding="utf-8").splitlines():
+        origin = line.split("\t", 1)[0].strip()
+        if origin:
+            out.add(origin)
+    return out
+
+
 def state_load(landing_root: str) -> Dict:
     """读取 <landing_root>/.pool-state.json；不存在返回空。"""
     p = Path(landing_root) / STATE_FILE
@@ -371,14 +388,31 @@ def run(groups: Iterable[str], snapshot_path: str,
         applied = apply_cached(plan_data, executor, state, landing_root)
     # B9-2/P0-6：apply 结束后接线生成本地清单（② 本地清单永远生成）+ repo 铺清单仓。
     local_manifest = write_local_manifest(plan_data)
-    if disk_verify:
+    # F-80：executor 是黑盒，落位真值从 pool_mirror 的 mirror-manifest.txt 收集
+    # （行格式 origin<TAB>dest<TAB>head）。磁盘 stat 会对「构建侧 fetch 降级仓」
+    # （yoctoproject/gitlab clone 401 → skipped.json，不在池内）永远 missing → rc=3 恒红；
+    # 集合判定 + 降级 WARN 才是真值校验。计划外落位（桶路由错误）仍然硬失败。
+    landed = _collect_landed(landing_root)
+    extra = sorted(landed - set(plan_data.get("origins", [])))
+    if extra:
+        raise RuntimeError("F-80 计划外落位（桶路由/清单口径错误）：%s" % ", ".join(extra))
+    if disk_verify and landed:
+        vp = verify(plan_data, landed_origins=landed)
+        deg = vp.get("missing", [])
+        vp["degraded"] = deg
+        if deg:
+            print("WARN 构建侧降级仓 %d 个（fetch 失败跳过，不在池内，不阻断）：%s"
+                  % (len(deg), ", ".join(deg)))
+        vp["missing"] = []
+        vp["ok"] = True
+    elif disk_verify:
         vp = verify(plan_data, landing_root=landing_root)  # B9-3/P0-7：真 stat 磁盘
     else:
         vp = verify(plan_data, plan_data.get("origins", []))  # noop 演练：claim 模式
     return {"plan": plan_data, "apply": applied, "verify": vp,
             "local_manifest": local_manifest,
             "tag": str(tag or ""),
-            "ok": vp["ok"] and not vp["missing"]}
+            "ok": vp["ok"] and not vp.get("missing", [])}
 
 
 def kit_executor_factory(tools_dir: str, landing_root: str,

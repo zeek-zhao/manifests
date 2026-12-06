@@ -59,3 +59,15 @@
 场景: 安装器对磁盘失败给出专项处置指引
   当 检视安装器脚本
   那么 安装器编排失败段应对 rc=9 或 ENOSPC 输出 df 与处置指引
+
+@SC-B17-10
+场景: verify 以落位真值集合判定且构建侧降级仓不阻断
+  假如 本地快照 双桶计划含仓 "linux/keep.git,linux/skip.git,zeek/z1.git"
+  当 运行编排 run 且 executor 只落位 "linux/keep.git,zeek/z1.git"
+  那么 编排 ok 为真 且降级仓 "linux/skip.git" 仅警告不进 missing
+
+@SC-B17-11
+场景: 计划外落位立即失败防止桶路由错乱
+  假如 本地快照 双桶计划含仓 "linux/keep.git,linux/skip.git,zeek/z1.git"
+  当 运行编排 run 且 executor 落位含计划外仓 "linux/keep.git,private/rogue.git"
+  那么 编排应失败且错误包含 "计划外落位"

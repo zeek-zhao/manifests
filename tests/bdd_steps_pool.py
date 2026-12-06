@@ -4154,3 +4154,66 @@ def then_b17_installer_guidance(ctx):
     i = ctx["b17_src"]["installer"]
     assert '_orch_rc" -eq 9' in i and "df -h" in i and "磁盘空间不足" in i, \
         "installer 缺磁盘失败专项指引"
+
+
+@step("given", r'本地快照 双桶计划含仓 "(.+)"')
+def given_b17_run_plan(ctx, names):
+    import json
+    ctx.setdefault("tmp", tempfile.mkdtemp())
+    repos = []
+    for n in [x.strip() for x in names.split(",") if x.strip()]:
+        img = "private" if n.startswith("private/") else ("zeek" if n.startswith("zeek/") else "linux")
+        repos.append({"name": n, "origin": n, "groups": [img],
+                      "image": img, "仓库属性": "public", "仓库大小(MB)": 5})
+    ctx["b17_snapshot"] = str(Path(ctx["tmp"]) / "snap.json")
+    Path(ctx["b17_snapshot"]).write_text(json.dumps(
+        {"repositories": repos, "source_digest": "d" * 64}, ensure_ascii=False), encoding="utf-8")
+    ctx["b17_landing"] = str(Path(ctx["tmp"]) / "mirror")
+    Path(ctx["b17_landing"]).mkdir(parents=True, exist_ok=True)
+
+
+@step("when", r'运行编排 run 且 executor 只落位 "(.+)"')
+def when_b17_run_partial(ctx, landed):
+    from pool_orchestrator import run
+    rows = []
+    for n in [x.strip() for x in landed.split(",") if x.strip()]:
+        rows.append("%s\tprojects/%s\tabc111" % (n, n))
+    (Path(ctx["b17_landing"]) / "mirror-manifest.txt").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8")
+
+    def executor(image, origins, need_key):
+        pass
+    ctx["b17_res"] = run(["linux", "zeek"], ctx["b17_snapshot"], executor,
+                         landing_root=ctx["b17_landing"], disk_verify=True)
+
+
+@step("then", r'编排 ok 为真 且降级仓 "(.+)" 仅警告不进 missing')
+def then_b17_run_ok(ctx, degraded):
+    res = ctx["b17_res"]
+    assert res["ok"] is True, res["verify"]
+    assert res["verify"].get("degraded") == [degraded], res["verify"]
+    assert res["verify"].get("missing") == [], res["verify"]
+
+
+@step("when", r'运行编排 run 且 executor 落位含计划外仓 "(.+)"')
+def when_b17_run_rogue(ctx, landed):
+    rows = []
+    for n in [x.strip() for x in landed.split(",") if x.strip()]:
+        rows.append("%s\tprojects/%s\tabc111" % (n, n))
+    (Path(ctx["b17_landing"]) / "mirror-manifest.txt").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8")
+
+    def executor(image, origins, need_key):
+        pass
+    try:
+        from pool_orchestrator import run
+        run(["linux", "zeek"], ctx["b17_snapshot"], executor,
+            landing_root=ctx["b17_landing"], disk_verify=True)
+        ctx["b17_rogue_err"] = ""
+    except Exception as exc:  # noqa: BLE001 —— BDD 断言收集
+        ctx["b17_rogue_err"] = str(exc)
+
+
+@step("then", r'编排应失败且错误包含 "([^"]+)"')
+def then_b17_rogue_err(ctx, token):
+    assert token in ctx["b17_rogue_err"], ctx["b17_rogue_err"]
