@@ -627,14 +627,13 @@ def redline_check(layerinfo_text, manifest):
 
 
 def _repunch_tag(args, image_ref, tok, want_digest=None):
-    """F-67：ctr-enc push 对「blobs 已存在」的镜像可能跳过 PUT manifest by tag
-    （tag 绑定未落 registry——同 digest 重复构建时日期 tag 在、主/ci tag 丢失）。
-
-    push 后回拉校验；tag 404 时从 containerd content store 取 raw manifest
-    （images ls template 取 digest → content get），按其 mediaType PUT 补绑。
-    返回 "tag OK" / "repunched"；registry 异常或补绑失败一律 raise（CI 红）。
+    """F-73：ctr-enc push 的 by-tag manifest PUT 不可靠（zeek 桶 2026-12-06 连续
+    7 轮静默短路：blobs 上传 complete+push exit 0，但 tag 未落 registry、packages
+    API 无 version 注册；而 ghcr 的 HEAD/GET 对 push 端又有缓存假绿 200）——
+    预判验证全部不可信，改确定性自愈：无条件 content get raw → PUT by tag →
+    GET 复核 digest。PUT 幂等无害（12 个健康桶同样走此路径）。
+    返回 "repunched"；registry 异常或补绑失败一律 raise（CI 红）。
     """
-    import urllib.error
     import urllib.request
     # D4 单一来源：pool 镜像恒发往 manifests 仓（owner/manifests）——
     # 旧 rsplit 解析 image_ref 会丢仓段（ghcr.io/<owner>/manifests:tag → ghcr.io/<owner>）→ 400
@@ -671,24 +670,14 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     def _get_digest():
         # F-72：验证必须用 GET——ghcr 对部分包的 HEAD 返回缓存假绿（HEAD 200+新
         # digest 但 GET/pull 404，zeek 桶 2026-12-06 实证）。GET 4KB manifest 换真值。
+        # F-73：GET 仍有缓存假绿（runner 端 GET 200+digest 一致但 docker pull 404），
+        # 仅作 PUT 后复核，不作跳过 PUT 的依据。
         with urllib.request.urlopen(urllib.request.Request(
                 base, headers={"Authorization": "Bearer %s" % reg_tok, "Accept": accept},
                 method="GET"), timeout=30) as resp:
             return resp.headers.get("Docker-Content-Digest") or ""
 
-    try:
-        got = _get_digest()
-        if got == want:
-            return "tag OK"
-        print("TAG_DRIFT %s：registry=%s 期望=%s → 补绑" % (tag, got[:26] or "缺失", want[:26]))
-    except urllib.error.HTTPError as e:
-        body = ""
-        try:
-            body = (e.read() or b"").decode(errors="replace")[:200]
-        except Exception:
-            pass
-        if e.code != 404:
-            raise RuntimeError("F-67 回拉校验 HTTP %s（tag=%s）：%s" % (e.code, tag, body)) from e
+    # F-73 确定性自愈：跳过预判，无条件 PUT
     raw = ctr_enc(args, ["content", "get", want], capture=True)
     if not raw:
         raise RuntimeError("F-67 补绑失败：content get %s 为空" % want)
@@ -700,13 +689,33 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
         headers={"Authorization": "Bearer %s" % reg_tok, "Content-Type": media})
     with urllib.request.urlopen(put, timeout=60) as resp:
         if resp.status not in (200, 201):
-            raise RuntimeError("F-67 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
+            raise RuntimeError("F-73 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
     # F-69d：PUT 后复核 digest 真实一致（幽灵绑定/内容协商竞态兜底）
     got = _get_digest()
     if got != want:
-        raise RuntimeError("F-67 补绑复核失败：PUT 后 registry=%s 期望=%s（tag=%s）"
+        raise RuntimeError("F-73 补绑复核失败：PUT 后 registry=%s 期望=%s（tag=%s）"
                            % (got[:26], want[:26], tag))
     return "repunched"
+
+
+def _docker_pull_verify(tok, ref):
+    """F-73 消费者终验：ghcr 的 HEAD/GET/packages API 三面均有缓存假绿或残缺
+    视图，唯一权威判据=docker pull（runner 上有 docker daemon，工作流本就使用）。
+    失败 raise（CI 红）。ref 形如 zeek-zhao/manifests:zeek（无 registry 段，
+    docker 默认补 ghcr.io 需显式写全）。"""
+    import subprocess
+    full_ref = ref if ref.startswith("ghcr.io/") else "ghcr.io/" + ref
+    login = subprocess.run(
+        ["docker", "login", "ghcr.io", "-u", OWNER, "--password-stdin"],
+        input=("%s:%s" % (OWNER, tok)).encode(), capture=True)
+    if login.returncode != 0:
+        raise RuntimeError("F-73 docker login 失败：%s"
+                           % (login.stderr or login.stdout).decode(errors="replace")[-200:])
+    p = subprocess.run(["docker", "pull", full_ref], capture=True)
+    if p.returncode != 0:
+        raise RuntimeError("F-73 pull 终验失败 %s：%s" % (
+            full_ref, (p.stderr or p.stdout or b"").decode(errors="replace")[-200:]))
+    print("PULL_VERIFY %s OK" % full_ref)
 
 
 def stage_push(args, image, stable=None):
@@ -734,6 +743,11 @@ def stage_push(args, image, stable=None):
         sync_stable(ce, image, stable, user=OWNER + ":%s" % tok)
         note2 = _repunch_tag(args, stable, tok, want_digest=want)
         print("TAG_BIND %s %s" % (stable, note2))
+    # F-73：消费者视角终验（日期 tag 为主；stable 缺省时仅验 push tag）
+    repo_path = _manifest_repo_path()
+    _docker_pull_verify(tok, "%s:%s" % (repo_path, image.rsplit(":", 1)[1]))
+    if stable:
+        _docker_pull_verify(tok, "%s:%s" % (repo_path, stable))
     print("PUSH_OK %s" % image)
 
 

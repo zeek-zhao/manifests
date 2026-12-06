@@ -58,10 +58,10 @@
     并且 对空仓运行 head 校验报异常
 
   @SC-B16-10
-  场景: SC-B16-10 push 后 tag 绑定回拉与补绑（F-67/F-69d：digest 漂移的幽灵绑定也补绑）
-    假如 registry 对目标 tag 回拉返回旧 digest 且 containerd 可取 manifest
+  场景: SC-B16-10 push 后 tag 无条件补绑（F-73：ctr-enc push 短路+ghcr 假绿，确定性自愈）
+    假如 registry 对目标 tag 的预判不可信 且 containerd 可取 manifest
     当 运行 tag 绑定回拉补绑
-    那么 按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT
+    那么 无条件按 raw mediaType 发起 PUT 补绑 且 PUT 后 GET 复核一致
 
   @SC-B16-11
   场景: SC-B16-11 历史清理豁免裸主 tag version（F-67：固定名产物不判 stray）

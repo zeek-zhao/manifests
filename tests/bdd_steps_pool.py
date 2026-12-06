@@ -3821,7 +3821,7 @@ def then_head_reject(ctx):
         pass
 
 
-@step("given", r"registry 对目标 tag 回拉返回旧 digest 且 containerd 可取 manifest")
+@step("given", r"registry 对目标 tag 的预判不可信 且 containerd 可取 manifest")
 def given_f67_registry_404(ctx):
     import pool_build
     ctx["calls"] = []
@@ -3885,12 +3885,13 @@ def when_f67_repunch(ctx):
         pool_build.ctr_enc, pool_build._ghcr_api_token = ctx["_real"]
 
 
-@step("then", r"按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT")
+@step("then", r"无条件按 raw mediaType 发起 PUT 补绑 且 PUT 后 GET 复核一致")
 def then_f67_put_done(ctx):
     methods = ctx.get("calls_http") or []
-    assert methods == ["GET", "PUT", "GET"], \
-        "F-72：GET 查 digest→漂移 PUT→GET 复核（HEAD 假绿禁用），实得 %s" % methods
-    assert ctx["f67_result"] == "repunched", "F-67：应走补绑路径（repunched）"
+    # F-73：无预判 GET（假绿不可信）——无条件 PUT → GET 复核，恰好两拍
+    assert methods == ["PUT", "GET"], \
+        "F-73：无条件 PUT→GET 复核（预判 GET 已删），实得 %s" % methods
+    assert ctx["f67_result"] == "repunched", "F-73：无条件补绑恒返回 repunched"
     assert any(isinstance(c, tuple) and c[:2] == ("content", "get") for c in ctx["calls"]), \
         "PUT 的 raw 应来自 containerd content get"
 
