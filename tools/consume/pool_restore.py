@@ -195,6 +195,20 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=""):
             return http_blob(url, token, dest, resume=True,
                              _retry=_retry - 1, label=label)
         raise
+    # F-80l：提前 EOF/CDN 截断——resp.read 提前返回空被当正常结束，partial blob
+    # 直接解密产出随机字节 tar（41 私有仓「tar 魔数缺失」实锤：2.5 分钟"完成"1010MB
+    # 不可能，下载实为截断）。完整性断言：total 已知且 done<total → 续传重试。
+    if total and done < total:
+        if _retry > 0:
+            wait_s = 2 ** (4 - _retry)
+            print("RETRY %s 不完整 %d/%d MiB，%ds 后续传（%d/%d）"
+                  % (label or dest.name, done >> 20, total >> 20,
+                     wait_s, 4 - _retry, 3), file=sys.stderr, flush=True)
+            time.sleep(wait_s)
+            return http_blob(url, token, dest, resume=True,
+                             _retry=_retry - 1, label=label)
+        raise RuntimeError("blob 不完整（重试耗尽）: %d/%d 字节 %s"
+                           % (done, total, dest))
     try:
         part.replace(dest)
     except FileNotFoundError:
