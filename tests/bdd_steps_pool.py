@@ -3804,3 +3804,87 @@ def then_head_reject(ctx):
         raise AssertionError("F-65：空仓 head 校验未报异常")
     except RuntimeError:
         pass
+
+
+@step("given", r"registry 对目标 tag 回拉返回 404 且 containerd 可取 manifest")
+def given_f67_registry_404(ctx):
+    import urllib.error
+    import pool_build
+    ctx["calls"] = []
+
+    class _Args:
+        address = "/tmp/fake.sock"
+        ctr_enc = "ctr-enc-fake"
+
+    ctx["f67_args"] = _Args()
+    raw = json.dumps({"mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                      "config": {}, "layers": []}).encode()
+
+    def fake_ctr_enc(_args, sub, capture=False):
+        ctx["calls"].append(tuple(sub))
+        if sub[:2] == ["images", "ls"]:
+            return "sha256:" + "a" * 64 + "\n"
+        if sub[:2] == ["content", "get"]:
+            return raw.decode()
+        raise AssertionError("意外 ctr_enc 调用 %s" % (sub,))
+
+    ctx["_real"] = (pool_build.ctr_enc, pool_build._ghcr_api_token)
+    pool_build.ctr_enc = fake_ctr_enc
+    pool_build._ghcr_api_token = lambda _pat, _repo: "fake-reg-token"
+
+    def fake_urlopen(req, timeout=30):
+        if req.method == "HEAD":
+            raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, None)
+        return type("R", (), {"status": 201, "read": lambda self: b""})()
+
+    ctx["f67_urlopen_patch"] = fake_urlopen
+
+
+@step("when", r"运行 tag 绑定回拉补绑")
+def when_f67_repunch(ctx):
+    import urllib.request
+    import pool_build
+    real_urlopen = urllib.request.urlopen
+    urllib.request.urlopen = ctx["f67_urlopen_patch"]
+    try:
+        ctx["f67_result"] = pool_build._repunch_tag(
+            ctx["f67_args"], "ghcr.io/zeek-zhao/manifests:zeek-cifb4a74d-1", "pat")
+    finally:
+        urllib.request.urlopen = real_urlopen
+        pool_build.ctr_enc, pool_build._ghcr_api_token = ctx["_real"]
+
+
+@step("then", r"按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT")
+def then_f67_put_done(ctx):
+    http_calls = [c for c in ctx["calls"] if isinstance(c, tuple) and c[0] == "http"]
+    methods = [c[1] for c in http_calls]
+    assert methods == ["HEAD", "PUT"], "F-67：应先 HEAD 校验再 PUT 补绑，实得 %s" % methods
+    assert ctx["f67_result"] == "repunched", "F-67：应走补绑路径（repunched）"
+    assert any(isinstance(c, tuple) and c[:2] == ("content", "get") for c in ctx["calls"]), \
+        "PUT 的 raw 应来自 containerd content get"
+
+
+@step("given", r"packages versions 中存在仅挂裸主 tag 的版本")
+def given_f67_bare_version(ctx):
+    ctx["versions"] = [
+        {"id": 1, "metadata": {"container": {"tags": ["zeek"]}}},
+        {"id": 2, "metadata": {"container": {"tags": ["zeek-20261206"]}}},
+        {"id": 3, "metadata": {"container": {"tags": []}}},
+        {"id": 4, "metadata": {"container": {"tags": ["kit"]}}},
+    ]
+
+
+@step("when", r"运行历史清理分类")
+def when_f67_history_classify(ctx):
+    import pool_build
+    ctx["f67_plan"] = pool_build._classify_history(ctx["versions"], keep=2)
+
+
+@step("then", r"裸主 tag 版本进入保护列表 不进删除计划")
+def then_f67_bare_protected(ctx):
+    plan, _protected_n = ctx["f67_plan"]
+    plan_ids = {vid for _, vid in plan}
+    assert 1 not in plan_ids, "F-67：裸主 tag version 被当 stray 删除"
+    assert 3 in plan_ids, "无 tag 版本应仍进删除计划"
+    assert 2 not in plan_ids, "窗口内日期 version 不应删"
+    assert 4 not in plan_ids, "kit 保护"

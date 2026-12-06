@@ -615,6 +615,48 @@ def redline_check(layerinfo_text, manifest):
         raise RuntimeError("红线拦截：private 层未加密 %s，禁止推送公开镜像" % bad)
 
 
+def _repunch_tag(args, image_ref, tok):
+    """F-67：ctr-enc push 对「blobs 已存在」的镜像可能跳过 PUT manifest by tag
+    （tag 绑定未落 registry——同 digest 重复构建时日期 tag 在、主/ci tag 丢失）。
+
+    push 后回拉校验；tag 404 时从 containerd content store 取 raw manifest
+    （images ls template 取 digest → content get），按其 mediaType PUT 补绑。
+    返回 "tag OK" / "repunched"；registry 异常或补绑失败一律 raise（CI 红）。
+    """
+    import urllib.error
+    import urllib.request
+    repo = image_ref.rsplit("/", 1)[0].replace("https://", "")
+    tag = image_ref.rsplit(":", 1)[1]
+    reg_tok = _ghcr_api_token(tok, repo)
+    base = "%s/v2/%s/manifests/%s" % (GHCR_BASE, repo, tag)
+    head = urllib.request.Request(base, headers={"Authorization": "Bearer %s" % reg_tok},
+                                  method="HEAD")
+    try:
+        urllib.request.urlopen(head, timeout=30)
+        return "tag OK"
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    digest = (ctr_enc(args, ["images", "ls", "--format", "{{.Target.Digest}}",
+                             "name==" + image_ref], capture=True) or "").strip().splitlines()
+    digest = digest[-1].strip() if digest else ""
+    if not digest.startswith("sha256:"):
+        raise RuntimeError("F-67 补绑失败：无法从 containerd 取 manifest digest（%r）" % digest)
+    raw = ctr_enc(args, ["content", "get", digest], capture=True)
+    if not raw:
+        raise RuntimeError("F-67 补绑失败：content get %s 为空" % digest)
+    raw_bytes = raw.encode() if isinstance(raw, str) else raw
+    media = (json.loads(raw_bytes) or {}).get("mediaType") or \
+        "application/vnd.docker.distribution.manifest.v2+json"
+    put = urllib.request.Request(
+        base, data=raw_bytes, method="PUT",
+        headers={"Authorization": "Bearer %s" % reg_tok, "Content-Type": media})
+    with urllib.request.urlopen(put, timeout=60) as resp:
+        if resp.status not in (200, 201):
+            raise RuntimeError("F-67 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
+    return "repunched"
+
+
 def stage_push(args, image, stable=None):
     info = ctr_enc(args, ["images", "layerinfo", "--platform", "linux/amd64", image], capture=True)
     print("--- layerinfo（红线审计）---\n%s" % (info or "(空)"), flush=True)
@@ -624,11 +666,15 @@ def stage_push(args, image, stable=None):
     tok = gh_pat()
     ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
                    "--user", OWNER + ":%s" % tok, image])
+    note = _repunch_tag(args, image, tok)
+    print("TAG_BIND %s %s" % (image, note))
     if stable:
         def ce(_args, cmd, capture=False):
             return ctr_enc(args, cmd, capture=capture)
 
         sync_stable(ce, image, stable, user=OWNER + ":%s" % tok)
+        note2 = _repunch_tag(args, stable, tok)
+        print("TAG_BIND %s %s" % (stable, note2))
     print("PUSH_OK %s" % image)
 
 
@@ -905,6 +951,44 @@ def cleanup_after_build(group, keep=3):
     print("EXTRA_PRUNE", extra_stale_tags(tags, keep=keep))
 
 
+def _classify_history(versions, keep=3):
+    """F-67：cleanup_history 的纯分类核心（无 IO，SC-B16-11 可单测）。
+
+    返回 (plan, protected_n)：plan=[(描述, version_id)]，protected_n=保护版本数。
+    - kit 精确 tag / 裸主 tag（固定名，无日期后缀）→ 保护（消费侧 :latest 语义，
+      retured 桶裸名由 cleanup_retired 单独清理）；
+    - <组>[-meta]-YYYYMMDD → 按组按日期降序 keep 个日期，窗口外删；
+    - 其余（无 tag 残渣）→ 全删。
+    """
+    dated_re = re.compile(r"^([a-z]+)-(meta-)?(\d{8})$")
+    protected, stray, by_group = [], [], {}
+    for v in versions:
+        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
+        if "kit" in tags:
+            protected.append(v)
+            continue
+        if any(re.fullmatch(r"[a-z][a-z0-9]*", t) for t in tags):
+            protected.append(v)
+            continue
+        hits = [m for m in (dated_re.match(t) for t in tags) if m]
+        if hits:
+            m = hits[0]
+            by_group.setdefault(m.group(1), []).append((m.group(3), v))
+        else:
+            stray.append((tags or ["<untagged>"], v))
+
+    plan = []
+    for g, items in sorted(by_group.items()):
+        dates = sorted({d for d, _ in items}, reverse=True)
+        stale_dates = set(dates[keep:])
+        for d, v in items:
+            if d in stale_dates:
+                plan.append(("%s-%s" % (g, d), v["id"]))
+    for tags, v in stray:
+        plan.append(("stray:%s" % ",".join(tags), v["id"]))
+    return plan, len(protected)
+
+
 def cleanup_history(keep=3, dry_run=True, token=None):
     """M32 历史债清理（GitHub packages API——registry v2 删 tag 405 不可删）：
 
@@ -917,7 +1001,6 @@ def cleanup_history(keep=3, dry_run=True, token=None):
     dry_run=True 只打印计划不删除。返回删除计划列表 [(tag描述, version_id), ...]。
     凭据仅环境变量 GH_PAT（需要 delete:packages scope）。
     """
-    import re
     import urllib.error
     import urllib.request
     tok = (token or cred_ghcr_token() or "").strip()
@@ -939,33 +1022,9 @@ def cleanup_history(keep=3, dry_run=True, token=None):
         page += 1
     print("枚举版本 %d 个（%d 页）" % (len(versions), page - 1))
 
-    dated_re = re.compile(r"^([a-z]+)-(meta-)?(\d{8})$")
-    protected, stray, by_group = [], [], {}
-    for v in versions:
-        tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
-        if "kit" in tags:
-            protected.append(v)
-            continue
-        hits = [dated_re.match(t) for t in tags]
-        hits = [m for m in hits if m]
-        if hits:
-            m = hits[0]
-            by_group.setdefault(m.group(1), []).append((m.group(3), v))
-        else:
-            stray.append((tags or ["<untagged>"], v))
+    plan, protected_n = _classify_history(versions, keep=keep)
 
-    plan = []
-    for g, items in sorted(by_group.items()):
-        dates = sorted({d for d, _ in items}, reverse=True)
-        stale_dates = set(dates[keep:])
-        for d, v in items:
-            if d in stale_dates:
-                plan.append(("%s-%s" % (g, d), v["id"]))
-    for tags, v in stray:
-        plan.append(("stray:%s" % ",".join(tags), v["id"]))
-
-    print("保护（kit 稳定）：%d 个" % len(protected))
-    print("保留（每组最新 %d 个日期）：%d 个" % (keep, len(versions) - len(protected) - len(plan)))
+    print("保护（kit/裸主 tag 稳定）：%d 个" % protected_n)
     print("计划删除 %d 个版本%s" % (len(plan), "（dry-run，仅打印）" if dry_run else ""))
     for desc, vid in plan[:40]:
         print("  - %s (id=%d)" % (desc, vid))

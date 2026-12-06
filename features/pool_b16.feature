@@ -56,3 +56,15 @@
     当 运行默认分支探测
     那么 目标分支为 master
     并且 对空仓运行 head 校验报异常
+
+  @SC-B16-10
+  场景: SC-B16-10 push 后 tag 绑定回拉与补绑（F-67：ctr-enc 短路时主/ci tag 不落）
+    假如 registry 对目标 tag 回拉返回 404 且 containerd 可取 manifest
+    当 运行 tag 绑定回拉补绑
+    那么 按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT
+
+  @SC-B16-11
+  场景: SC-B16-11 历史清理豁免裸主 tag version（F-67：固定名产物不判 stray）
+    假如 packages versions 中存在仅挂裸主 tag 的版本
+    当 运行历史清理分类
+    那么 裸主 tag 版本进入保护列表 不进删除计划
