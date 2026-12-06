@@ -3,10 +3,10 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | TSK-20261206-035-b16-testenv-oneclick |
-| 版本 | v1.1（2026-12-06）：执行记录 MS-1~MS-3（用户四决策已确认）。v1.0：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
+| 版本 | v1.2（2026-12-06）：执行记录 MS-4 全桶发布+缺陷链 F-61~F-66+MS-6 收口（ci tag 验证/退役清理/合流）。v1.1：执行记录 MS-1~MS-3（用户四决策已确认）。v1.0：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 用户已确认（zeek 桶 owner 派生/obsidian 合行/新分支/不内置 ctr-enc） |
-| 状态 | 生效中（MS-4 进行中：全桶 dispatch 已排队） |
-| 基线 | feat/b16-testenv-oneclick @ 90bf483（main @ 2efc4f7 分出） |
+| 状态 | 生效中（MS-6 收口进行中：ci tag 全桶验证构建排队，日期 tag 回收与合流待办） |
+| 基线 | feat/b16-testenv-oneclick @ fb4a74d（main @ 2efc4f7 分出） |
 | 关联 | LOG-20261128-017；GUIDE-20261128-017-pool-consume-v1.9；TSK-20261204-034 |
 
 ## 1. 背景（实码复核后的修正事实）
@@ -94,5 +94,6 @@ ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 orig
 | MS-1 CI 四根因 | 46859e8 | kit_pull.py `_extract_layer` 权限位恢复（ctd-decoder test -x）；group-pool 磁盘门禁 awk 直取（兜底失效）；e2e-smoke 删退役 `--repo`；归档两文件 pre-commit 修复 | 本地 BDD 绿；三主干随后续提交全绿 |
 | MS-2 testenv | 42ab15f | Dockerfile.testenv（工具链无 ctr-enc，决策 ④）；testenv.yml 构建+回拉验证；GUIDE §5a 引导章节（restore-oneclick 禁用词约束，章节迁移记录） | testenv 构建绿；TESTENV_VERIFY_OK |
 | MS-3 去重+zeek 桶 | 90bf483 | derive_image owner 派生（决策 ①，private 优先）；obsidian 合行 131→130（决策 ②）；retired_images 增 ai/app/blog/devops；pool_manifest_repo 分片过滤改 image 维度+default.xml 跨分片重复检测；16 桶文案改快照派生 | BDD 182 场景（仅 SC-M37-03 待 MS-4 发布自绿）；桶 16→13；zeek 桶 21 仓 |
-| MS-4 全桶发布 | （进行中） | group-pool dispatch（images 空+tag_mode=ci）@ 90bf483 已排队 | 待 CI 绿后补记 |
-| MS-6 收口 | （待执行） | 退役 20 versions 真删（cleanup_retired dry-run 已命中）+ci tag 验证+合 main | 待执行 |
+| MS-4 全桶发布 | 9b9a80c→861add4 | 缺陷链 F-61~F-65 全修（见下）；full run 13 桶 11 绿，robot 补发绿 | ghcr 78 tags：13/13 桶主 tag+20261206 日期 tag 全在；私有桶 42 层=41 encrypted（41 私仓逐一对应）+1 明文 meta 层验证通过 |
+| F-61~F-66 缺陷链 | 9b9a80c/1dfca94/d5241cb/039a90d/a5f7a0f/73fa388/861add4/fb4a74d | F-61 BDD 门禁排除标签（publish-state 不阻断构建门禁）+ci.yml env 块合并；F-62 catalog.md 重生成+门禁步补 openpyxl；F-63 O6 漂移豁免 testenv/kit；F-64 tar 竞态（gc.auto=0+maintenance.auto=false+tar 重试 3）；F-65 默认分支探测+head 硬校验（ROBOTIS 三仓无 main）；F-66 tag_mode=ci 接线（分支强制 ci\<sha7\>-\<runid\>） | BDD 183 场景真绿（无 skip）；robot 单桶绿；SC-M37-03 fixture 对齐 13 桶真矩阵 |
+| MS-6 收口 | fb4a74d | 退役 20 versions 真删（20/20 成功，ghcr 退役前缀残留 0）；ci tag 全桶验证 dispatch（run 47614218594）进行中；日期 tag 回收（删除分支产生的 20261206 versions，恢复「正式 tag 只允许 main」）+合流 main+main 重建正式日期 tag 待执行 | 待 ci tag 构建绿后执行 |
