@@ -2221,10 +2221,14 @@ def given_snapshot_fixture_m38(ctx):
     import json
     import tempfile
     from pathlib import Path
+    # B17/F-77：listing 口径=image==group（桶）；fixture 补 image 字段
     data = {"repositories": [
-        {"name": "zeek-zhao/pub.git", "groups": ["smoke"], "purpose": "公开样例", "仓库属性": "public"},
-        {"name": "zeek-zhao/sec.git", "groups": ["smoke"], "purpose": "加密样例", "仓库属性": "private"},
-        {"name": "zeek-zhao/other.git", "groups": ["tools"], "purpose": "他组", "仓库属性": "public"},
+        {"name": "zeek-zhao/pub.git", "groups": ["smoke"], "image": "smoke",
+         "purpose": "公开样例", "仓库属性": "public"},
+        {"name": "zeek-zhao/sec.git", "groups": ["smoke"], "image": "smoke",
+         "purpose": "加密样例", "仓库属性": "private"},
+        {"name": "zeek-zhao/other.git", "groups": ["tools"], "image": "tools",
+         "purpose": "他组", "仓库属性": "public"},
     ]}
     td = tempfile.mkdtemp(prefix="m38-snap-")
     p = Path(td) / "manifests-excel-snapshot.json"

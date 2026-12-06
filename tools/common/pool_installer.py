@@ -153,7 +153,10 @@ def parse_listing(text):
 def snapshot_group_listing(snapshot_path, group):
     """T7：从本地快照派生某组的 --list 兼容文本（消除逐组 registry API）。
 
-    快照 repositories[].groups 含组名；name 为 owner/repo.git → 取纯仓名（去 host/owner/.git）；
+    B17/F-77：过滤口径与还原单元统一为桶（image==group）。groups 口径会把多组
+    私有仓（groups 含 linux 等）混进公开桶清单，行尾「加密」误触发 _NEED_KEY，
+    --yes 无 key 时 rc=6 误阻断纯明文组合。
+    name 为 owner/repo.git → 取纯仓名（去 host/owner/.git）；
     encrypted 口径与构建期一致（仓库属性==private）。返回与 pool_restore --list 同格式的行列表：
       '  - 纯仓名 / 用途 / 加密|明文'
     组不存在或快照不可读 → 返回 []。纯函数、标准库，便于离线 kit 与 BDD 覆盖。
@@ -166,8 +169,7 @@ def snapshot_group_listing(snapshot_path, group):
         return []
     rows = []
     for r in data.get("repositories", []):
-        groups = r.get("groups") or []
-        if group not in groups:
+        if (str(r.get("image") or "").strip()) != group:
             continue
         full = str(r.get("name") or "").strip()
         pure = full.rsplit("/", 1)[-1]
