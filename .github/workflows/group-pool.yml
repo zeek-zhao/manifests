@@ -93,7 +93,7 @@ jobs:
       - name: 检出（读组清单）
         uses: actions/checkout@v4
       - name: 安装依赖（config.yaml 权威清单读取）
-        run: python3 -m pip install --quiet PyYAML==6.0.2
+        run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5  # BDD 门禁读 Excel 快照场景（F-62）
       - name: BDD 门禁（场景红则不构建，M16）
         env:
           # 发布态验证类场景（@publish-state，依赖 ghcr 远端 tag）不阻断门禁——
