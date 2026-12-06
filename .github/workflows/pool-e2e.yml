@@ -30,8 +30,8 @@ permissions:
 
 # push 触发的 quick 与 workflow_run 触发可能撞车：只保留最新一次。
 concurrency:
-  group: e2e-${{ github.ref }}-${{ inputs.images || github.event_name }}
-  cancel-in-progress: true
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false   # B17：多组合交叉验证时排队跑，不互相取消
 
 jobs:
   prepare:
@@ -148,7 +148,7 @@ jobs:
           if [ "${{ needs.prepare.outputs.mode }}" = "full" ] && [ -f "$RUNNER_TEMP/e2e-jwe/jwe.key" ]; then
             KEY_ARG="--key-dir $RUNNER_TEMP/e2e-jwe"
           fi
-          bash tools/consume/pool-installer.sh --group "$GROUPS" --yes \
+          bash tools/consume/pool-installer.sh --group "$IMAGES" --yes \
             --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4 $KEY_ARG
       - name: 断言（落位 + 清单仓 + 结构 + tag 贯通 + 加密）
         id: assert
@@ -156,7 +156,7 @@ jobs:
           ENC_ARG=""
           if [ "${{ needs.prepare.outputs.mode }}" = "full" ]; then ENC_ARG="--check-encryption"; fi
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
-            --groups "$GROUPS" --expect-images "$IMAGES" --expect-tag "$CI_TAG" $ENC_ARG
+            --groups "$IMAGES" --expect-images "$IMAGES" --expect-tag "$CI_TAG" $ENC_ARG
       - name: 真实 repo init/sync + 路径一致性
         id: checkout
         run: |
@@ -184,7 +184,7 @@ jobs:
           if [ "${{ needs.prepare.outputs.mode }}" = "full" ] && [ -f "$RUNNER_TEMP/e2e-jwe/jwe.key" ]; then
             KEY_ARG="--key-dir $RUNNER_TEMP/e2e-jwe"
           fi
-          bash tools/consume/pool-installer.sh --group "$GROUPS" --yes \
+          bash tools/consume/pool-installer.sh --group "$IMAGES" --yes \
             --landing-root "$RUNNER_TEMP/mirror" --date "$CI_TAG" --jobs 4 $KEY_ARG
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
             --groups "$GROUPS" --idempotent-before "$RUNNER_TEMP/before.json"
