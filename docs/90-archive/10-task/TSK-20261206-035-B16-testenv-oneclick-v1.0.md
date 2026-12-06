@@ -112,3 +112,12 @@ ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 orig
 | v1.0 | 2026-12-06 | 任务书初版（四决策确认） |
 | v1.1 | 2026-12-06 | 执行记录 MS-1~MS-6+F-61~F-67 缺陷链 |
 | v1.2 | 2026-12-06 | F-68~F-73 终局：确定性自愈 push+docker pull 消费者终验；ghcr 行为档案（三面假绿/地域同步）；PULL_VERIFY 验收证据 |
+
+| F-74~F-78 收尾链 | 7ddde45/F-76/F-77 诊断/根修/F-78 | F-74 consumer-kit BDD 门禁补 openpyxl==3.1.5（F-62 漏网）；F-75 orchestrator stdout 纪律（run 模式 stdout 只承载最终 JSON，人类日志与子进程输出走 stderr——.orch-result.json 恢复合法 JSON，本地 esp 组 e2e_assert 12/12 PASS）；F-76 ci_matrix 剥后缀兼容 e2e 贯通回填形态 ci<runid>-<日期>（8 形态断言）；F-77 补绑 PUT 4xx 带出错误体+OCI manifest 无 mediaType 字段时按 body 结构推断 Content-Type（盲 fallback docker v2 → MANIFEST_INVALID；private 桶 41 加密层 OCI manifest 62KB 实锤）；F-78 e2e repo init REPO_URL 镜像不可达回退官方源（美区 runner 清华 136s 超时） | main push 三绿（CI/consumer-kit/pool-e2e 47641270977/44/59）；private 单桶 47649133789 三 job 绿；14 桶 tag 抽查 13 活跃桶主+日期 tag 全可拉（ai 缺失=退役预期） |
+| 并发对撞（过程教训） | — | group-pool.yml on: 实含 push 触发（manifests/** paths）；push 触发 run 与 workflow_dispatch 同秒创建时，concurrency cancel-in-progress 竞态互相取消双双死亡（三轮成对 cancelled 实锤）。规避=顺序化：push run 完成后再 dispatch | 47649133789 干净窗口 dispatch 全绿 |
+
+## 10. v1.3 变更记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.3 | 2026-12-06 | F-74~F-78 收尾链+并发对撞教训；13 桶正式 tag（main 产出）齐备+tag 可拉性抽查通过；M40 收口 |

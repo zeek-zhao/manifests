@@ -235,3 +235,13 @@
 - **修复**（feat/b16-testenv-oneclick 7 提交）：_repunch_tag 确定性自愈（无条件 PUT+复核）、_docker_pull_verify 消费者终验（docker login/pull，失败 raise）、_plain_ctr 标准 ctr 回退、ci tag 认知（ci_matrix 剥后缀）、脚本模式 NameError（main 块后置）。
 - **验收**：group-pool@47637307056 success，TAG_BIND 双 tag repunched + PULL_VERIFY zeek/ci-tag 双 OK（runner 真实 docker pull）。jenkins（中国区）边缘同步延迟属 ghcr 全球一致性，不阻塞。
 - **手工补绑**：27 tag（13 主+13 ci+private-meta）恢复 MS-4 期间缺失绑定；流程=token 交换→GET raw（Accept 四值）→PUT（Content-Type=raw mediaType）。
+
+## A20.14 B16 F-74~F-78 收尾与并发对撞（2026-12-06）
+
+- F-74 consumer-kit 门禁缺 openpyxl（SC-B16-05 import）→依赖步补齐。
+- F-75 orchestrator stdout 纪律：run 模式 stdout 只承载最终 JSON（人类日志/子进程输出→stderr）——.orch-result.json 恢复合法 JSON；本地 esp 组全链实测 e2e_assert 12/12 PASS。
+- F-76 ci_matrix 剥后缀兼容 e2e 贯通回填 tag（ci<runid>-<日期>）。
+- F-77 ghcr OCI manifest 可省略 mediaType 字段——补绑 PUT 的 Content-Type 必须按 body 结构推断（index/oci manifest/docker v2），盲 fallback docker v2 会 MANIFEST_INVALID；PUT 4xx 必须带出错误体。
+- F-78 e2e repo init 的清华镜像对美区 runner 不可达——加可达性探测回退官方源。
+- 并发对撞：group-pool 的 push 触发与 dispatch 同秒创建时 concurrency 竞态互取消（三轮成对 cancelled）；顺序化规避。
+- 终态：main 三绿+13 桶正式 tag（main 产出）齐备+tag 可拉性抽查通过（ai 退役缺失=预期）。
