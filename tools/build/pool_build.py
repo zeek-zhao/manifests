@@ -842,14 +842,6 @@ def main(argv=None):
     print("POOL_BUILD_DONE %s" % ",".join(stages))
 
 
-if __name__ == "__main__":
-    try:
-        main()
-    except RuntimeError as e:
-        print("FATAL: %s" % e, file=sys.stderr)
-        sys.exit(2)
-
-
 # ---- M18 ghcr 日期 tag 自动清理（保留策略落地）--------------------------
 
 def _manifest_repo_path():
@@ -1047,3 +1039,11 @@ def cleanup_history(keep=3, dry_run=True, token=None):
     for desc, vid, code in failed[:10]:
         print("  失败: %s (id=%d) HTTP %d" % (desc, vid, code))
     return plan
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except RuntimeError as e:
+        print("FATAL: %s" % e, file=sys.stderr)
+        sys.exit(2)
