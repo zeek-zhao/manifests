@@ -3835,7 +3835,10 @@ def given_f67_registry_404(ctx):
     def fake_urlopen(req, timeout=30):
         if req.method == "HEAD":
             raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, None)
-        return type("R", (), {"status": 201, "read": lambda self: b""})()
+        resp = type("R", (), {"status": 201, "read": lambda self: b"",
+                              "__enter__": lambda self: self,
+                              "__exit__": lambda self, *a: None})()
+        return resp
 
     ctx["f67_urlopen_patch"] = fake_urlopen
 
