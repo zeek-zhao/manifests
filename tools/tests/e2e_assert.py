@@ -133,8 +133,9 @@ def check_landing(landing, groups, snapshot):
                 landed.add(o)
     degraded = sorted(set(origins) - landed)
     if degraded:
+        import sys as _s
         print("WARN 构建侧降级仓 %d 个（不在池内，repo sync reference 回源补齐）：%s"
-              % (len(degraded), ", ".join(degraded[:10])))
+              % (len(degraded), ", ".join(degraded[:10])), file=_s.stderr)
     missing = [o for o in sorted(landed) if not (obj / o / "HEAD").is_file()]
     check("落位池内仓齐全", not missing, "落位 %d 个全部存在" % len(landed),
           "缺 %d 个: %s" % (len(missing), missing[:10]))

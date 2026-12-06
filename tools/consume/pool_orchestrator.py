@@ -401,8 +401,10 @@ def run(groups: Iterable[str], snapshot_path: str,
         deg = vp.get("missing", [])
         vp["degraded"] = deg
         if deg:
+            # F-80f：WARN 必须走 stderr——stdout 只承载最终 JSON（安装器重定向
+            # .orch-result.json，混入文本会让 e2e_assert 的 json.loads 失败）。
             print("WARN 构建侧降级仓 %d 个（fetch 失败跳过，不在池内，不阻断）：%s"
-                  % (len(deg), ", ".join(deg)))
+                  % (len(deg), ", ".join(deg)), file=sys.stderr)
         vp["missing"] = []
         vp["ok"] = True
     elif disk_verify:
