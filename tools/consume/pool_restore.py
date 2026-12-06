@@ -188,11 +188,23 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=""):
         # part 保留=Range 续传起点；指数退避 2/4/8s。
         if _retry > 0:
             wait_s = 2 ** (4 - _retry)
-            print("RETRY %s %ds 后重试（%d/%d）：%s"
-                  % (label or dest.name, wait_s, 4 - _retry, 3, exc),
+            # F-80m：最后一搏（_retry==1）清 part 干净全量重下——Range 续传在大
+            # blob + 网络中断场景存在错位风险（续传后解密「tar 魔数缺失」实锤）。
+            fresh = _retry <= 1
+            if fresh and part.exists():
+                try:
+                    if part.is_dir():
+                        shutil.rmtree(part, ignore_errors=True)
+                    else:
+                        part.unlink()
+                except OSError:
+                    pass
+            print("RETRY %s %ds 后重试（%d/%d%s）：%s"
+                  % (label or dest.name, wait_s, 4 - _retry, 3,
+                     "，清缓存全量" if fresh else "，续传", exc),
                   file=sys.stderr, flush=True)
             time.sleep(wait_s)
-            return http_blob(url, token, dest, resume=True,
+            return http_blob(url, token, dest, resume=not fresh,
                              _retry=_retry - 1, label=label)
         raise
     # F-80l：提前 EOF/CDN 截断——resp.read 提前返回空被当正常结束，partial blob
@@ -440,9 +452,31 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
                     payload_bin.name,
                     [p.name for p in (work / "payloads").glob("*.bin")]))
             enc_blob = work / "enc-layer.bin"
-            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob, label=repo)
             dec_tar = work / "dec-layer.tar"
-            decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
+            # F-80m：enc 层下载-解密两轮重试。第 1 轮按常规（允许 .part 续传）；
+            # 失败后第 2 轮强制清 blob/tar 干净全量重下——大 blob 的 Range 续传在
+            # CDN/网络中断场景存在错位风险（RETRY 续传后仍「tar 魔数缺失」实锤），
+            # 最终以 sha256 对账为正确性兜底。
+            decode_err = None
+            for attempt in (1, 2):
+                try:
+                    if attempt == 2:
+                        for stale in (enc_blob, dec_tar):
+                            if stale.is_dir():
+                                shutil.rmtree(stale, ignore_errors=True)
+                            elif stale.exists():
+                                stale.unlink()
+                    http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
+                              tok, enc_blob, resume=(attempt == 1), label=repo)
+                    decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
+                    decode_err = None
+                    break
+                except EncryptedKeyRequired:
+                    raise
+                except RuntimeError as exc:
+                    decode_err = exc
+            if decode_err is not None:
+                raise decode_err
         else:
             dec_tar = work / "plain-layer.bin"
             http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, dec_tar)
