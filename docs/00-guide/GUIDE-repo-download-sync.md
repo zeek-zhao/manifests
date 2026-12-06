@@ -98,6 +98,17 @@ docker run -it --rm -v "$PWD:/work" ghcr.io/zeek-zhao/manifests:testenv
 - 加密仓还原需把 JWE 私钥挂进容器（`-v /path/to/jwe.key:/work/jwe.key`），密钥不进镜像（见 GUIDE-20261129-002 生产手册）。
 - 镜像随 `testenv.yml` 触发更新（Dockerfile/welcome/workflow 变更或手动 dispatch），双 tag：`testenv`（稳定）+ `testenv-<日期>`（可回溯）。
 
+## 5b. 还原进度与磁盘保护（B17）
+
+- **实时进度**：安装器编排段 stderr 双写（终端+`.orch.err`），逐仓输出
+  `RESTORE_START <仓名>` / `RESTORE_PROGRESS n/N` / `RESTORE_OK|HEAD_OK`，
+  大 blob 下载按 64MiB 步进打印 `DL <仓> n%（已传/总量）`；长跑不再黑屏。
+- **结果落盘**：`pool_orchestrator.py run --result-json <路径>` 额外落盘
+  （stdout 的 JSON 不变）；安装器自动存 `.orch-result.json`（落位根+kit 目录各一份）。
+- **磁盘水位**：落位盘可用 <2GB 直接拒启（`--min-free-mb` 可调，0=关闭）；
+  每仓落位前 <512MB、还原解压前 <1GB 拦截该仓。磁盘类失败**独立退出码 rc=9**，
+  安装器给出 `df -h` 现值与「换大盘/续跑」指引（已落位仓重跑自动续做，不回滚）。
+
 ## 6. FAQ
 
 ```bash
