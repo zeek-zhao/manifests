@@ -1404,7 +1404,7 @@ def then_owner_menu(ctx):
     s = ctx["script"]
     assert "我的全部仓库" not in s, "B10：owner 特项文案仍残留"
     assert "OWNER_PICK" not in s and "OWNER_MODE" not in s, "B10：owner 分支仍残留"
-    assert "[4/5] 选组" in s and "17 组编号连续" in s, "B10：17 组连续菜单缺失"
+    assert "[4/5] 选组" in s and "--group 非交互直选" in s, "B10：快照派生菜单段缺失（B17 文案）"
 
 
 @step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")
