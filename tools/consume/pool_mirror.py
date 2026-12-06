@@ -525,7 +525,10 @@ def main(argv=None):
         if Path(xml_out).resolve() != Path(pm_xml).resolve():
             Path(xml_out).write_text(Path(pm_xml).read_text(encoding="utf-8"), encoding="utf-8")
         mm = root / "mirror-manifest.txt"
-        with open(mm, "w", encoding="utf-8") as fh:
+        # F-80c：追加写——多桶共用一个 landing_root，逐桶覆盖会只剩最后桶的清单
+        # （e2e linux,zeek 实锤：期望 20 vs 实际 27）。消费方（orchestrator/e2e_assert）
+        # 均 set 化读取，重跑同仓重复行幂等无害。
+        with open(mm, "a", encoding="utf-8") as fh:
             for r in done + reused:
                 if r:
                     fh.write("%s\t%s\t%s\n" % (r["origin"], r.get("dest", ""), r.get("head") or "-"))

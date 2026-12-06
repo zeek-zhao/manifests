@@ -4109,7 +4109,7 @@ def then_b17_progress_marks(ctx):
 
 @step("then", r"安装器编排段应 stderr 双写 tee 终端与 .orch.err 文件")
 def then_b17_tee(ctx):
-    assert '2> >(tee "$TOOLS_DIR/.orch.err" >&2)' in ctx["b17_src"]["installer"], \
+    assert '2> >(tee "$MIRROR_ROOT_ABS/.orch.err" >&2)' in ctx["b17_src"]["installer"], \
         "installer 编排段未 stderr 双写"
 
 

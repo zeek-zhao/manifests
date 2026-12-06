@@ -69,7 +69,7 @@ fail() {
   printf '✗ 失败（rc=%s）：%s\n' "$rc" "$1" >&2; shift
   local _l
   for _l in "$@"; do printf '  %s\n' "$_l" >&2; done
-  printf '  原始日志目录：%s（.precheck.err / .pubtags.err / .orch.err）\n' "$TOOLS_DIR" >&2
+  printf '  原始日志目录：%s（.precheck.err / .pubtags.err）+%s/.orch.err\n' "$TOOLS_DIR" "$MIRROR_ROOT_ABS" >&2
   exit "$rc"
 }
 
@@ -731,25 +731,24 @@ GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
   --tools-dir "$CODE_DIR" --landing-root "$MIRROR_ROOT_ABS" \
   --key "$_KEYF" --decoder "$_DECODER_ABS" --jobs "$JOBS" --tag "$DATE_TAG" \
-  >"$TOOLS_DIR/.orch-result.json" 2> >(tee "$TOOLS_DIR/.orch.err" >&2)
+  >"$MIRROR_ROOT_ABS/.orch-result.json" 2> >(tee "$MIRROR_ROOT_ABS/.orch.err" >&2)
 _orch_rc=$?
 sleep 1  # B17/P1-2：等 tee 进程替换的异步写盘完成，防 fail 读 .orch.err 时截断
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
-  if [ "$_orch_rc" -eq 9 ] || grep -q "ENOSPC" "$TOOLS_DIR/.orch.err" 2>/dev/null; then
+  if [ "$_orch_rc" -eq 9 ] || grep -q "ENOSPC" "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null; then
     fail 7 "落位失败：磁盘空间不足（rc=9，非网络/密钥问题）——已落位仓会自动续做" \
       "当前磁盘（df -h）：$(df -h "$MIRROR_ROOT_ABS" 2>/dev/null | tail -1)" \
       "处置：换大盘目录重跑（安装器选自定义落位目录），或清理空间后重跑；" \
-      "原始错误（.orch.err 末 8 行）：$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"
+      "原始错误（.orch.err 末 8 行）：$(tail -8 "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null)"
   fi
   fail 7 "orchestrator plan→apply→verify 未通过（落位/校验失败，rc=$_orch_rc；未写清单，磁盘无脏清单）" \
     "原始错误（.orch.err 末 8 行）：" \
-    "$(tail -8 "$TOOLS_DIR/.orch.err" 2>/dev/null)"
+    "$(tail -8 "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null)"
 fi
 echo "== 落位完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="
-# B14/P0-3：把编排证据复制到落位根，供 e2e 断言"实际引用的 tag 含 ci tag"（防假绿）。
-cp "$TOOLS_DIR/.orch-result.json" "$MIRROR_ROOT_ABS/.orch-result.json" 2>/dev/null || true
-cp "$TOOLS_DIR/.orch.err" "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null || true
+# B14/P0-3/F-80d：编排证据已直接落 $MIRROR_ROOT_ABS（重定向目标），不再事后 cp——
+# 相对 TOOLS_DIR 在调用方 cwd 下解析漂移，e2e 实锤 .orch-result.json 缺失。
 
 # ---- 落位成功后才写清单（B13/P0-2）：先快照执行前状态，生成失败即回滚，绝不残留脏清单 ----
 if [ -f "$_MREPO" ]; then
