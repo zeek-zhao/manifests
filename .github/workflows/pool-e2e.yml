@@ -29,10 +29,6 @@ permissions:
   packages: write
 
 # push 触发的 quick 与 workflow_run 触发可能撞车：只保留最新一次。
-concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: false   # B17：多组合交叉验证时排队跑，不互相取消
-
 jobs:
   prepare:
     runs-on: ubuntu-latest
