@@ -117,7 +117,7 @@ def _tag_to_image(tag):
     t = str(tag or "").strip()
     if not t:
         return ""
-    t = re.sub(r"-ci[0-9a-f]{7}-\d+$", "", t)
+    t = re.sub(r"-ci(?:[0-9a-f]{7}|\d+)-\d+$", "", t)  # B16 ci<sha7>-<runid> 与 e2e 贯通回填 ci<run6>-<日期>（F-76）
     t = re.sub(r"-meta-\d{8}$", "", t)
     t = re.sub(r"-\d{8}$", "", t)
     t = re.sub(r"-meta$", "", t)
