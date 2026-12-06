@@ -707,7 +707,7 @@ def _docker_pull_verify(tok, ref):
     full_ref = ref if ref.startswith("ghcr.io/") else "ghcr.io/" + ref
     login = subprocess.run(
         ["docker", "login", "ghcr.io", "-u", OWNER, "--password-stdin"],
-        input=("%s:%s" % (OWNER, tok)).encode(), capture_output=True)
+        input=tok.encode(), capture_output=True)
     if login.returncode != 0:
         raise RuntimeError("F-73 docker login 失败：%s"
                            % (login.stderr or login.stdout).decode(errors="replace")[-200:])
