@@ -698,13 +698,12 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     return "repunched"
 
 
-def _docker_pull_verify(tok, ref):
+def _docker_pull_verify(tok, repo_path, tag):
     """F-73 消费者终验：ghcr 的 HEAD/GET/packages API 三面均有缓存假绿或残缺
     视图，唯一权威判据=docker pull（runner 上有 docker daemon，工作流本就使用）。
-    失败 raise（CI 红）。ref 形如 zeek-zhao/manifests:zeek（无 registry 段，
-    docker 默认补 ghcr.io 需显式写全）。"""
+    失败 raise（CI 红）。tag 取 ref 末段（stable 可能是完整引用或裸 tag 名）。"""
     import subprocess
-    full_ref = ref if ref.startswith("ghcr.io/") else "ghcr.io/" + ref
+    full_ref = "ghcr.io/%s:%s" % (repo_path, tag.rsplit(":", 1)[-1])
     login = subprocess.run(
         ["docker", "login", "ghcr.io", "-u", OWNER, "--password-stdin"],
         input=tok.encode(), capture_output=True)
@@ -745,9 +744,9 @@ def stage_push(args, image, stable=None):
         print("TAG_BIND %s %s" % (stable, note2))
     # F-73：消费者视角终验（日期 tag 为主；stable 缺省时仅验 push tag）
     repo_path = _manifest_repo_path()
-    _docker_pull_verify(tok, "%s:%s" % (repo_path, image.rsplit(":", 1)[1]))
+    _docker_pull_verify(tok, repo_path, image.rsplit(":", 1)[1])
     if stable:
-        _docker_pull_verify(tok, "%s:%s" % (repo_path, stable))
+        _docker_pull_verify(tok, repo_path, stable)
     print("PUSH_OK %s" % image)
 
 
