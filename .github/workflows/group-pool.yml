@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: "逗号分隔的镜像名（如 robot,vue,private；空=全部 16 桶）"
+        description: "逗号分隔的镜像名（如 robot,vue,private；空=全部桶（快照派生））"
         required: false
         default: ""
       tag:
@@ -109,14 +109,14 @@ jobs:
           IMAGES: ${{ inputs.images }}
           TAG_IN: ${{ inputs.tag }}
         run: |
-          # B2/D6：image 矩阵唯一出处 = dispatch inputs > 快照 image 列派生（16 桶）
+          # B2/D6：image 矩阵唯一出处 = dispatch inputs > 快照 image 列派生（快照派生）
           python3 tools/generate/ci_matrix.py plan >> "$GITHUB_OUTPUT"
 
       - name: D3 校验兜底（每组快照须登记有仓，防零仓组从不产出）
         run: python3 tools/generate/ci_matrix.py verify-groups
 
       - name: O6 校验兜底（B13/bootstrap + B14/retired：零 tag=PENDING 放行，退役桶忽略，仅真 DRIFT 阻断）
-        # 修复 bootstrap 死锁：旧逻辑把「从未发布」当「发布漂移」拦截，导致 16 桶永远发不出来。
+        # 修复 bootstrap 死锁：旧逻辑把「从未发布」当「发布漂移」拦截，导致 全部桶照常发出来。
         # B14/P0-2：smoke 等退役桶的遗留 tag 由 config.yaml retired_images 排除，不再让 O6 死锁。
         # 直连 ghcr.io（token 端点实测 200/0.55s）；禁止用 ghcr.nju.edu.cn 代理（其 token 端点 502）。
         env:
@@ -142,7 +142,7 @@ jobs:
           # bootstrap=true 或 registry 不可达时：仍跑 verify-images 的 DRIFT 判定（本地零 tag 放行）。
           # registry 完全不可达（PUBLISHED 空）时传空串 → 全部 PENDING 放行，不阻断首次发布。
           PUBLISHED_GROUPS="$PUBLISHED" python3 tools/generate/ci_matrix.py verify-images
-          echo "O6 通过：PENDING（首次发布桶）放行，退役桶（config.yaml retired_images）遗留 tag 忽略；pool 矩阵照常构建全部 16 桶"
+          echo "O6 通过：PENDING（首次发布桶）放行，退役桶（config.yaml retired_images）遗留 tag 忽略；pool 矩阵照常构建全部桶（快照派生）"
 
   pool:
     needs: plan

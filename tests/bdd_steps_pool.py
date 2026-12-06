@@ -1939,7 +1939,7 @@ def then_matrix_exact(ctx, matrix_json, tag):
 def then_matrix_from_file(ctx):
     import datetime
     from ci_matrix import _snapshot_images
-    want = _snapshot_images()  # B2/D6：image 维度由快照派生（16 桶）
+    want = _snapshot_images()  # B2/D6：image 维度由快照派生（快照派生）
     assert ctx["cm"]["matrix"] == {"image": want}, "matrix 未覆盖快照派生全部镜像"
     assert ctx["cm"]["tag"] == datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d"), \
         "tag 非当日 UTC: %s" % ctx["cm"]["tag"]
@@ -3094,7 +3094,9 @@ def given_b10_snap(ctx):
 def when_b10_dyn_group(ctx):
     import importlib as _il
     mod = _il.import_module("pool_manifest_repo")
-    ctx["b10_dyn_xml"] = mod._render_group_from_snapshot("g", ctx["b10_snap2"])
+    # B16/MS-3：分片过滤=image 维度（桶唯一键）——三桶各渲一份拼接，platform 覆盖不变
+    ctx["b10_dyn_xml"] = "\n".join(
+        mod._render_group_from_snapshot(g, ctx["b10_snap2"]) for g in ("g", "private", "other"))
 
 
 @step("then", r"分片 remote 无 image 名且 project 带 path 与 revision 与 dest-branch")
@@ -3447,7 +3449,7 @@ def then_b14_consumer_kit(ctx):
     assert "勿用一键还原" in s, "B14/P0-1：回拉失败未显式提示勿用一键还原"
 
 
-@step("given", r"发布 tag 全集含 16 桶与 smoke 遗留 tag")
+@step("given", r"发布 tag 全集含 全桶与退役遗留 tag")
 def given_b14_tags(ctx):
     tags = ["ai", "app", "blog", "devops", "esp", "linux", "log", "openharmony",
             "other", "private", "qt", "raspberrypi", "rk", "robot", "tools", "vue"]
@@ -3467,8 +3469,10 @@ def when_b14_verify_images(ctx):
 @step("then", r"退役桶 smoke 遗留 tag 被忽略且 rc 为 0")
 def then_b14_retired(ctx):
     pub, pending, drift = ctx["b14_verify"]
-    assert not drift, "B14/P0-2：退役桶 smoke 遗留 tag 仍被判 drift：%s" % drift
+    assert not drift, "B14/P0-2：退役桶遗留 tag 仍被判 drift：%s" % drift
     assert "smoke" not in pub and "smoke" not in pending, "B14/P0-2：smoke 不应出现在矩阵桶分类中"
+    # B16/MS-3：桶重组后 ai/app/blog/devops 并入 zeek，随 config retired_images 一并退役
+    assert not ({"ai", "app", "blog", "devops"} & set(pub)), "B16/MS-3：退役桶混入发布分类：%s" % ctx["b14_verify"][0]
 
 
 @step("when", r"审视编排器与 e2e 断言脚本")
@@ -3616,3 +3620,86 @@ def then_b16_testenv(ctx):
     assert "docker run --rm" in tv and "TESTENV_VERIFY_OK" in tv, "B16/MS-2：回拉验证缺失"
     assert "## 5a. 测试环境镜像" in gd, "B16/MS-2：GUIDE 章节缺失"
     assert "manifests:testenv" in gd, "B16/MS-2：GUIDE 缺镜像引用"
+
+
+@step("given", r"快照含跨组仓 groups robot zeek 且 image 为 zeek")
+def given_b16_dup_snap(ctx):
+    ctx["b16_snap"] = {"repositories": [
+        {"name": "zeek-zhao/cross.git", "path": "project/cross", "platform": "github",
+         "branch": "main", "groups": ["robot", "zeek"], "image": "zeek"},
+        {"name": "third/robot-only.git", "path": "robot/only", "platform": "github",
+         "branch": "dev", "groups": ["robot"], "image": "robot"},
+    ]}
+
+
+@step("when", r"动态渲染 robot 与 zeek 两个组分片")
+def when_b16_render_two(ctx):
+    import pool_manifest_repo as pmr
+    ctx["b16_pmr"] = pmr
+    ctx["b16_robot_xml"] = pmr._render_group_from_snapshot("robot", ctx["b16_snap"])
+    ctx["b16_zeek_xml"] = pmr._render_group_from_snapshot("zeek", ctx["b16_snap"])
+
+
+@step("then", r"跨组仓仅出现在 zeek 分片 且 跨分片重复检测为空")
+def then_b16_no_dup(ctx):
+    assert "zeek-zhao/cross.git" not in ctx["b16_robot_xml"], "B16/MS-3：robot 分片混入 zeek 桶仓（groups 旧口径）"
+    assert "third/robot-only.git" in ctx["b16_robot_xml"], "B16/MS-3：robot 分片丢本桶仓"
+    assert "zeek-zhao/cross.git" in ctx["b16_zeek_xml"], "B16/MS-3：zeek 分片缺跨组仓"
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="b16-dup-"))
+    inc = d / "include"
+    inc.mkdir()
+    (inc / "group-robot.xml").write_text(ctx["b16_robot_xml"], encoding="utf-8")
+    (inc / "group-zeek.xml").write_text(ctx["b16_zeek_xml"], encoding="utf-8")
+    assert ctx["b16_pmr"]._check_cross_group_dup(inc, ["robot", "zeek"]) == [], "B16/MS-3：合法分片误报重复"
+
+
+@step("then", r"人为重复分片时检测函数报出重叠仓")
+def and_b16_dup_detected(ctx):
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="b16-dup2-"))
+    inc = d / "include"
+    inc.mkdir()
+    (inc / "group-a.xml").write_text('<manifest>\n  <project path="x" name="same/repo.git" />\n</manifest>\n', encoding="utf-8")
+    (inc / "group-b.xml").write_text('<manifest>\n  <project path="y" name="same/repo.git" />\n</manifest>\n', encoding="utf-8")
+    dups = ctx["b16_pmr"]._check_cross_group_dup(inc, ["a", "b"])
+    assert dups and "same/repo.git" in dups[0], "B16/MS-3：重复检测未报重叠仓"
+
+
+@step("given", r"Excel 已合并 obsidian 双行")
+def given_b16_obsidian(ctx):
+    from openpyxl import load_workbook
+    wb = load_workbook(_ROOT / "config" / "data" / "manifests.xlsx", read_only=True)
+    ws = wb.active
+    hdr = [c.value for c in ws[1]]
+    ni, pi = hdr.index("name"), hdr.index("path")
+    rows = [r for r in ws.iter_rows(min_row=2, values_only=True)
+            if r and str(r[ni]) == "zeek-zhao/obsidian.git"]
+    ctx["b16_obs_rows"] = [(r[pi] if pi is not None else None) for r in rows]
+
+
+@step("when", r"用派生规则重算快照 image 列")
+def when_b16_rederive(ctx):
+    import json
+    import generate_manifests as gm
+    snap = json.loads((_ROOT / "config" / "data" / "manifests-excel-snapshot.json").read_text(encoding="utf-8"))
+    owner = (snap.get("config") or {}).get("self_owner", "")
+    for r in snap.get("repositories", []):
+        r["image"] = gm.derive_image(r, owner)
+    ctx["b16_rederived"] = snap
+
+
+@step("then", r"zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config")
+def then_b16_zeek_bucket(ctx):
+    import yaml  # noqa: F401  PyYAML 在 CI 门禁环境可用；离线场景由 pool_config 兜底
+    snap = ctx["b16_rederived"]
+    zeek = [r for r in snap.get("repositories", []) if r.get("image") == "zeek"]
+    assert zeek, "B16/MS-3：zeek 桶为空"
+    assert all(r.get("仓库属性") != "private" for r in zeek), "B16/MS-3：私有仓混入 zeek 桶"
+    assert all(str(r.get("name", "")).startswith("zeek-zhao/") for r in zeek), "B16/MS-3：非 zeek-zhao 仓混入"
+    assert len(ctx["b16_obs_rows"]) == 1, "B16/MS-3：obsidian 未合并为一行（%s）" % ctx["b16_obs_rows"]
+    import pool_config
+    retired = set(pool_config.retired_images())
+    assert {"ai", "app", "blog", "devops"} <= retired, "B16/MS-3：退役桶未入 config：%s" % sorted(retired)
+    live = {r.get("image") for r in snap.get("repositories", [])}
+    assert not (live & {"ai", "app", "blog", "devops"}), "B16/MS-3：快照仍产出退役桶：%s" % (live & {"ai", "app", "blog", "devops"})

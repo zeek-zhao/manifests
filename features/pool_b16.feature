@@ -24,3 +24,16 @@
   场景: SC-B16-04 testenv 工具镜像三件套（MS-2：零依赖容器 + kit 用时拉）
     当 检查 testenv 工作流与镜像定义文本
     那么 Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并回拉验证 且 GUIDE 含 testenv 章节
+
+  @SC-B16-05
+  场景: SC-B16-05 多组还原去重（MS-3：分片 image 维度 + 跨分片重复守门）
+    假如 快照含跨组仓 groups robot zeek 且 image 为 zeek
+    当 动态渲染 robot 与 zeek 两个组分片
+    那么 跨组仓仅出现在 zeek 分片 且 跨分片重复检测为空
+    并且 人为重复分片时检测函数报出重叠仓
+
+  @SC-B16-06
+  场景: SC-B16-06 zeek 桶 owner 派生与桶重组（MS-3：owner=zeek-zhao 公开仓独立桶）
+    假如 Excel 已合并 obsidian 双行
+    当 用派生规则重算快照 image 列
+    那么 zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config
