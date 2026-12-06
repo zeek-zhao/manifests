@@ -110,6 +110,30 @@ def ghcr_token(image_repo):
         raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
 
 
+
+
+def _ghcr_pat_token(repo_path):
+    """F-75：PAT（GH_PAT env）Basic 交换 ghcr pull token；无 PAT 返回 (None, "none")。
+    私有 package 的 manifest/blob 匿名 token 无拉取权，必须 PAT 优先。"""
+    pat = (os.environ.get("GH_PAT") or "").strip()
+    if not pat:
+        return None, "none"
+    import base64
+    req = urllib.request.Request(
+        GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % repo_path)
+    req.add_header("Authorization", "Basic "
+                   + base64.b64encode(("x-access-token:%s" % pat).encode()).decode())
+    with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp:
+        return json.load(resp).get("token", ""), "pat"
+
+
+def _pull_token(repo_path):
+    """F-75 统一入口：PAT 优先（私有桶），匿名兜底（纯公开桶离线场景）。"""
+    tok, mode = _ghcr_pat_token(repo_path)
+    if tok:
+        return tok, mode
+    return ghcr_token(repo_path)
+
 def http_blob(url, token, dest, resume=True, _retry=1, label=""):
     """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
     服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
@@ -207,8 +231,26 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
         if r.returncode != 0:
             raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
                                % (r.returncode, Path(work) / "dec-err.log"))
+        # F-75：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错，
+        # 下游 tarfile 以 Bad file descriptor 爆栈——这里直接验 tar 魔数 fail-fast。
+        _verify_tar(out_tar, "解密产物")
     finally:
         os.close(3)
+
+
+def _verify_tar(path, what):
+    """tar 产物最小校验：大小 >=1KB 且 offset 257 处为 ustar 魔数。"""
+    p = Path(path)
+    size = p.stat().st_size if p.exists() else -1
+    if size < 1024:
+        raise RuntimeError("%s 过小（%d B），不是有效 tar——JWE key 不匹配或镜像层损坏"
+                           % (what, size))
+    with open(p, "rb") as f:
+        f.seek(257)
+        magic = f.read(5)
+    if magic != b"ustar":
+        raise RuntimeError("%s tar 魔数缺失（offset257=%r）——JWE key 不匹配或解密失败"
+                           % (what, magic))
 
 
 
@@ -441,17 +483,7 @@ def main(argv=None):
         # B17：私有 package 的 tags/list 匿名不可见（private 桶会被误报缺失）——
         # 注入 GH_PAT 时直接走 PAT 交换，不赌匿名（2026-12-07 CI 实锤）。
         repo_path = OWNER + "/manifests"
-        pat = (os.environ.get("GH_PAT") or "").strip()
-        if pat:
-            import base64
-            _req = urllib.request.Request(
-                GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % repo_path)
-            _req.add_header("Authorization", "Basic "
-                            + base64.b64encode(("x-access-token:%s" % pat).encode()).decode())
-            with urllib.request.urlopen(_req, timeout=TIMEOUT_JSON) as _resp:
-                tok = json.load(_resp).get("token", "")
-        else:
-            tok, _mode = ghcr_token(repo_path)
+        tok, _mode = _pull_token(repo_path)
         data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
         for tag in sorted(set(data.get("tags", []))):
             print(tag)

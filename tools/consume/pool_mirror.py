@@ -193,12 +193,12 @@ def _get_pools_man(image):
     layers[-1]=清单层（会 IndexError/读不到）。复用 pool_restore._layers_backward
     这一唯一正确实现，首个含 pools-manifest.json 的层即清单层（B9-6 尾层夹具回归）。
     """
-    from pool_restore import ghcr_token, http_json, http_blob, _layers_backward
+    from pool_restore import _pull_token, http_json, http_blob, _layers_backward
     _host = GHCR_BASE.split("://", 1)[1]
     full = image if "://" in image or image.count("/") >= 2 else _host + "/" + OWNER + "/" + image
     repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
     ref = full.rsplit(":", 1)[1]
-    tok, mode = ghcr_token(repo_path)
+    tok, mode = _pull_token(repo_path)   # F-75：PAT 优先（私有桶匿名 token 无拉取权）
     print("token: %s" % mode)
     man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
     work = Path(tempfile.mkdtemp(prefix="pool-mirror-man-"))
