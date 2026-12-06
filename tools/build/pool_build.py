@@ -322,9 +322,15 @@ def stage_fetch(args, entries):
             for attempt in range(3):
                 cmds = [
                     ["git", "-c", "http.version=HTTP/1.1", "init", "--bare", "--quiet", str(bare)],
+                    # F-64：runner git 2.56 在 fetch 完成后会触发异步 auto-maintenance
+                    # （后台 gc 仍写 objects）→ 确定性打包报 "file changed as we read it"。
+                    # 仓库级显式关闭 gc 与后台维护；fetch 命令再带 -c 双保险。
+                    ["git", "-C", str(bare), "config", "gc.auto", "0"],
+                    ["git", "-C", str(bare), "config", "maintenance.auto", "false"],
                     ["git", "-C", str(bare),
                      "-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=cat",
                      "-c", "filter.lfs.required=false", "-c", "http.version=HTTP/1.1",
+                     "-c", "gc.auto=0", "-c", "maintenance.auto=false",
                      "fetch", "--prune", "--quiet", auth,
                      "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
                     ["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/" + branch],
@@ -354,18 +360,26 @@ def stage_fetch(args, entries):
                 ent["submodule_warning"] = ("仓库 %s 含子模块 %s；子模块内容不在本池分发范围，"
                                             "检出后需另行处理" % (ent["name"], ", ".join(subs)))
                 print("  警告[E12 子模块]: %s" % ent["submodule_warning"])
-            tmp = tars / ("%s.tar.tmp" % ent["name"])
-            final = tars / ("%s.tar" % ent["name"])
+            ent["head"] = head
             # 产物 = mirror bare 本体（M15：下载对象从 HEAD 快照改为仓库镜像，
             # 消费侧解压落位后 repo 可直接 file:// 指向；clone 已禁用 lfs filter，
             # 指针文件原样入池，打包本身不触发任何 git filter）。
-            ent["head"] = head
             # B1.3/E10：确定性打包——同内容 → 同 digest（--sort/mtime@0/owner0/group0/numeric）。
-            with open(tmp, "wb") as fh:
-                subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0",
-                                "--group=0", "--numeric-owner",
-                                "-C", str(bare), "-cf", "-", "."],
-                               stdout=fh, check=True)
+            # F-64：tar 对 objects 的读竞态（git 后台维护尾流）重试 3 次，间隔 2s。
+            tmp = tars / ("%s.tar.tmp" % ent["name"])
+            final = tars / ("%s.tar" % ent["name"])
+            tar_rc = 1
+            for tar_attempt in range(3):
+                with open(tmp, "wb") as fh:
+                    tar_rc = subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0",
+                                             "--group=0", "--numeric-owner",
+                                             "-C", str(bare), "-cf", "-", "."],
+                                            stdout=fh).returncode
+                if tar_rc == 0:
+                    break
+                time.sleep(2)
+            if tar_rc != 0:
+                raise RuntimeError("tar 打包失败（%s）：objects 竞态未收敛或磁盘异常" % ent["name"])
             tmp.rename(final)  # 原子落盘：tar 完整写完才出现在正式路径
             digest = hashlib.sha256(final.read_bytes()).hexdigest()
             ent["tar"] = str(final)
