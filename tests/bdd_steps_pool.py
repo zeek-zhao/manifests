@@ -3508,17 +3508,16 @@ def when_b14_plan(ctx):
 def then_b14_closure(ctx):
     p = ctx["b14_plan"]
     assert p["target_images"] == ["esp", "other", "private"], "B14/P0-4：target_images 未保留原始目标"
-    # 闭包应严格大于原始目标桶（13 组横跨 12 桶 > 3 目标桶），且不含退役桶 smoke。
-    assert len(p["images"]) > len(p["target_images"]), "B14/P0-4：images 未展开为组闭包（应横跨更多桶）"
-    assert "smoke" not in p["images"], "B14/P0-4：退役桶 smoke 不应进闭包"
-    # 闭包桶须覆盖所有选中组的仓 image（真闭包，不是拍脑袋）。
+    # B17 起桶（image）即还原单元：闭包=桶直取（image∈targets），不再 groups 反查展开。
     import json
     repos = json.loads((_ROOT / "config" / "data" / "manifests-excel-snapshot.json").read_text(
         encoding="utf-8"))["repositories"]
-    groups = set(p["groups"])
-    expect = {str(r.get("image") or "").strip() for r in repos
-              if groups & set(r.get("groups") or []) and str(r.get("image") or "").strip()}
-    assert set(p["images"]) == expect, "B14/P0-4：images 不等于组 image 闭包（缺 %s）" % (expect - set(p["images"]))
+    expect = sorted({str(r.get("image") or "").strip() for r in repos
+                     if str(r.get("image") or "").strip() in {"esp", "other", "private"}})
+    assert p["images"] == expect, "B17 桶直取：images 应=%s，实得 %s" % (expect, p["images"])
+    assert p["repo_count"] == sum(
+        1 for r in repos if str(r.get("image") or "").strip() in {"esp", "other", "private"}), \
+        "B17 桶直取：repo_count 应=目标桶仓数和"
 
 
 @step("then", r"quick 默认单桶 esp")
