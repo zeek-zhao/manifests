@@ -3833,6 +3833,7 @@ def given_f67_registry_404(ctx):
     pool_build._ghcr_api_token = lambda _pat, _repo: "fake-reg-token"
 
     def fake_urlopen(req, timeout=30):
+        ctx.setdefault("calls_http", []).append(req.method)
         if req.method == "HEAD":
             raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, None)
         resp = type("R", (), {"status": 201, "read": lambda self: b"",
@@ -3859,8 +3860,7 @@ def when_f67_repunch(ctx):
 
 @step("then", r"按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT")
 def then_f67_put_done(ctx):
-    http_calls = [c for c in ctx["calls"] if isinstance(c, tuple) and c[0] == "http"]
-    methods = [c[1] for c in http_calls]
+    methods = ctx.get("calls_http") or []
     assert methods == ["HEAD", "PUT"], "F-67：应先 HEAD 校验再 PUT 补绑，实得 %s" % methods
     assert ctx["f67_result"] == "repunched", "F-67：应走补绑路径（repunched）"
     assert any(isinstance(c, tuple) and c[:2] == ("content", "get") for c in ctx["calls"]), \
