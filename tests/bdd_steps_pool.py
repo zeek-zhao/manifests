@@ -3840,7 +3840,8 @@ def given_f67_registry_404(ctx):
     def fake_ctr_enc(_args, sub, capture=False):
         ctx["calls"].append(tuple(sub))
         if sub[:2] == ["images", "ls"]:
-            return ctx["f67_want"] + "\n"
+            return ("ghcr.io/zeek-zhao/manifests:zeek-cifb4a74d-1@"
+                    + ctx["f67_want"] + "\n")
         if sub[:2] == ["content", "get"]:
             return raw.decode()
         raise AssertionError("意外 ctr_enc 调用 %s" % (sub,))

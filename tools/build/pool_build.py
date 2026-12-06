@@ -637,13 +637,17 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
         "application/vnd.oci.image.manifest.v1+json",
         "application/vnd.docker.distribution.manifest.list.v2+json",
         "application/vnd.oci.image.index.v1+json"])
-    head = urllib.request.Request(base, headers={"Authorization": "Bearer %s" % reg_tok,
-                                                 "Accept": accept}, method="HEAD")
-    # F-70：期望 digest 改由 push 输出的 digest 行锚定（images ls 查询在 CI exit 1
-    # 不可靠）；tag 存在≠指向新构建（F-69d 幽灵绑定）——必须校验一致。
+    # F-70：期望 digest 多级锚定——①push 输出 digest 行（标准 ctr）②images ls -q
+    # 的 ref@digest 行（imgcrypt fork 无 digest 行；--format 模板在 fork exit 1 不可用）。
     want = want_digest
     if not (want or "").startswith("sha256:"):
-        raise RuntimeError("F-67 补绑失败：无法从 containerd 取 manifest digest（%r）" % want)
+        ls = (ctr_enc(args, ["images", "ls", "-q", image_ref], capture=True) or "").split()
+        for tok_ in ls:
+            if "@sha256:" in tok_:
+                want = tok_.rsplit("@", 1)[1]
+                break
+    if not (want or "").startswith("sha256:"):
+        raise RuntimeError("F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）")
 
     def _head_digest():
         with urllib.request.urlopen(urllib.request.Request(
