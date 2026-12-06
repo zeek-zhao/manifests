@@ -18,7 +18,7 @@
   @SC-B16-03
   场景: SC-B16-03 e2e-smoke 整组还原（T-035-04：--repo 退役参数移除）
     当 检查 e2e-smoke workflow 文本
-    那么 还原步骤不再传 --repo 且 对账断言保留 product-sample 布局
+    那么 还原步骤不再传 --repo 且 对账断言保留 esp 组布局
 
   @SC-B16-04
   场景: SC-B16-04 testenv 工具镜像三件套（MS-2：零依赖容器 + kit 用时拉）

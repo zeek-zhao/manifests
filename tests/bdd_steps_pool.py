@@ -1573,7 +1573,7 @@ def then_m32_nightly(ctx):
     p = Path(".github/workflows/e2e-smoke.yml")
     assert p.exists(), "e2e-smoke.yml 缺失"
     src = p.read_text(encoding="utf-8")
-    assert "schedule" in src and "smoke" in src, "schedule/smoke 缺失"
+    assert "schedule" in src and "esp" in src, "schedule/esp 缺失（F-80：smoke 桶退役后巡检改 esp）"
     assert "KEY_VERIFY" in src and "对账" in src, "校验与对账缺失"
 
 
@@ -3596,11 +3596,11 @@ def when_b16_e2e_text(ctx):
     ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
 
 
-@step("then", r"还原步骤不再传 --repo 且 对账断言保留 product-sample 布局")
+@step("then", r"还原步骤不再传 --repo 且 对账断言保留 esp 组布局")
 def then_b16_e2e_norepo(ctx):
     e2e = ctx["b16_e2e"]
     assert "--repo " not in e2e, "B16/T-035-04：e2e-smoke 仍使用退役 --repo 参数"
-    assert "projects/zeek-zhao/product-sample.git" in e2e, "B16/T-035-04：对账断言丢失 M33 布局"
+    assert "projects/weidongshan/esp32_100ask_project.git" in e2e, "B16/T-035-04：对账断言丢失 M33 布局（F-80：改 esp 组）"
     assert "SKIP_RESTORE" in e2e, "B16/T-035-04：增量验证缺失"
 
 

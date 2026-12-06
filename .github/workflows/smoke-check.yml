@@ -30,17 +30,16 @@ jobs:
       - name: 抽验还原（1 明文 + 1 加密）
         working-directory: /tmp/kit
         run: |
-          # F-79：--repo 参数已随 M36 布局退役；整组还原 smoke（含 product-sample），断言不变。
-          python3 pool_restore.py --image manifests:smoke --meta manifests:smoke-meta \
-            --decoder ./ctd-decoder --out /tmp/drill
-          python3 pool_restore.py --image manifests:smoke --meta manifests:smoke-meta \
+          # F-79/F-80：--repo 已退役、smoke 桶已退役清空；巡检改用活跃明文桶 esp（整组还原）。
+          python3 pool_restore.py --image manifests:esp --decoder ./ctd-decoder --out /tmp/drill
+          python3 pool_restore.py --image manifests:esp \
             --key /tmp/kit-read-key --decoder ./ctd-decoder --out /tmp/drill-key || true
           # 加密层需私钥：runner 侧无私钥（私钥不进 CI，审计 H1 单点约束），
           # 加密抽验由持有私钥方本地季度演练承担；此处验证明文路径 + 工具链完整性。
           # M33 布局：还原产物为 bare 仓目录 projects/<origin>.git（非平铺 .tar）
-          test -d /tmp/drill/projects/zeek-zhao/product-sample.git
-          test -f /tmp/drill/projects/zeek-zhao/product-sample.git/HEAD
-          git -C /tmp/drill/projects/zeek-zhao/product-sample.git log --oneline -1
+          test -d /tmp/drill/projects/weidongshan/esp32_100ask_project.git
+          test -f /tmp/drill/projects/weidongshan/esp32_100ask_project.git/HEAD
+          git -C /tmp/drill/projects/weidongshan/esp32_100ask_project.git log --oneline -1
       - name: 上传巡检报告
         if: always()
         uses: actions/upload-artifact@v4
