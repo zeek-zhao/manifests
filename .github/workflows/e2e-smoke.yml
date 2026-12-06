@@ -45,10 +45,10 @@ jobs:
           GHCR_BASE="$GHCR_BASE" python3 pool_restore.py --list-groups | grep -q smoke \
             && echo "OK: installer 全链工具就绪"
 
-      - name: 还原明文仓 + 对账断言（M33 布局 projects/<origin>.git）
+      - name: 还原 smoke 组 + 对账断言（B10 起整组还原；M33 布局 projects/<origin>.git）
         run: |
           GHCR_BASE="$GHCR_BASE" python3 /tmp/kit/pool_restore.py --image "manifests:smoke" \
-            --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill
+            --decoder /tmp/kit/ctd-decoder --out /tmp/drill
           test -d /tmp/drill/projects/zeek-zhao/product-sample.git
           test -f /tmp/drill/projects/zeek-zhao/product-sample.git/HEAD
           test -f /tmp/drill/mirror-info.txt
@@ -58,7 +58,7 @@ jobs:
       - name: 增量更新验证（二次还原应 SKIP_RESTORE）
         run: |
           GHCR_BASE="$GHCR_BASE" python3 /tmp/kit/pool_restore.py --image "manifests:smoke" \
-            --repo product-sample --decoder /tmp/kit/ctd-decoder --out /tmp/drill | tee /tmp/skip.log
+            --decoder /tmp/kit/ctd-decoder --out /tmp/drill | tee /tmp/skip.log
           grep -q "SKIP_RESTORE" /tmp/skip.log || { echo "增量更新未生效"; exit 1; }
 
       - name: mirror 落位复用（P0-1：--from-restore 零二次下载，单份拷贝）

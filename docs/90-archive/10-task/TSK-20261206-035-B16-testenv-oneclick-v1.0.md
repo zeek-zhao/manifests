@@ -1,0 +1,88 @@
+# TSK-20261206-035-B16-testenv-oneclick-v1.0
+
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | TSK-20261206-035-b16-testenv-oneclick |
+| 版本 | v1.0（2026-12-06）：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
+| 编制 / 审核 | AI Agent (zeek.zhao) / 待用户确认 |
+| 状态 | 待确认（四项决策点见 §6，确认后生效） |
+| 基线 | main @ 2efc4f7（B14，本地 BDD 176 绿）；ghcr 缺 other/private 桶，kit 停在 kit-20261205 |
+| 关联 | LOG-20261128-017；GUIDE-20261128-017-pool-consume-v1.9；TSK-20261204-034 |
+
+## 1. 背景（实码复核后的修正事实）
+
+提示词基线事实与实码复核一致，另有四处修正：
+
+1. **CI 四红的真实根因已逐一拿到日志证据**（§3），不是外网问题：
+   - `CI/checks`：docs/90-archive 两份归档文档格式脏（尾随空白/EOF），pre-commit fixer 修改文件导致步骤失败——非 ruff 缺失（日志 :217 ruff Passed）；
+   - `consumer-kit`：`tools/consume/kit_pull.py:131` `target.write_bytes(src.read())` 手写文件丢 POSIX mode → `ctd-decoder` 无执行位 → `test -x` 失败（sha256 16 文件全 OK，仅权限位丢失）；
+   - `pool-e2e build/pool(esp)`、`group-pool`：`group-pool.yml:201` 磁盘水位门禁 shell 逻辑 bug——`df -Pk out 2>/dev/null | awk ... || df -Pk .` 的 `||` 被管道吞（rc 取 awk=0）永不兜底；workspace 无 `out/` → `AVAIL_KB` 为空 → `0 < 12GB` 恒拒绝；
+   - `e2e-smoke`：workflow 仍调用 B10 已退役的 `pool_restore.py --repo <仓>` 参数 → argparse rc=2。
+2. **zeek 不产桶**（数据实锤）：桶=image 列维度（16 桶），快照 131 仓中 `topic=zeek` 为 0，zeek 仅是组维度（63 仓）。提示词验收 #4 的「zeek 在线」按机制应为「zeek 组可还原（precheck rc=0）」——见 §6 决策点 1。
+3. **obsidian 数据缺陷实锤**：`zeek-zhao/obsidian.git` 双行（path=`project/obsidian` 与 `project/obsidian-md`，groups 均为 zeek、topic 均空）——多组重复 project 的双重来源之一（组间重复 + 同仓双行）。
+4. 消费侧代码（tools/consume/）与生成侧（tools/generate/）已完成 B6~B14 重构，本地链路已通（BDD 176、installer esp 组还原 repo init/sync rc=0）——本轮不动重构成果，只修 CI、发布、去重与测试环境。
+
+## 2. 目标（顺序执行，红线见 §7）
+
+1. 三条主干 CI 变绿（CI / consumer-kit / group-pool），不放宽任何门禁；
+2. 测试环境镜像 `ghcr.io/zeek-zhao/manifests:testenv` 上线，pool-e2e consume 切换容器运行；
+3. 多组清单去重（P0-1：repo init duplicate path 根因修复）；
+4. 16 桶真实发布（含 other/private），私有桶临时密钥端到端验证；
+5. pool-e2e quick 进 PR、full 收口全绿。
+
+## 3. 里程碑与任务
+
+### MS-1 修 CI 四根因（先于一切业务改动）
+- T-035-01 提交 docs/90-archive 两文件 pre-commit 自动修复（GUIDE-20261204-003-toolchain-handbook、REF-20261128-002-architecture）；
+- T-035-02 `tools/consume/kit_pull.py`：层内成员写出后按 `m.mode` 恢复权限位（`target.chmod(m.mode & 0o777)`），补 BDD 断言（解出二进制可执行）；
+- T-035-03 `group-pool.yml:201` 磁盘门禁改 `AVAIL_KB=$(df -Pk . | awk 'NR==2{print $4}')`（workspace 恒存在，无管道吞 rc 问题）；pool-e2e 若有同款一并修；
+- T-035-04 `e2e-smoke.yml` 两处 `--repo product-sample` 改新接口（整组还原 smoke，断言改组内任一仓 projects/<origin>.git）；
+- 验收：分支推送发 `ci<sha7>-<date>` tag → CI / consumer-kit / group-pool(单桶 esp) 全绿。
+
+### MS-2 testenv 测试环境镜像（提示词 §3-A 全量要求）
+- T-035-05 `Dockerfile.testenv`：ubuntu:24.04 + python3.12 + 提示词清单预装 + repo 启动器（REPO_URL=清华镜像）+ ctd-decoder 多阶段 COPY 自 `:kit` + 非 root `runner`（docker 组+免密 sudo）+ `--privileged` 检测启动 dockerd；可选 ctr-enc（go build imgcrypt v2.0.3，独立 stage 默认不进产物）；
+- T-035-06 `.github/workflows/testenv.yml`：push（Dockerfile.testenv/workflow 变更）+ workflow_dispatch，buildx + gha cache，推 `:testenv` 与 `:testenv-YYYYMMDD`（amd64）；
+- T-035-07 `pool-e2e.yml` consume job 加 `container: ghcr.io/zeek-zhao/manifests:testenv`；
+- T-035-08 `docs/00-guide/GUIDE-20261206-001-testenv-v1.0.md`：只还原 / 需要 docker 两种用法 + 本地三件套；
+- 验收：提示词验收 #0 `ENV_OK`。
+
+### MS-3 多组去重（P0-1）+ obsidian 数据修正
+- T-035-09 `tools/consume/pool_manifest_repo.py`：分片落盘（复制与快照动态渲染两条路径）前按 origin 全局去重——扫描 include/ 已有全部分片收集已写入 origin，新分片只收未出现的 project；groups 属性天然保留快照全组集（并集语义）；旧分片零改动（md5 不变）；
+- T-035-10 `tools/generate/validate_manifests_xlsx.py`：同 origin 多 path 判 error；`config/manifests.xlsx` obsidian 合并为一行（保留 `project/obsidian`）→ 重生成快照（131→130）+ catalog/snapshot 门禁同步；
+- T-035-11 BDD 三条：单组清单 origin 唯一 / 双组（linux,zeek）无重复且 groups 并集 / 追加组幂等（旧分片 md5 不变）；`tools/tests/e2e_assert.py` 增「project 数 == 唯一 origin 数」断言；
+- 验收：提示词验收 #2（重复 origin 空 + repo init rc=0，先复现修复前 fatal 留证）。
+
+### MS-4 16 桶发布 + 私有桶验证（P0-2/3/4）
+- T-035-12 CI 全绿后 `workflow_dispatch` group-pool（images 空=全 16 桶、bootstrap=true、tag_mode=date）；
+- T-035-13 验证 ghcr tags 出现 other/private，private 桶 manifest 层 mediaType 含 `+encrypted`；
+- T-035-14 临时 JWE 密钥对（CI 内生成、artifact 传递，生产 jwe.key 永不出本机）：用 `tag_mode=ci` + `jwe_pub_override` 跑 private 桶 e2e 解密验证；
+- 验收：提示词验收 #4/#5（按 §6 决策点 1 澄清后的口径）。
+
+### MS-5 e2e 收口（P1-2/P1-4）
+- T-035-15 `pool-e2e.yml` 增 `pull_request` 触发（quick+esp 强制、concurrency=head_ref）；
+- T-035-16 full 模式 16 桶全链绿；`pool_cleanup ci-tags` 保证 ci tag 只留最新 2 轮；
+- 验收：提示词验收 #6/#7。
+
+## 4. 验收清单（提示词 §5 全量，逐条留真实输出）
+
+ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 origin 空+repo init rc=0 / 单组还原 repo init+sync rc=0 / other+private 在线且 private 层加密 / 缺桶阻断仍生效 / e2e quick+full 绿+summary 有值 / git log 落库证明。
+
+## 5. 风险与边界
+
+| 风险 | 对策 |
+|---|---|
+| hosted runner 磁盘真实水位（12GB 门禁修复后 esp/full 是否真够） | 修复后首跑 esp 单桶实测定阈值；full 每桶顺序构建+构建后 prune（现有逻辑） |
+| 16 桶全量时长/并发配额 | matrix 已按桶拆 job；失败仅重试失败桶（bootstrap 只放行 PENDING，幂等） |
+| obsidian 合行使快照 131→130 | 门禁三件套（--check/snapshot-sync/catalog）全量重跑；快照 digest 变更属预期 |
+| zeek 验收口径变更 | 见 §6 决策点 1，用户确认后写入 GUIDE-testenv |
+
+## 6. 待确认决策点
+
+1. **zeek 验收语义**：zeek 组不产桶（数据实锤）。验收改为「other/private 桶在线 + `installer --groups zeek` precheck rc=0（依赖桶全在线后自然通过）」——是否接受？（提示词原文要求 zeek tag 在线，与桶派生机制冲突）
+2. **obsidian Excel 合行**：删除 `obsidian-md` 行（保留 `project/obsidian`），快照 131→130——是否执行？（提示词 B 要求，但动数据源须您点头）
+3. **分支策略**：从 main @ 2efc4f7 开 `feat/b16-testenv-oneclick`，按红线 7 发 `ci*` tag 验证，收口后合 main——是否按此执行？
+4. **testenv 镜像体积**：含 docker.io + ctr-enc 构建链可能逼近 1.5GB 上限；ctr-enc 建议只留构建侧（group-pool 已装），testenv 不内置——是否同意？
+
+## 7. 红线（提示词 §6 全文沿用）
+
+私有仓单一 private 桶；落位真身 `<landing>/.repo/project-objects/<origin>`；remote 四原名；缺桶阻断不跳过；不放宽门禁换绿；生产 jwe.key 永不进 CI/镜像；正式 tag 只允许 main；分支只发 `ci<sha7>-<runid>`；不用代理站替换 ghcr.io；未修 CI 前不动业务逻辑；不恢复 --flat/--repos/--from-pool/浅克隆/locked.xml。

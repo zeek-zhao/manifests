@@ -3533,3 +3533,66 @@ def then_b14_jwe(ctx):
     assert "$JWE_PUB_ARG" in gp and "jwe_pub_override" in gp, "B14/P0-5：encrypt 段未接 jwe-pub"
     assert "jwe_pub_override: ${{ needs.prepare.outputs.jwe_pub_b64 }}" in e2e, "B14/P0-5：build 未传 jwe_pub_override"
     assert "openssl genrsa" in e2e and "e2e-jwe-key" in e2e, "B14/P0-5：full 未生成/传递临时密钥对"
+
+
+# ---------------------------------------------------------------- B16（TSK-035）
+
+import io as _io  # noqa: E402
+import os as _os  # noqa: E402
+import stat as _stat  # noqa: E402
+
+
+@step("given", r"一个含 kit/hello（mode 0755）与 kit/notes（mode 0644）的层 tar")
+def given_b16_layer_tar(ctx):
+    import kit_pull  # noqa: E402
+    ctx["kit_pull"] = kit_pull
+    d = tempfile.mkdtemp(prefix="b16-layer-")
+    blob = _os.path.join(d, "layer.tar")
+    with tarfile.open(blob, "w") as tf:
+        for name, mode, data in (("kit/hello", 0o755, b"#!/bin/sh\necho hi\n"), ("kit/notes", 0o644, b"hi")):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            ti.mode = mode
+            tf.addfile(ti, _io.BytesIO(data))
+    ctx["b16_blob"] = blob
+    ctx["b16_dest"] = _os.path.join(d, "out")
+
+
+@step("when", r"解层到临时目录")
+def when_b16_extract(ctx):
+    ctx["b16_files"] = ctx["kit_pull"]._extract_layer(ctx["b16_blob"], ctx["b16_dest"])
+
+
+@step("then", r"hello 具有执行位 notes 没有 且 清单恰为 hello notes")
+def then_b16_exec_bit(ctx):
+    hello = Path(ctx["b16_dest"]) / "hello"
+    notes = Path(ctx["b16_dest"]) / "notes"
+    assert hello.exists() and notes.exists(), "解层缺文件"
+    assert hello.stat().st_mode & _stat.S_IXUSR, "B16/T-035-02：执行位丢失（ctd-decoder test -x 根因）"
+    assert not (notes.stat().st_mode & _stat.S_IXUSR), "普通文件不应带执行位"
+    assert sorted(ctx["b16_files"]) == ["hello", "notes"], "解层清单不符"
+
+
+@step("when", r"检查 group-pool workflow 文本")
+def when_b16_gp_text(ctx):
+    ctx["b16_gp"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"磁盘门禁不再依赖管道兜底 且 直接读 workspace 可用空间")
+def then_b16_disk_gate(ctx):
+    gp = ctx["b16_gp"]
+    assert "df -Pk out" not in gp, "B16/T-035-03：管道兜底吞 rc 模式仍在（AVAIL_KB 恒空）"
+    assert "AVAIL_KB=$(df -Pk . | awk" in gp, "B16/T-035-03：磁盘门禁未直接读 workspace"
+
+
+@step("when", r"检查 e2e-smoke workflow 文本")
+def when_b16_e2e_text(ctx):
+    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"还原步骤不再传 --repo 且 对账断言保留 product-sample 布局")
+def then_b16_e2e_norepo(ctx):
+    e2e = ctx["b16_e2e"]
+    assert "--repo " not in e2e, "B16/T-035-04：e2e-smoke 仍使用退役 --repo 参数"
+    assert "projects/zeek-zhao/product-sample.git" in e2e, "B16/T-035-04：对账断言丢失 M33 布局"
+    assert "SKIP_RESTORE" in e2e, "B16/T-035-04：增量验证缺失"

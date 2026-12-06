@@ -1,0 +1,21 @@
+功能: B16 测试环境镜像与一键还原（TSK-20261206-035：CI 根因修复 + testenv + 多组去重 + 16 桶发布）
+
+  作为一键还原使用者与 CI 维护者
+  我需要四条主干工作流全绿、testenv 容器复刻本机验证路径、多组还原零重复、16 桶完整发布
+  以便测试环境拿到最新 kit 后一键还原即用
+
+  @SC-B16-01
+  场景: SC-B16-01 kit 解层保留权限位（T-035-02：ctd-decoder test -x 失败根因）
+    假如 一个含 kit/hello（mode 0755）与 kit/notes（mode 0644）的层 tar
+    当 解层到临时目录
+    那么 hello 具有执行位 notes 没有 且 清单恰为 hello notes
+
+  @SC-B16-02
+  场景: SC-B16-02 group-pool 磁盘门禁取值可靠（T-035-03：管道吞 rc 根因）
+    当 检查 group-pool workflow 文本
+    那么 磁盘门禁不再依赖管道兜底 且 直接读 workspace 可用空间
+
+  @SC-B16-03
+  场景: SC-B16-03 e2e-smoke 整组还原（T-035-04：--repo 退役参数移除）
+    当 检查 e2e-smoke workflow 文本
+    那么 还原步骤不再传 --repo 且 对账断言保留 product-sample 布局

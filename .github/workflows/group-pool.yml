@@ -198,7 +198,9 @@ jobs:
 
       - name: 磁盘水位门禁（B2：单仓全量克隆前预估，不足即提前失败）
         run: |
-          AVAIL_KB=$(df -Pk out 2>/dev/null | awk 'NR==2{print $4}' || df -Pk . | awk 'NR==2{print $4}')
+          AVAIL_KB=$(df -Pk . | awk 'NR==2{print $4}')
+          # B16/T-035-03：旧写法 `df -Pk <产物目录> 2>/dev/null | awk ... || df -Pk .` 中 || 被管道吞（rc=awk），
+          # 产物目录不存在时 AVAIL_KB 为空 → 0<12GB 恒拒绝（CI 全红根因之一）。workspace 恒存在，直接取。
           # 保守预估：单桶最多预留 12GB，低于 16GB 可用空间即拒绝（D8 全量克隆不浅仓）
           echo "可用磁盘 ${AVAIL_KB}KB，单桶预留 12582912KB"
           if [ "${AVAIL_KB:-0}" -lt 12582912 ]; then

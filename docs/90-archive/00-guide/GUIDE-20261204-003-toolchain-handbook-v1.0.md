@@ -73,4 +73,3 @@ python3 tools/generate/check_md_links.py
 | `pool_lfs.py` | LFS OID 清单/对账（当前降级预留，白名单驱动） |
 | `pool_kit.py` | kit 离线 README 渲染 |
 | `pool_installer.py` | installer 纯函数库（解析镜像/清单/选择/密钥提示文案，无网络调用） |
-
