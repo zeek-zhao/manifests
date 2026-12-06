@@ -152,6 +152,17 @@ def check_landing(landing, groups, snapshot):
 def check_checkout(landing, workspace, groups, snapshot):
     """4 路径一致性：workspace 下每个 path 是 git 仓且 HEAD 与 mirror 一致"""
     repos = [r for r in _snapshot_repos(snapshot) if any(g in (r.get("groups") or []) for g in groups)]
+    # F-80g：只验落位真值（mirror-manifest.txt）内的仓——构建侧降级仓不在池内，
+    # repo sync 离线模式检不出（回源是用户在线行为），不该进断言。
+    mm = landing / "mirror-manifest.txt"
+    landed = set()
+    if mm.is_file():
+        for line in mm.read_text(encoding="utf-8").splitlines():
+            o = line.split("\t", 1)[0].strip()
+            if o:
+                landed.add(o)
+    repos = [r for r in repos
+             if ((r.get("origin") or r.get("name") or "").strip()) in landed]
     bad = []
     for r in repos:
         path = r.get("path") or ""
