@@ -3823,7 +3823,6 @@ def then_head_reject(ctx):
 
 @step("given", r"registry 对目标 tag 回拉返回旧 digest 且 containerd 可取 manifest")
 def given_f67_registry_404(ctx):
-    import urllib.error
     import pool_build
     ctx["calls"] = []
 
