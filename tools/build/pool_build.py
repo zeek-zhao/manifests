@@ -687,9 +687,19 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     put = urllib.request.Request(
         base, data=raw_bytes, method="PUT",
         headers={"Authorization": "Bearer %s" % reg_tok, "Content-Type": media})
-    with urllib.request.urlopen(put, timeout=60) as resp:
-        if resp.status not in (200, 201):
-            raise RuntimeError("F-73 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
+    try:
+        with urllib.request.urlopen(put, timeout=60) as resp:
+            if resp.status not in (200, 201):
+                raise RuntimeError("F-73 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
+    except urllib.error.HTTPError as e:
+        # F-77：400/4xx 必须带出 ghcr 错误体（MANIFEST_BLOB_UNKNOWN 等），否则只有一行 400 无法排障
+        body = ""
+        try:
+            body = e.read().decode(errors="replace")[:300]
+        except Exception:
+            pass
+        raise RuntimeError("F-77 补绑 PUT %s → HTTP %s：%s（media=%s raw=%dB）"
+                           % (tag, e.code, body, media, len(raw_bytes))) from e
     # F-69d：PUT 后复核 digest 真实一致（幽灵绑定/内容协商竞态兜底）
     got = _get_digest()
     if got != want:
