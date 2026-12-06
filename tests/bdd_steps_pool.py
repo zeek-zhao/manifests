@@ -1405,6 +1405,7 @@ def then_owner_menu(ctx):
     assert "我的全部仓库" not in s, "B10：owner 特项文案仍残留"
     assert "OWNER_PICK" not in s and "OWNER_MODE" not in s, "B10：owner 分支仍残留"
     assert "[4/5] 选组" in s and "--group 非交互直选" in s, "B10：快照派生菜单段缺失（B17 文案）"
+    # B17：组数口径改快照派生（不再硬编码 17 组）
 
 
 @step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")

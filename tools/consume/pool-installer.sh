@@ -478,7 +478,7 @@ else
   echo "复用 $TOOLS_DIR（digest 与 :kit 一致）"
 fi
 
-echo "== [4/5] 选组（快照派生；--group 非交互直选）=="
+echo "== [4/5] 选组（唯一需要人工的一步；快照派生，--group 非交互直选）=="
 # O5：复用目录可能残留上次运行的陈旧缓存清单——每次启动先清理，杜绝 stale 读取
 rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
       "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true
