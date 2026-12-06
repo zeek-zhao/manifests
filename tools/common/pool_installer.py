@@ -208,6 +208,12 @@ def snapshot_group_menu(snapshot_path):
     返回 {group: {"repos": 仓数, "size_mb": 估算体积, "private": 含私有仓数}}。
     体积来自「仓库大小(MB)」求和；deferred 仓按 0 计（体积未知，不编造）。
     快照不可读 → {}（installer 回退只显示仓数）。
+
+    B17/D4：菜单只展示「可还原」的组——退役组（config.retired_images，如
+    smoke/ai/app/blog/devops）与桶维度 0 仓的组（仓已全部并入其它桶）一律剔除；
+    否则用户选了必以 rc=1「缺桶阻断」收场（红线 4：阻断但不该让它被选出来）。
+    retired 名单优先读快照 config（单一源链 config.yaml → 快照），缺失时回退
+    pool_config.retired_images()。
     """
     import json
     from pathlib import Path as _Path
@@ -215,21 +221,37 @@ def snapshot_group_menu(snapshot_path):
         data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    retired = set()
+    for x in ((data.get("config") or {}).get("retired_images") or []):
+        retired.add(str(x).strip())
+    if not retired:
+        try:
+            from pool_config import retired_images as _ri
+            retired = set(_ri())
+        except Exception:
+            retired = {"smoke", "ai", "app", "blog", "devops"}
+    buckets = {}
+    for r in data.get("repositories", []):
+        img = str(r.get("image") or "").strip()
+        if img:
+            buckets[img] = buckets.get(img, 0) + 1
     menu = {}
     for r in data.get("repositories", []):
+        # B17/D4：菜单计数与还原单元一致——桶（image 列）维度，而非 groups 维度
+        # （选组=拉该桶分片；分片只含 image==组名 的仓。zeek 组 groups 口径 62 仓、
+        #  桶口径 21 仓，菜单必须显示 21 才与实际还原对得上）。
+        g = str(r.get("image") or "").strip()
+        if not g or g in retired:
+            continue
         private = str(r.get("仓库属性", "")).strip() == "private"
-        for g in (r.get("groups") or []):
-            g = str(g).strip()
-            if not g:
-                continue
-            item = menu.setdefault(g, {"repos": 0, "size_mb": 0.0, "private": 0})
-            item["repos"] += 1
-            if private:
-                item["private"] += 1
-            try:
-                item["size_mb"] += float(r.get("仓库大小(MB)") or 0)
-            except (TypeError, ValueError):
-                pass
+        item = menu.setdefault(g, {"repos": 0, "size_mb": 0.0, "private": 0})
+        item["repos"] += 1
+        if private:
+            item["private"] += 1
+        try:
+            item["size_mb"] += float(r.get("仓库大小(MB)") or 0)
+        except (TypeError, ValueError):
+            pass
     return menu
 
 

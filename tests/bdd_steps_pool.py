@@ -3920,3 +3920,150 @@ def then_f67_bare_protected(ctx):
     assert 3 in plan_ids, "无 tag 版本应仍进删除计划"
     assert 2 not in plan_ids, "窗口内日期 version 不应删"
     assert 4 not in plan_ids, "kit 保护"
+
+
+# --- B17/MS-1：跨分片去重合并 + 退役组菜单过滤（SC-B17-01~05）---
+
+@step("given", r"本地清单夹具 含组 \"([^\"]+)\" 的 project 行 \"([^\"]+)\"")
+def given_b17_fixture(ctx, group, rows):
+    from pathlib import Path
+    inc = Path(ctx.setdefault("b17_inc", str(Path(tempfile.mkdtemp()) / "include")))
+    inc.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for item in rows.split(","):
+        if "@" in item:
+            name, path = item.split("@", 1)
+        else:
+            name = path = item.strip()
+        lines.append('  <project path="%s" remote="pool" groups="%s" name="%s.git" '
+                     'revision="%s" />' % (path, group, name, "a" * 40))
+    (inc / ("group-%s.xml" % group)).write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        + "\n".join(lines) + "\n</manifest>\n", encoding="utf-8")
+
+
+@step("when", r"运行跨分片去重合并 组 \"([^\"]+)\"")
+def when_b17_dedup(ctx, groups):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    union = [g.strip() for g in groups.split(",")]
+    ctx["b17_union"] = union
+    try:
+        ctx["b17_result"] = _pmr._dedup_union(Path(ctx["b17_inc"]), union)
+        ctx["b17_err"] = None
+    except ValueError as e:
+        ctx["b17_err"] = str(e)
+        ctx["b17_result"] = None
+
+
+@step("then", r"合并报告重写数为 \"(\d+)\" 且 兜底重复检测为空")
+def then_b17_no_rewrite(ctx, n):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    assert ctx["b17_err"] is None, "不应报错: %s" % ctx["b17_err"]
+    assert len(ctx["b17_result"]["rewritten"]) == int(n), \
+        "重写数应为 %s，实得 %s" % (n, ctx["b17_result"]["rewritten"])
+    assert _pmr._check_cross_group_dup(Path(ctx["b17_inc"]), ctx["b17_union"]) == []
+
+
+@step("then", r"重叠仓 \"([^\"]+)\" 归属首组 \"([^\"]+)\" 且 groups 并集为 \"([^\"]+)\"")
+def then_b17_owner_union(ctx, repos, owner, want_union):
+    from pathlib import Path
+    assert ctx["b17_err"] is None, ctx["b17_err"]
+    inc = Path(ctx["b17_inc"])
+    owner_rows = _pmr_rows(inc / ("group-%s.xml" % owner))
+    for name in repos.split(","):
+        hit = [r for r in owner_rows if r[0] in (name, name + ".git")]
+        assert hit, "%s 不在 owner 分片 %s" % (name, owner)
+        groups = hit[0][2]
+        assert groups == want_union, \
+            "%s groups 应为 %s，实得 %s" % (name, want_union, groups)
+    for g in ctx["b17_union"]:
+        if g == owner:
+            continue
+        others = _pmr_rows(inc / ("group-%s.xml" % g))
+        assert not [r for r in others if r[0] in repos.split(",")], \
+            "非 owner 分片 %s 仍含重叠仓" % g
+
+
+def _pmr_rows(f):
+    import re
+    from pathlib import Path
+    try:
+        text = Path(f).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        m = re.search(r'<project\b[^>]*\bname="([^"]+)"', line)
+        if not m:
+            continue
+        gm = re.search(r'\bgroups="([^"]*)"', line)
+        out.append((m.group(1), "", gm.group(1) if gm else ""))
+    return out
+
+
+@step("then", r"再次运行去重合并 组 \"([^\"]+)\" 零重写")
+def then_b17_idempotent(ctx, groups):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    union = [g.strip() for g in groups.split(",")]
+    r = _pmr._dedup_union(Path(ctx["b17_inc"]), union)
+    assert r["rewritten"] == [], "二跑应零重写: %s" % r["rewritten"]
+
+
+@step("then", r"合并以数据错误拒绝 且 错误包含 \"([^\"]+)\"")
+def then_b17_dup_path_rejected(ctx, want):
+    assert ctx["b17_result"] is None and ctx["b17_err"], "应 raise ValueError"
+    assert want in ctx["b17_err"], ctx["b17_err"]
+
+
+@step("given", r"本地快照 含退役镜像名单 \"([^\"]+)\"")
+def given_b17_snapshot(ctx, retired):
+    from pathlib import Path
+    import json
+    snap = Path(tempfile.mkdtemp()) / "snapshot.json"
+    repos = []
+    for img, n in (("zeek", 21), ("esp", 2), ("private", 41)):
+        for i in range(n):
+            repos.append({"name": "%s-%d" % (img, i), "image": img,
+                          "仓库属性": "private" if img == "private" else "public"})
+    for img in ("ai", "app", "devops"):   # 退役组仍有仓（历史口径 groups 维度）
+        repos.append({"name": "legacy-%s" % img, "image": img,
+                      "仓库属性": "public"})
+    snap.write_text(json.dumps({
+        "repositories": repos,
+        "config": {"retired_images": [x.strip() for x in retired.split(",")]},
+    }, ensure_ascii=False), encoding="utf-8")
+    ctx["b17_snap"] = str(snap)
+
+
+@step("when", r"运行还原组菜单派生")
+def when_b17_menu(ctx):
+    from pool_installer import snapshot_group_menu
+    ctx["b17_menu"] = snapshot_group_menu(ctx["b17_snap"])
+
+
+@step("then", r"菜单不含组 \"([^\"]+)\"")
+def then_b17_menu_excludes(ctx, groups):
+    for g in groups.split(","):
+        assert g.strip() not in ctx["b17_menu"], "退役组 %s 仍在菜单" % g.strip()
+
+
+@step("then", r"菜单按桶口径计数 zeek 为 \"(\d+)\"")
+def then_b17_menu_count(ctx, n):
+    assert ctx["b17_menu"].get("zeek", {}).get("repos") == int(n), \
+        "zeek 桶计数应为 %s，实得 %s" % (n, ctx["b17_menu"].get("zeek"))
+
+
+@step("when", r"本地清单夹具 含组 \"([^\"]+)\" 的 project 行 \"([^\"]+)\"")
+def when_b17_fixture(ctx, group, rows):
+    given_b17_fixture(ctx, group, rows)
+
+
+@step("then", r"兜底重复检测为空")
+def then_b17_guard_empty(ctx):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    assert ctx["b17_err"] is None, ctx["b17_err"]
+    assert _pmr._check_cross_group_dup(Path(ctx["b17_inc"]), ctx["b17_union"]) == []

@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # C-1：路径与数据起始行以 config.yaml 为权威源，经 pool_config 读取；保留 PROJECT_ROOT 绝对化。
 from pool_config import (WORKBOOK as _CFG_WORKBOOK, SNAPSHOT as _CFG_SNAPSHOT,
                          MANIFEST_ROOT as _CFG_MANIFEST_ROOT, DATA_START_ROW as _CFG_DATA_ROW,
-                         REPO_SYNC_J as _CFG_SYNC_J)  # noqa: E402
+                         REPO_SYNC_J as _CFG_SYNC_J, retired_images as _cfg_retired_images)  # noqa: E402
 MANIFEST_ROOT = PROJECT_ROOT / _CFG_MANIFEST_ROOT
 DEFAULT_XLSX = PROJECT_ROOT / _CFG_WORKBOOK
 DEFAULT_SNAPSHOT = PROJECT_ROOT / _CFG_SNAPSHOT
@@ -669,7 +669,12 @@ def export_snapshot(merged: Dict, out_path: Path) -> None:
             }
             for platform, entry in merged.get("remotes", {}).items()
         },
-        "config": merged.get("config", {}),
+        "config": {
+            **merged.get("config", {}),
+            # B17/D4：退役镜像名单随快照下发（单一源链 config.yaml → 快照 → 消费侧
+            # 组菜单过滤）；离线 kit 无 config.yaml 时消费侧回退 pool_config 内置名单。
+            "retired_images": _cfg_retired_images(),
+        },
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # TSK-007 #1: Chinese characters are written as-is (no \uXXXX escapes);

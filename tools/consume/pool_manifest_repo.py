@@ -169,11 +169,99 @@ def _project_names(xml_path: Path) -> set:
     return set(re.findall(r'<project\b[^>]*\bname="([^"]+)"', text))
 
 
-def _check_cross_group_dup(inc: Path, union: list) -> list:
-    """B16/MS-3：并集组分片间的 project name 重复检测（多组还原重复的守门）。
+def _project_rows(xml_path: Path) -> list:
+    """B17/P0-5：解析分片的 (name, path, 整行) 三元组列表（只含 <project 行）。"""
+    try:
+        text = xml_path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows = []
+    for line in text.splitlines():
+        m = re.search(r'<project\b[^>]*\bname="([^"]+)"', line)
+        if not m:
+            continue
+        pm = re.search(r'\bpath="([^"]*)"', line)
+        rows.append((m.group(1), pm.group(1) if pm else "", line))
+    return rows
 
-    返回 [name -> 组列表] 描述串列表；非空即 raise，让问题停在清单生成期，
-    而不是 repo init 时以 duplicate project 深处堆栈炸出。
+
+def _attr(line: str, key: str) -> str:
+    m = re.search(r'\b%s="([^"]*)"' % key, line)
+    return m.group(1) if m else ""
+
+
+def _dedup_union(inc: Path, union: list) -> dict:
+    """B17/P0-5 多组去重合并（取代旧「检测到重复即 raise」）：
+
+    - **首组拥有**：同一 project name 出现在多个组分片时，归属字母序最小的组；
+      其余分片物理剔除该 project 行（重写分片；确定性——同组集合重跑结果一致）。
+    - **groups 并集**：owner 行的 groups 属性 = 该 name 出现过的所有组 ∪ 原行 groups
+      （排序去重；其余属性原样保留）。
+    - **同名双 path 判数据错**：同 name 的 path 不一致（如 obsidian 历史双行）属
+      数据矛盾，静默去重会埋雷 → raise ValueError（Excel/快照修数）。
+    - 返回 {"rewritten": [分片相对名], "merged": [name, ...]}；历史脏分片首次
+      重写一次后即幂等（再跑无变化不重写）。
+    """
+    occurrences = {}   # name -> [(group, path, line)]
+    for g in union:
+        for name, path, line in _project_rows(inc / ("group-%s.xml" % g)):
+            occurrences.setdefault(name, []).append((g, path, line))
+    owners = {}        # name -> owner group（字母序最小）
+    groups_of = {}     # name -> set(groups 并集)
+    for name, occs in occurrences.items():
+        paths = {p for (_, p, _) in occs}
+        if len(paths) > 1:
+            raise ValueError(
+                "数据错误：project %s 在清单分片中存在不同 path（%s）——"
+                "请修 Excel/快照后再还原（同仓多检出路径必须先合行）"
+                % (name, " vs ".join(sorted(paths))))
+        owners[name] = sorted({g for (g, _, _) in occs})[0]
+        groups_of[name] = set()
+        for (_, _, line) in occs:
+            groups_of[name] |= {x.strip() for x in _attr(line, "groups").split(",") if x.strip()}
+        for (g, _, _) in occs:
+            groups_of[name].add(g)
+
+    rewritten, merged = [], []
+    for g in union:
+        f = inc / ("group-%s.xml" % g)
+        rows = _project_rows(f)
+        if not rows:
+            continue
+        new_lines, changed = [], False
+        for (name, _path, line) in rows:
+            if owners.get(name) != g:
+                changed = True          # 非本组拥有 → 剔除
+                continue
+            want_groups = ",".join(sorted(groups_of.get(name) or set()))
+            if _attr(line, "groups") != want_groups and want_groups:
+                line = re.sub(r'\bgroups="[^"]*"', 'groups="%s"' % want_groups, line)
+                changed = True
+            new_lines.append(line)
+        if changed:
+            body = [ln for ln in f.read_text(encoding="utf-8").splitlines()
+                    if not ln.strip().startswith("<project")]
+            # 保持非 project 行（XML 声明/manifest 标签）在原位置：按原顺序重拼
+            out, it = [], iter(new_lines)
+            for ln in f.read_text(encoding="utf-8").splitlines():
+                if ln.strip().startswith("<project"):
+                    try:
+                        out.append(next(it))
+                    except StopIteration:
+                        pass
+                else:
+                    out.append(ln)
+            _atomic_write(f, "\n".join(out) + "\n")
+            rewritten.append("include/group-%s.xml" % g)
+    merged = sorted(n for n, o in occurrences.items() if len(o) > 1)
+    return {"rewritten": rewritten, "merged": merged}
+
+
+def _check_cross_group_dup(inc: Path, union: list) -> list:
+    """B16/MS-3：并集组分片间的 project name 重复检测（去重后的最终校验）。
+
+    B17/P0-5 后本函数只应返回空——非空说明 _dedup_union 未生效（内部缺陷），
+    照旧 raise 让问题停在清单生成期。
     """
     seen = {}
     dups = []
@@ -240,10 +328,16 @@ def ensure_manifest_repo(landing_root: str, groups: list,
 
     # default.xml：按并集重写 include 行（排序保证幂等；分片不动）。
     # B13/P0-2：内容无变化时不重写（保留 mtime），避免无谓的 commit 漂移。
-    # B16/MS-3：写 default.xml 前做跨分片 project 重复检测（多组还原重复守门）。
+    # B17/P0-5：先跨分片去重合并（首组拥有+groups 并集+双 path 判错），再做
+    # 重复检测兜底（去重后应恒空；非空=内部缺陷照旧 raise）。
+    dedup = _dedup_union(inc, union)
+    if dedup["rewritten"]:
+        for rel in dedup["rewritten"]:
+            if rel not in created_files:
+                created_files.append(rel)
     dups = _check_cross_group_dup(inc, union)
     if dups:
-        raise RuntimeError("多组并集存在重复 project（组间重叠），请改用桶分片或清理历史分片：\n  "
+        raise RuntimeError("多组并集存在重复 project（去重未生效，内部缺陷）：\n  "
                            + "\n  ".join(dups[:10]))
     new_default = _render_default_xml(union, fetch)
     if not default_xml.exists() or default_xml.read_text(encoding="utf-8") != new_default:
