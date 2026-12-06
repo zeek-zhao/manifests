@@ -1,9 +1,9 @@
-# TSK-20261206-035-B16-testenv-oneclick-v1.1
+# TSK-20261206-035-B16-testenv-oneclick-v1.3
 
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | TSK-20261206-035-b16-testenv-oneclick |
-| 版本 | v1.2（2026-12-06）：执行记录 MS-4 全桶发布+缺陷链 F-61~F-66+MS-6 收口（ci tag 验证/退役清理/合流）。v1.1：执行记录 MS-1~MS-3（用户四决策已确认）。v1.0：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
+| 版本 | v1.3（2026-12-06）：F-67 ctr-enc push 短路缺陷（tag 不落）+手工补绑 67 tags+代码修复（回拉补绑/历史清理豁免）。v1.2：执行记录 MS-4 全桶发布+缺陷链 F-61~F-66+MS-6 收口。v1.1：执行记录 MS-1~MS-3。v1.0：首版。依据《manifests-B16-测试环境镜像与一键还原总攻提示词》+ 本地实码复核修正 |
 | 编制 / 审核 | AI Agent (zeek.zhao) / 用户已确认（zeek 桶 owner 派生/obsidian 合行/新分支/不内置 ctr-enc） |
 | 状态 | 生效中（MS-6 收口进行中：ci tag 全桶验证构建排队，日期 tag 回收与合流待办） |
 | 基线 | feat/b16-testenv-oneclick @ fb4a74d（main @ 2efc4f7 分出） |
@@ -97,3 +97,4 @@ ENV_OK / BDD≥176 全绿 / pyflakes 零输出 / pre-commit 全绿 / 重复 orig
 | MS-4 全桶发布 | 9b9a80c→861add4 | 缺陷链 F-61~F-65 全修（见下）；full run 13 桶 11 绿，robot 补发绿 | ghcr 78 tags：13/13 桶主 tag+20261206 日期 tag 全在；私有桶 42 层=41 encrypted（41 私仓逐一对应）+1 明文 meta 层验证通过 |
 | F-61~F-66 缺陷链 | 9b9a80c/1dfca94/d5241cb/039a90d/a5f7a0f/73fa388/861add4/fb4a74d | F-61 BDD 门禁排除标签（publish-state 不阻断构建门禁）+ci.yml env 块合并；F-62 catalog.md 重生成+门禁步补 openpyxl；F-63 O6 漂移豁免 testenv/kit；F-64 tar 竞态（gc.auto=0+maintenance.auto=false+tar 重试 3）；F-65 默认分支探测+head 硬校验（ROBOTIS 三仓无 main）；F-66 tag_mode=ci 接线（分支强制 ci\<sha7\>-\<runid\>） | BDD 183 场景真绿（无 skip）；robot 单桶绿；SC-M37-03 fixture 对齐 13 桶真矩阵 |
 | MS-6 收口 | fb4a74d | 退役 20 versions 真删（20/20 成功，ghcr 退役前缀残留 0）；ci tag 全桶验证 dispatch（run 47614218594）进行中；日期 tag 回收（删除分支产生的 20261206 versions，恢复「正式 tag 只允许 main」）+合流 main+main 重建正式日期 tag 待执行 | 待 ci tag 构建绿后执行 |
+| F-67 tag 不落 | 78276ab/83a4be1/1329574 | **根因**：同 digest 重复构建时 ctr-enc push 跳过 PUT manifest by tag（blobs 已存在）→ci tag/主 tag 绑定不落（日志 PUSH_OK 但 GET 404，packages versions 零记录）；**叠加缺陷**：cleanup_history 把只挂裸主 tag 的 version 判 stray 删除，双因素使固定名 tag 持续缺失。修复：①`_repunch_tag`（push 后 HEAD 回拉校验；404→`ctr_enc images ls --format {{.Target.Digest}}` 取 digest→`content get` 取 raw→按 raw mediaType PUT 补绑，stage_push 对日期 tag+stable 主 tag 双调用，TAG_BIND 日志）；②`_classify_history` 提纯（kit/裸主 tag 进保护列表不再当 stray）；③SC-B16-10/11 | BDD 187/187 真绿；ruff 全绿；**手工补绑 27 tag**（13 主+13 ci+private-meta，ghcr 终态 67 tags）恢复现状；zeek 单桶 ci dispatch 验证 TAG_BIND 真实工作（待构建） |

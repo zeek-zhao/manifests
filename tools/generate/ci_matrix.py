@@ -110,12 +110,14 @@ def _tag_to_image(tag):
     """把 ghcr tag 归一到 image 名；非本池 tag（kit/日期孤立/meta）返回 image 或 ''。
 
     <image> / <image>-YYYYMMDD / <image>-meta / <image>-meta-YYYYMMDD → <image>。
+    <image>-ci<sha7>-<runid>（B16/红线 7 验证产物，F-68）→ <image>。
     裸 image 名（BDD 传入）原样返回。
     """
     import re
     t = str(tag or "").strip()
     if not t:
         return ""
+    t = re.sub(r"-ci[0-9a-f]{7}-\d+$", "", t)
     t = re.sub(r"-meta-\d{8}$", "", t)
     t = re.sub(r"-\d{8}$", "", t)
     t = re.sub(r"-meta$", "", t)

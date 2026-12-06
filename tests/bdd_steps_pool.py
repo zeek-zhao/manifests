@@ -3749,6 +3749,21 @@ def given_o6_tags_with_non_bucket(ctx):
     ctx["o6_tags"] = "esp,esp-meta,esp-20261205,testenv,testenv-20261206,kit,kit-20261206,smoke,smoke-meta"
 
 
+@step("given", r"ghcr tag 全集含 桶主 tag zeek 与 验证 tag zeek-cifb4a74d-47614218594 与 日期 tag zeek-20261206")
+def given_o6_tags_with_ci(ctx):
+    ctx["o6_tags"] = "zeek,zeek-cifb4a74d-47614218594,zeek-20261206,zeek-meta"
+
+
+@step("then", r"ci 验证 tag 不入漂移 且 真矩阵外 bogus-bucket 仍被拦截")
+def then_o6_ci_tag_ok(ctx):
+    import ci_matrix
+    pub, _pend, drift = ctx["o6_result"]
+    assert drift == [], "F-68：ci tag 被判矩阵外漂移 %s" % drift
+    assert "zeek" in pub, "F-68：主 tag 在时应为 published"
+    _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
+    assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
+
+
 @step("when", r"运行 O6 发布漂移分类")
 def when_o6_classify(ctx):
     import ci_matrix

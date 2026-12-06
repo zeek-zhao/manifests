@@ -68,3 +68,9 @@
     假如 packages versions 中存在仅挂裸主 tag 的版本
     当 运行历史清理分类
     那么 裸主 tag 版本进入保护列表 不进删除计划
+
+  @SC-B16-12
+  场景: SC-B16-12 O6 认识 ci 验证 tag（F-68：补绑后的 ci tag 不判矩阵外漂移）
+    假如 ghcr tag 全集含 桶主 tag zeek 与 验证 tag zeek-cifb4a74d-47614218594 与 日期 tag zeek-20261206
+    当 运行 O6 发布漂移分类
+    那么 ci 验证 tag 不入漂移 且 真矩阵外 bogus-bucket 仍被拦截
