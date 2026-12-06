@@ -3876,7 +3876,8 @@ def when_f67_repunch(ctx):
     urllib.request.urlopen = ctx["f67_urlopen_patch"]
     try:
         ctx["f67_result"] = pool_build._repunch_tag(
-            ctx["f67_args"], "ghcr.io/zeek-zhao/manifests:zeek-cifb4a74d-1", "pat")
+            ctx["f67_args"], "ghcr.io/zeek-zhao/manifests:zeek-cifb4a74d-1", "pat",
+            want_digest=ctx["f67_want"])
     finally:
         urllib.request.urlopen = real_urlopen
         pool_build.ctr_enc, pool_build._ghcr_api_token = ctx["_real"]

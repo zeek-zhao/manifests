@@ -615,7 +615,7 @@ def redline_check(layerinfo_text, manifest):
         raise RuntimeError("红线拦截：private 层未加密 %s，禁止推送公开镜像" % bad)
 
 
-def _repunch_tag(args, image_ref, tok):
+def _repunch_tag(args, image_ref, tok, want_digest=None):
     """F-67：ctr-enc push 对「blobs 已存在」的镜像可能跳过 PUT manifest by tag
     （tag 绑定未落 registry——同 digest 重复构建时日期 tag 在、主/ci tag 丢失）。
 
@@ -639,12 +639,10 @@ def _repunch_tag(args, image_ref, tok):
         "application/vnd.oci.image.index.v1+json"])
     head = urllib.request.Request(base, headers={"Authorization": "Bearer %s" % reg_tok,
                                                  "Accept": accept}, method="HEAD")
-    # F-69d：先取 containerd 侧期望 digest——tag 存在还不够（F-67 续：zeek 裸 tag
-    # TAG_BIND 报 tag OK 但实际指向旧 digest 幽灵绑定，随后消失）——必须校验一致。
-    want = (ctr_enc(args, ["images", "ls", "--format", "{{.Target.Digest}}",
-                           "name==" + image_ref], capture=True) or "").strip().splitlines()
-    want = want[-1].strip() if want else ""
-    if not want.startswith("sha256:"):
+    # F-70：期望 digest 改由 push 输出的 digest 行锚定（images ls 查询在 CI exit 1
+    # 不可靠）；tag 存在≠指向新构建（F-69d 幽灵绑定）——必须校验一致。
+    want = want_digest
+    if not (want or "").startswith("sha256:"):
         raise RuntimeError("F-67 补绑失败：无法从 containerd 取 manifest digest（%r）" % want)
 
     def _head_digest():
@@ -693,16 +691,20 @@ def stage_push(args, image, stable=None):
     man = json.loads((ctx / "pools-manifest.json").read_text(encoding="utf-8"))
     redline_check(info, man)
     tok = gh_pat()
-    ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
-                   "--user", OWNER + ":%s" % tok, image])
-    note = _repunch_tag(args, image, tok)
+    push_out = ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
+                              "--user", OWNER + ":%s" % tok, image], capture=True)
+    m = re.search(r"digest:\s*(sha256:[0-9a-f]{64})", push_out or "")
+    if not m:
+        raise RuntimeError("F-70：push 输出未含 digest 行，无法锚定绑定 digest")
+    want = m.group(1)
+    note = _repunch_tag(args, image, tok, want_digest=want)
     print("TAG_BIND %s %s" % (image, note))
     if stable:
         def ce(_args, cmd, capture=False):
             return ctr_enc(args, cmd, capture=capture)
 
         sync_stable(ce, image, stable, user=OWNER + ":%s" % tok)
-        note2 = _repunch_tag(args, stable, tok)
+        note2 = _repunch_tag(args, stable, tok, want_digest=want)
         print("TAG_BIND %s %s" % (stable, note2))
     print("PUSH_OK %s" % image)
 
