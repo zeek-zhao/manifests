@@ -1568,7 +1568,7 @@ def then_m32_pat(ctx):
     assert "x-access-token:$GH_PAT" not in src, "B10/P1-4：GH_PAT 仍拼进 clone URL"
 
 
-@step("then", r"存在每日 e2e 冒烟工作流（smoke 组密钥校验到还原对账全流程）")
+@step("then", r"存在每日 e2e 冒烟工作流（esp 组密钥校验到还原对账全流程）")
 def then_m32_nightly(ctx):
     p = Path(".github/workflows/e2e-smoke.yml")
     assert p.exists(), "e2e-smoke.yml 缺失"
