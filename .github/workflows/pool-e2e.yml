@@ -160,6 +160,13 @@ jobs:
       - name: 真实 repo init/sync + 路径一致性
         id: checkout
         run: |
+          # F-78：清华镜像面向中国区消费者；runner（美区）连通不稳时回退官方源（B 系列默认值仅作本地优先）。
+          REPO_URL_EFF="https://mirrors.tuna.tsinghua.edu.cn/git/git-repo"
+          curl -sSf --max-time 10 -o /dev/null "$REPO_URL_EFF" || {
+            REPO_URL_EFF="https://gerrit.googlesource.com/git-repo"
+            echo "REPO_URL 回退官方源（镜像不可达）"
+          }
+          export REPO_URL="$REPO_URL_EFF"
           mkdir -p "$RUNNER_TEMP/ws"
           cd "$RUNNER_TEMP/ws"
           repo init -u "file://$RUNNER_TEMP/mirror/manifest" -m default.xml \
