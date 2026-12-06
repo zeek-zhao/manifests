@@ -151,6 +151,7 @@ jobs:
         run: |
           ENC_ARG=""
           if [ "${{ needs.prepare.outputs.mode }}" = "full" ]; then ENC_ARG="--check-encryption"; fi
+          echo "== F-80e 调试：落位根顶层 =="; ls -la "$RUNNER_TEMP/mirror/" | head -25
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
             --groups "$IMAGES" --expect-images "$IMAGES" --expect-tag "$CI_TAG" $ENC_ARG
       - name: 真实 repo init/sync + 路径一致性
