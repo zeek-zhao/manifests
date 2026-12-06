@@ -668,14 +668,16 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     if not (want or "").startswith("sha256:"):
         raise RuntimeError("F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）")
 
-    def _head_digest():
+    def _get_digest():
+        # F-72：验证必须用 GET——ghcr 对部分包的 HEAD 返回缓存假绿（HEAD 200+新
+        # digest 但 GET/pull 404，zeek 桶 2026-12-06 实证）。GET 4KB manifest 换真值。
         with urllib.request.urlopen(urllib.request.Request(
                 base, headers={"Authorization": "Bearer %s" % reg_tok, "Accept": accept},
-                method="HEAD"), timeout=30) as resp:
+                method="GET"), timeout=30) as resp:
             return resp.headers.get("Docker-Content-Digest") or ""
 
     try:
-        got = _head_digest()
+        got = _get_digest()
         if got == want:
             return "tag OK"
         print("TAG_DRIFT %s：registry=%s 期望=%s → 补绑" % (tag, got[:26] or "缺失", want[:26]))
@@ -700,7 +702,7 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
         if resp.status not in (200, 201):
             raise RuntimeError("F-67 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
     # F-69d：PUT 后复核 digest 真实一致（幽灵绑定/内容协商竞态兜底）
-    got = _head_digest()
+    got = _get_digest()
     if got != want:
         raise RuntimeError("F-67 补绑复核失败：PUT 后 registry=%s 期望=%s（tag=%s）"
                            % (got[:26], want[:26], tag))

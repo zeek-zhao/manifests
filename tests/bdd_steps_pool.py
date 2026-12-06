@@ -3853,7 +3853,7 @@ def given_f67_registry_404(ctx):
 
     def fake_urlopen(req, timeout=30):
         ctx.setdefault("calls_http", []).append(req.method)
-        if req.method == "HEAD":
+        if req.get_method() == "GET":  # F-72：验证走 GET（HEAD 有缓存假绿）
             digest = ctx["f67_want"] if ctx["f67_put_done"] else ctx["f67_ghost"]
             resp = type("R", (), {"status": 200,
                                   "headers": {"Docker-Content-Digest": digest},
@@ -3888,8 +3888,8 @@ def when_f67_repunch(ctx):
 @step("then", r"按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT")
 def then_f67_put_done(ctx):
     methods = ctx.get("calls_http") or []
-    assert methods == ["HEAD", "PUT", "HEAD"], \
-        "F-69d：HEAD 查 digest→漂移 PUT→复核 HEAD，实得 %s" % methods
+    assert methods == ["GET", "PUT", "GET"], \
+        "F-72：GET 查 digest→漂移 PUT→GET 复核（HEAD 假绿禁用），实得 %s" % methods
     assert ctx["f67_result"] == "repunched", "F-67：应走补绑路径（repunched）"
     assert any(isinstance(c, tuple) and c[:2] == ("content", "get") for c in ctx["calls"]), \
         "PUT 的 raw 应来自 containerd content get"
