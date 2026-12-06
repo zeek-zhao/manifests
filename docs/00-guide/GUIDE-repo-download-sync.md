@@ -82,6 +82,24 @@ git clone file://$PWD/.repo-mirror/.repo/project-objects/<owner>/<repo>.git
 
 ## 5. 常用命令
 
+## 5a. 测试环境镜像（B16/MS-2：零依赖起容器跑还原链）
+
+`ghcr.io/zeek-zhao/manifests:testenv` = ubuntu 24.04 基座 + 消费链系统依赖（git / python3 / openssl / uuidgen / curl / jq），kit 由使用时 `kit_pull` 拉取（不内置，保证随 `ci` tag 最新）。测试环境无需手工装任何依赖：
+
+```bash
+docker pull ghcr.io/zeek-zhao/manifests:testenv
+docker run -it --rm -v "$PWD:/work" ghcr.io/zeek-zhao/manifests:testenv
+# 容器内（/opt/testenv/welcome.txt 有同款引导）：
+#   docker login ghcr.io -u <user>                       # GH_PAT（read:packages）
+#   python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./kit
+#   bash ./kit/pool-installer.sh
+```
+
+- 加密仓还原需把 JWE 私钥挂进容器（`-v /path/to/jwe.key:/work/jwe.key`），密钥不进镜像（见 GUIDE-20261129-002 生产手册）。
+- 镜像随 `testenv.yml` 触发更新（Dockerfile/welcome/workflow 变更或手动 dispatch），双 tag：`testenv`（稳定）+ `testenv-<日期>`（可回溯）。
+
+## 6. FAQ
+
 ```bash
 repo sync -j$(nproc)                    # 并行同步
 repo sync -c -j30                       # 仅当前 manifest 分支，减少下载
@@ -89,8 +107,6 @@ repo list -f                            # 查看项目与路径
 repo diffmanifests old.xml new.xml      # 比较两份清单
 repo forall -c 'git status'             # 对所有仓执行命令
 ```
-
-## 6. FAQ
 
 - **认证错误**：HTTPS 模式确认 `~/.netrc` token 有效、权限 600；清理旧凭证 `git credential-cache exit && rm -f ~/.git-credentials` 后重试。
 - **只想下自己的代码**：用 `manifests/generated/by-owner/zeek-zhao.xml`，不必拉全量。

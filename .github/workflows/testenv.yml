@@ -1,0 +1,60 @@
+# testenv.yml — B16/MS-2 测试环境工具镜像发布（TSK-20261206-035）
+#
+# 产物：<ghcr>/<owner>/<image>:testenv（+ testenv-<日期>）——ubuntu 基座 + 消费链系统依赖，
+# 测试环境 docker run 起容器即可跑 kit 的 installer / pool_restore 全链（kit 用时拉，不内置）。
+# 低频变化镜像，双 tag；pool-e2e 现为 runner 直跑，无需容器化切换（原任务项消解，记录于任务书）。
+name: testenv
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - feat/b16-testenv-oneclick
+    paths:
+      - "Dockerfile.testenv"
+      - "welcome.txt"
+      - ".github/workflows/testenv.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  testenv:
+    runs-on: ubuntu-latest
+    env:
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+      - name: BDD 门禁（场景红则不构建）
+        run: python3 -m unittest tests.test_bdd_features -v
+      - name: 构建并推送 testenv 镜像
+        run: |
+          set -euxo pipefail
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
+          TAG_DATE=$(date -u +%Y%m%d)
+          docker build --provenance=false --sbom=false \
+            -f Dockerfile.testenv -t "$REF:testenv-$TAG_DATE" -t "$REF:testenv" .
+          docker push "$REF:testenv-$TAG_DATE"
+          docker push "$REF:testenv"
+      - name: 回拉验证（容器内工具链就绪 + welcome 引导）
+        run: |
+          set -euxo pipefail
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME"
+          docker pull "$REF:testenv"
+          docker run --rm "$REF:testenv" bash -lc '
+            set -euxo pipefail
+            for t in git python3 curl jq openssl uuidgen bash; do command -v "$t" >/dev/null; done
+            test -f /opt/testenv/welcome.txt
+            git --version && python3 --version && echo TESTENV_VERIFY_OK
+          '
+      - name: 清理（缓存 prune）
+        if: always()
+        run: docker system prune -af >/dev/null 2>&1 || true

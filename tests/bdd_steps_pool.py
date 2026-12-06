@@ -3596,3 +3596,23 @@ def then_b16_e2e_norepo(ctx):
     assert "--repo " not in e2e, "B16/T-035-04：e2e-smoke 仍使用退役 --repo 参数"
     assert "projects/zeek-zhao/product-sample.git" in e2e, "B16/T-035-04：对账断言丢失 M33 布局"
     assert "SKIP_RESTORE" in e2e, "B16/T-035-04：增量验证缺失"
+
+
+@step("when", r"检查 testenv 工作流与镜像定义文本")
+def when_b16_testenv_text(ctx):
+    ctx["b16_df"] = (_ROOT / "Dockerfile.testenv").read_text(encoding="utf-8")
+    ctx["b16_tv"] = (_ROOT / ".github" / "workflows" / "testenv.yml").read_text(encoding="utf-8")
+    ctx["b16_guide"] = (_ROOT / "docs" / "00-guide" / "GUIDE-repo-download-sync.md").read_text(encoding="utf-8")
+
+
+@step("then", r"Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并回拉验证 且 GUIDE 含 testenv 章节")
+def then_b16_testenv(ctx):
+    df, tv, gd = ctx["b16_df"], ctx["b16_tv"], ctx["b16_guide"]
+    for t in ("git", "python3", "openssl", "uuid-runtime", "curl", "jq"):
+        assert t in df, "B16/MS-2：Dockerfile 缺 %s" % t
+    assert "FROM ubuntu:24.04" in df, "B16/MS-2：基座须为 ubuntu 24.04"
+    assert not any(ln.startswith("COPY") and "kit" in ln for ln in df.splitlines()), "B16/MS-2：kit 不内置（使用时拉，随 ci tag 最新）"
+    assert "-f Dockerfile.testenv" in tv and ":testenv-$TAG_DATE" in tv and '"$REF:testenv"' in tv, "B16/MS-2：双 tag 未推"
+    assert "docker run --rm" in tv and "TESTENV_VERIFY_OK" in tv, "B16/MS-2：回拉验证缺失"
+    assert "## 5a. 测试环境镜像" in gd, "B16/MS-2：GUIDE 章节缺失"
+    assert "manifests:testenv" in gd, "B16/MS-2：GUIDE 缺镜像引用"

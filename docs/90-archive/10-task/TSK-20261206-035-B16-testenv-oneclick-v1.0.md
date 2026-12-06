@@ -43,7 +43,7 @@
 - T-035-05 `Dockerfile.testenv`：ubuntu:24.04 + python3.12 + 提示词清单预装 + repo 启动器（REPO_URL=清华镜像）+ ctd-decoder 多阶段 COPY 自 `:kit` + 非 root `runner`（docker 组+免密 sudo）+ `--privileged` 检测启动 dockerd；可选 ctr-enc（go build imgcrypt v2.0.3，独立 stage 默认不进产物）；
 - T-035-06 `.github/workflows/testenv.yml`：push（Dockerfile.testenv/workflow 变更）+ workflow_dispatch，buildx + gha cache，推 `:testenv` 与 `:testenv-YYYYMMDD`（amd64）；
 - T-035-07 `pool-e2e.yml` consume job 加 `container: ghcr.io/zeek-zhao/manifests:testenv`；
-- T-035-08 `docs/00-guide/GUIDE-20261206-001-testenv-v1.0.md`：只还原 / 需要 docker 两种用法 + 本地三件套；
+- T-035-08 testenv 使用手册：落在 `docs/00-guide/GUIDE-repo-download-sync.md` §5a（restore-oneclick 有 B5 禁用词约束，不能出现容器词；pool-e2e 经核实为 runner 直跑无 container 概念，T-035-07 消解不实施）；
 - 验收：提示词验收 #0 `ENV_OK`。
 
 ### MS-3 多组去重（P0-1）+ obsidian 数据修正

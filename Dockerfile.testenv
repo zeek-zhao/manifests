@@ -1,0 +1,19 @@
+# Dockerfile.testenv — B16/MS-2 测试环境工具镜像（TSK-20261206-035）
+#
+# 用途：测试环境零依赖起容器，容器内直接跑 kit 的 installer / pool_restore /
+#       pool_mirror 全链（kit 由使用时 kit_pull 拉取，不内置——保证随 ci tag 最新）。
+# 系统依赖 = 消费工具链的硬需求：git（mirror 化）/ python3（纯标准库工具）/
+#   openssl（JWE 解密前置检查）/ uuidgen（installer 会话 ID）/ curl（registry API）/
+#   jq（清单查看）/ bash。
+# 加密仓还原仍需 JWE 私钥（离线分发，见 GUIDE-20261129-002 生产手册）。
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git jq openssl python3 uuid-runtime bash \
+    && rm -rf /var/lib/apt/lists/* \
+    && git config --system --add safe.directory '*'
+
+WORKDIR /work
+COPY welcome.txt /opt/testenv/welcome.txt
+CMD ["bash"]
