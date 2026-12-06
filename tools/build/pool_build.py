@@ -639,9 +639,25 @@ def _repunch_tag(args, image_ref, tok):
         "application/vnd.oci.image.index.v1+json"])
     head = urllib.request.Request(base, headers={"Authorization": "Bearer %s" % reg_tok,
                                                  "Accept": accept}, method="HEAD")
+    # F-69d：先取 containerd 侧期望 digest——tag 存在还不够（F-67 续：zeek 裸 tag
+    # TAG_BIND 报 tag OK 但实际指向旧 digest 幽灵绑定，随后消失）——必须校验一致。
+    want = (ctr_enc(args, ["images", "ls", "--format", "{{.Target.Digest}}",
+                           "name==" + image_ref], capture=True) or "").strip().splitlines()
+    want = want[-1].strip() if want else ""
+    if not want.startswith("sha256:"):
+        raise RuntimeError("F-67 补绑失败：无法从 containerd 取 manifest digest（%r）" % want)
+
+    def _head_digest():
+        with urllib.request.urlopen(urllib.request.Request(
+                base, headers={"Authorization": "Bearer %s" % reg_tok, "Accept": accept},
+                method="HEAD"), timeout=30) as resp:
+            return resp.headers.get("Docker-Content-Digest") or ""
+
     try:
-        urllib.request.urlopen(head, timeout=30)
-        return "tag OK"
+        got = _head_digest()
+        if got == want:
+            return "tag OK"
+        print("TAG_DRIFT %s：registry=%s 期望=%s → 补绑" % (tag, got[:26] or "缺失", want[:26]))
     except urllib.error.HTTPError as e:
         body = ""
         try:
@@ -650,14 +666,9 @@ def _repunch_tag(args, image_ref, tok):
             pass
         if e.code != 404:
             raise RuntimeError("F-67 回拉校验 HTTP %s（tag=%s）：%s" % (e.code, tag, body)) from e
-    digest = (ctr_enc(args, ["images", "ls", "--format", "{{.Target.Digest}}",
-                             "name==" + image_ref], capture=True) or "").strip().splitlines()
-    digest = digest[-1].strip() if digest else ""
-    if not digest.startswith("sha256:"):
-        raise RuntimeError("F-67 补绑失败：无法从 containerd 取 manifest digest（%r）" % digest)
-    raw = ctr_enc(args, ["content", "get", digest], capture=True)
+    raw = ctr_enc(args, ["content", "get", want], capture=True)
     if not raw:
-        raise RuntimeError("F-67 补绑失败：content get %s 为空" % digest)
+        raise RuntimeError("F-67 补绑失败：content get %s 为空" % want)
     raw_bytes = raw.encode() if isinstance(raw, str) else raw
     media = (json.loads(raw_bytes) or {}).get("mediaType") or \
         "application/vnd.docker.distribution.manifest.v2+json"
@@ -667,6 +678,11 @@ def _repunch_tag(args, image_ref, tok):
     with urllib.request.urlopen(put, timeout=60) as resp:
         if resp.status not in (200, 201):
             raise RuntimeError("F-67 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
+    # F-69d：PUT 后复核 digest 真实一致（幽灵绑定/内容协商竞态兜底）
+    got = _head_digest()
+    if got != want:
+        raise RuntimeError("F-67 补绑复核失败：PUT 后 registry=%s 期望=%s（tag=%s）"
+                           % (got[:26], want[:26], tag))
     return "repunched"
 
 

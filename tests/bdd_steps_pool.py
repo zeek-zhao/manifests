@@ -3821,7 +3821,7 @@ def then_head_reject(ctx):
         pass
 
 
-@step("given", r"registry 对目标 tag 回拉返回 404 且 containerd 可取 manifest")
+@step("given", r"registry 对目标 tag 回拉返回旧 digest 且 containerd 可取 manifest")
 def given_f67_registry_404(ctx):
     import urllib.error
     import pool_build
@@ -3832,13 +3832,16 @@ def given_f67_registry_404(ctx):
         ctr_enc = "ctr-enc-fake"
 
     ctx["f67_args"] = _Args()
+    ctx["f67_put_done"] = False
     raw = json.dumps({"mediaType": "application/vnd.docker.distribution.manifest.v2+json",
                       "config": {}, "layers": []}).encode()
+    ctx["f67_want"] = "sha256:" + "a" * 64
+    ctx["f67_ghost"] = "sha256:" + "b" * 64  # F-69d 幽灵绑定：registry 指向旧 digest
 
     def fake_ctr_enc(_args, sub, capture=False):
         ctx["calls"].append(tuple(sub))
         if sub[:2] == ["images", "ls"]:
-            return "sha256:" + "a" * 64 + "\n"
+            return ctx["f67_want"] + "\n"
         if sub[:2] == ["content", "get"]:
             return raw.decode()
         raise AssertionError("意外 ctr_enc 调用 %s" % (sub,))
@@ -3850,7 +3853,14 @@ def given_f67_registry_404(ctx):
     def fake_urlopen(req, timeout=30):
         ctx.setdefault("calls_http", []).append(req.method)
         if req.method == "HEAD":
-            raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, None)
+            digest = ctx["f67_want"] if ctx["f67_put_done"] else ctx["f67_ghost"]
+            resp = type("R", (), {"status": 200,
+                                  "headers": {"Docker-Content-Digest": digest},
+                                  "read": lambda self: b"",
+                                  "__enter__": lambda self: self,
+                                  "__exit__": lambda self, *a: None})()
+            return resp
+        ctx["f67_put_done"] = True
         resp = type("R", (), {"status": 201, "read": lambda self: b"",
                               "__enter__": lambda self: self,
                               "__exit__": lambda self, *a: None})()
@@ -3876,7 +3886,8 @@ def when_f67_repunch(ctx):
 @step("then", r"按 raw mediaType 发起 PUT 补绑 且 tag 上线时跳过 PUT")
 def then_f67_put_done(ctx):
     methods = ctx.get("calls_http") or []
-    assert methods == ["HEAD", "PUT"], "F-67：应先 HEAD 校验再 PUT 补绑，实得 %s" % methods
+    assert methods == ["HEAD", "PUT", "HEAD"], \
+        "F-69d：HEAD 查 digest→漂移 PUT→复核 HEAD，实得 %s" % methods
     assert ctx["f67_result"] == "repunched", "F-67：应走补绑路径（repunched）"
     assert any(isinstance(c, tuple) and c[:2] == ("content", "get") for c in ctx["calls"]), \
         "PUT 的 raw 应来自 containerd content get"
