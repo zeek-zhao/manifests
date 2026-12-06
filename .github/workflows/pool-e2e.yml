@@ -168,9 +168,12 @@ jobs:
           cd "$RUNNER_TEMP/ws"
           repo init -u "file://$RUNNER_TEMP/mirror/manifest" -m default.xml \
             --reference="$RUNNER_TEMP/mirror/.repo/project-objects" --no-clone-bundle
-          # F-80g：离线检出——池内仓全部来自 reference；池外降级仓回源属用户在线行为，
-          # 不在 e2e 断言范围（私有降级仓匿名 fetch 必 404，实锤 SyncError）。
-          repo sync -j4 --local-only || echo "WARN: 部分池外仓未检出（构建侧降级，在线回源补齐）"
+          # F-80g/F-80i：repo remote fetch=file://<mirror>/project-objects（B10 布局），
+          # 池内仓本地 fetch 秒级全出；池外降级仓 project-objects 无 bare，fetch 失败
+          # 走 WARN 容错（回源属用户在线行为，不在 e2e 断言范围）。
+          # 教训：--local-only 对 fresh workspace 是 no-op（要求 project 已检出过），
+          # 72 仓全部 "missing network sync" 实锤——不能用于新检出。
+          repo sync -j4 || echo "WARN: 部分池外仓未检出（构建侧降级，在线回源补齐）"
           cd "$GITHUB_WORKSPACE"
           python3 tools/tests/e2e_assert.py --landing "$RUNNER_TEMP/mirror" \
             --groups "$IMAGES" --workspace "$RUNNER_TEMP/ws" --check-checkout
