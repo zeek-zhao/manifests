@@ -262,6 +262,9 @@ jobs:
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock $JWE_PUB_ARG
 
       - name: 红线自检 + push（encrypted 层未加密即拒绝）
+        env:
+          # F-70：fork ctr-enc 的 images 查询子命令不可用——TAG_BIND 锚定查询走标准 ctr
+          POOL_CTR_BIN: /tmp/containerd-bin/bin/ctr
         run: |
           python3 tools/build/pool_build.py --stage push --image "$IMAGE" --tag "$TAG" --ctx out/pool \
             --ctr-enc /tmp/imgcrypt-out/ctr-enc --address /tmp/pool-containerd.sock

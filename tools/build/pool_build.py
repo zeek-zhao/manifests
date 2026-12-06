@@ -575,6 +575,17 @@ def ctr_enc(args, sub, capture=False):
     return sh([args.ctr_enc, "-a", args.address, "--namespace", "pool"] + sub, env=env, capture=capture)
 
 
+def _plain_ctr(args, sub, capture=False):
+    """F-70：imgcrypt fork（v2.0.3）的 images 查询子命令不可用（images ls exit 1），
+    push progress 也不含 manifest/config 行——标准查询走 containerd 静态包自带的 ctr
+    （CI 设 POOL_CTR_BIN=/tmp/containerd-bin/bin/ctr，同一 socket/namespace）；
+    未配置（本地/BDD fake）时回退 fork ctr-enc。"""
+    plain = os.environ.get("POOL_CTR_BIN")
+    if plain:
+        return sh([plain, "-a", args.address, "--namespace", "pool"] + sub, capture=capture)
+    return ctr_enc(args, sub, capture=capture)
+
+
 def stage_encrypt(args, entries, image):
     ctx = Path(args.ctx) / args.group
     # docker save 明文 tar 仅存在于构建机 ctx 目录内（红线 2：不出构建机，随清理销毁）
@@ -642,9 +653,9 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     want = want_digest
     if not (want or "").startswith("sha256:"):
         try:
-            ls = (ctr_enc(args, ["images", "ls", "-q", image_ref], capture=True) or "").split()
-        except SystemExit:
-            ls = []  # F-70：fork 的 images ls 整体不可用（exit 1 时 ctr_enc SystemExit）
+            ls = (_plain_ctr(args, ["images", "ls", "-q", image_ref], capture=True) or "").split()
+        except RuntimeError:
+            ls = []  # F-70：fork 的 images ls 整体不可用（sh 抛 RuntimeError 非_SystemExit）
         for tok_ in ls:
             if "@sha256:" in tok_:
                 want = tok_.rsplit("@", 1)[1]
