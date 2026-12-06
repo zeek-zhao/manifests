@@ -415,8 +415,10 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
             cmd += ["--key", key_file]
         if decoder and meta_required:
             cmd += ["--decoder", decoder]
-        print("apply[%s]: meta=%s tag=%s → %s" % (image, meta_required, suffix or "stable", " ".join(cmd)), flush=True)
-        subprocess.run(cmd, check=True, cwd=tools_abs)
+        print("apply[%s]: meta=%s tag=%s → %s" % (image, meta_required, suffix or "stable", " ".join(cmd)), flush=True, file=sys.stderr)
+        # F-75：stdout 纪律——run 模式的 stdout 只承载最终 JSON（installer 重定向为
+        # .orch-result.json，e2e 断言按 JSON 解析）；人类日志与子进程输出一律走 stderr。
+        subprocess.run(cmd, check=True, cwd=tools_abs, stdout=sys.stderr, stderr=sys.stderr)
 
     return _exec
 
@@ -496,7 +498,7 @@ def main(argv=None):
         groups = [g.strip() for g in args.groups.split(",") if g.strip()]
         if args.executor == "noop":
             def _noop(image, origins, need_key):
-                print("noop apply[%s]: %d 仓（need_key=%s，零下载）" % (image, len(origins), need_key))
+                print("noop apply[%s]: %d 仓（need_key=%s，零下载）" % (image, len(origins), need_key), file=sys.stderr)
             executor = _noop
         else:
             # B12/P0-2：注入快照 repositories，executor 按桶 has_encrypted 决定 --meta 传否。
