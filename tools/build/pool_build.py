@@ -698,9 +698,8 @@ def stage_push(args, image, stable=None):
     push_out = ctr_enc(args, ["images", "push", "--platform", "linux/amd64",
                               "--user", OWNER + ":%s" % tok, image], capture=True)
     m = re.search(r"digest:\s*(sha256:[0-9a-f]{64})", push_out or "")
-    if not m:
-        raise RuntimeError("F-70：push 输出未含 digest 行，无法锚定绑定 digest")
-    want = m.group(1)
+    # F-70：fork 无 digest 行时交由 _repunch_tag 多级锚定（ls -q ref@digest）
+    want = m.group(1) if m else None
     note = _repunch_tag(args, image, tok, want_digest=want)
     print("TAG_BIND %s %s" % (image, note))
     if stable:
