@@ -481,6 +481,19 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             dec_tar = work / "plain-layer.bin"
             http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, dec_tar)
 
+        # F-81：解密输出=docker 层 blob 原始形态 gzip(tar)——imgcrypt 解密只还原
+        # 加密前字节，不解压；gunzip 后才是层内 tar（含 pools/<g>/<仓>.tar）。
+        # 实锤：本地 nas-server 全链验证（blob→decoder→gzip→gunzip→内层 tar 完整）。
+        with open(dec_tar, "rb") as _fh:
+            _magic = _fh.read(2)
+        if _magic == b"\x1f\x8b":
+            _gz = work / "dec-layer.tgz"
+            dec_tar.rename(_gz)
+            import gzip as _gzip
+            with _gzip.open(_gz) as _src, open(dec_tar, "wb") as _dst:
+                shutil.copyfileobj(_src, _dst)
+            print("GUNZIP_LAYER %s" % repo)
+
         # 每仓一层：层 blob 解包后，仓 tar 位于镜像 fs 内的 entry["path"]——对账对象是它
         ex = work / "extracted"
         ex.mkdir(exist_ok=True)
