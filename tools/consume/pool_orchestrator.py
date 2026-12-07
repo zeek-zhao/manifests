@@ -29,6 +29,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 import json
 import os
 import sys  # B9-1/P0-1：kit_executor_factory 用 sys.executable；此前仅 import sys as _bootstrap_sys 导致 NameError
+from pool_registry import PoolError, DiskError, RepoLimitError  # B20/R07+R08：领域异常透传
 
 
 def _origin(repo: Dict) -> str:
@@ -37,10 +38,8 @@ def _origin(repo: Dict) -> str:
 
 
 def _size_mb(repo: Dict) -> float:
-    try:
-        return float(repo.get("仓库大小(MB)") or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    """B20/R15：体积列已从 Excel/快照退役，此处恒返回 0（构建期实测在 pool_build 侧）。"""
+    return 0.0
 
 
 def _is_private(repo: Dict) -> bool:
@@ -338,6 +337,25 @@ def _state_landed_origins(state: Dict, image: str, digest: str) -> set:
     return set(((state.get(image) or {}).get(digest) or {}).get("origins") or [])
 
 
+def _manifest_origins(landing_root: str):
+    """R09：mirror-manifest.txt 的 origin 集合；文件不存在返回 None（无真值可依）。"""
+    mm = Path(landing_root) / "mirror-manifest.txt"
+    if not mm.is_file():
+        return None
+    return _collect_landed(landing_root)
+
+
+def _bucket_report(landing_root: str, image: str):
+    """R09：读 pool_mirror 的桶级回执 .pool-bucket-<image>.json；缺失返回 None。"""
+    rp = Path(landing_root) / (".pool-bucket-%s.json" % image)
+    if not rp.is_file():
+        return None
+    try:
+        return json_load(str(rp))
+    except (OSError, ValueError):
+        return None
+
+
 def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], None],
                  state: Dict, landing_root: str) -> Dict:
     """B7-3：可重放/可续跑 apply。
@@ -357,11 +375,45 @@ def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], Non
             continue
         todo = sorted(want - have) or list(origins)
         executor(image, todo, need_key)
+        # B20/R09 桶级事务：以 pool_mirror 的桶级回执为真值——
+        # required = 计划仓 ∩ 池内容（构建侧 fetch 降级仓不在池内 → 只 WARN 不阻断）；
+        # 池内容在、落位不在 → 桶事务失败，状态只记已落位仓，重跑只补缺失。
+        report = _bucket_report(landing_root, image)
         entry = state.setdefault(image, {}).setdefault(
             dg, {"origins": [], "landed_at": ""})
-        for o in want:
+        if report:
+            pool = set(report.get("pool_origins") or [])
+            landed = set(report.get("landed") or []) & want
+            required = (want & pool) if pool else want
+            degraded = sorted(want - required)
+            if degraded:
+                entry["degraded"] = degraded
+                print("warn: 桶 %s 有 %d 仓不在池内（构建侧降级）仅提示：%s"
+                      % (image, len(degraded), degraded[:5]), file=sys.stderr)
+        else:
+            after = _manifest_origins(landing_root)
+            landed = (after & want) if after is not None else want
+            required = want
+            print("warn: 桶 %s 无桶级回执（executor 未提供），R09 强校验跳过，"
+                  "缺失仓按降级 WARN 处理" % image, file=sys.stderr)
+        for o in sorted(landed):
             if o not in entry["origins"]:
                 entry["origins"].append(o)
+        missing = sorted(required - landed)
+        if missing and not report:
+            # 无回执：仅提示（B17 语义——构建侧降级仓不阻断）
+            entry["degraded"] = sorted(set(entry.get("degraded") or []) | set(missing))
+            print("warn: 桶 %s 无回执且 %d 仓未落位（按降级处理）：%s"
+                  % (image, len(missing), missing[:5]), file=sys.stderr)
+            missing = []
+        if missing:
+            entry["incomplete"] = True
+            state_save(landing_root, state)
+            raise PoolError(
+                "桶 %s 未全成才写状态（R09 桶级事务）：%d/%d 仓未落位 %s——"
+                "已落位 %d 仓记入 .pool-state.json，重跑只补缺失仓"
+                % (image, len(missing), len(required), missing[:5], len(landed)))
+        entry.pop("incomplete", None)
         entry["landed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         state_save(landing_root, state)
         done.append(image)
@@ -470,7 +522,18 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
         print("apply[%s]: meta=%s tag=%s → %s" % (image, meta_required, suffix or "stable", " ".join(cmd)), flush=True, file=sys.stderr)
         # F-75：stdout 纪律——run 模式的 stdout 只承载最终 JSON（installer 重定向为
         # .orch-result.json，e2e 断言按 JSON 解析）；人类日志与子进程输出一律走 stderr。
-        subprocess.run(cmd, check=True, cwd=tools_abs, stdout=sys.stderr, stderr=sys.stderr)
+        # B20/R07+R08：子进程 rc 透传为领域异常，供 installer 给出专项处置指引——
+        # rc=9 磁盘不足（DiskError）/ rc=10 尺寸约束（RepoLimitError）/ 其余 PoolError。
+        _r = subprocess.run(cmd, cwd=tools_abs, stdout=sys.stderr, stderr=sys.stderr)
+        if _r.returncode:
+            if _r.returncode == 9:
+                raise DiskError("apply[%s] 磁盘空间不足（rc=9）：换大盘落位目录或清理空间后重跑，"
+                                "已落位仓自动续做" % image)
+            if _r.returncode == 10:
+                raise RepoLimitError("apply[%s] 尺寸约束违规（rc=10）：单仓超过上限或 big-* 桶多仓，"
+                                     "见上方 FATAL 明细" % image)
+            raise PoolError("apply[%s] 落位失败（rc=%d，见上方 MIRROR_* 明细）"
+                            % (image, _r.returncode))
 
     return _exec
 
@@ -577,4 +640,11 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except DiskError as exc:  # B20/R07：磁盘类 → rc=9
+        print("error: %s" % exc, file=sys.stderr)
+        raise SystemExit(9)
+    except RepoLimitError as exc:  # B20/R08：尺寸约束 → rc=10
+        print("error: %s" % exc, file=sys.stderr)
+        raise SystemExit(10)

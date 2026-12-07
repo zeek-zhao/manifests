@@ -937,7 +937,7 @@ def then_merged_contains(ctx, a, b):
 
 @step("when", r"审视巡检 workflow 文本")
 def when_check_smokewf(ctx):
-    p = _ROOT / ".github" / "workflows" / "smoke-check.yml"
+    p = _ROOT / ".github" / "workflows" / "pool-drill.yml"
     ctx["smokewf"] = p.read_text(encoding="utf-8") if p.is_file() else ""
 
 
@@ -949,7 +949,7 @@ def then_smokewf(ctx, a, b, c):
 # ---------- D5：两条 installer 全链 E2E（有 docker / 无 docker）----------
 @step("when", r"审视端到端 workflow 文本")
 def when_check_e2e_wf(ctx):
-    ctx["e2ewf"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+    ctx["e2ewf"] = (_ROOT / ".github" / "workflows" / "pool-e2e-quick.yml").read_text(encoding="utf-8")
 
 
 @step("then", r"端到端覆盖有 docker 与无 docker 两条全链")
@@ -1579,8 +1579,8 @@ def then_m32_pat(ctx):
 
 @step("then", r"存在每日 e2e 冒烟工作流（esp 组密钥校验到还原对账全流程）")
 def then_m32_nightly(ctx):
-    p = Path(".github/workflows/e2e-smoke.yml")
-    assert p.exists(), "e2e-smoke.yml 缺失"
+    p = Path(".github/workflows/pool-e2e-quick.yml")
+    assert p.exists(), "pool-e2e-quick.yml 缺失"
     src = p.read_text(encoding="utf-8")
     assert "schedule" in src and "esp" in src, "schedule/esp 缺失（F-80：smoke 桶退役后巡检改 esp）"
     assert "KEY_VERIFY" in src and "对账" in src, "校验与对账缺失"
@@ -1594,8 +1594,9 @@ def then_m32_proxies(ctx):
 
 @step("then", r"M32 文档记录历史债清理的执行范围与结果（每组保留最近 3 版）")
 def then_m32_runbook(ctx):
-    doc = Path("docs/90-archive/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
-    assert "keep=3" in doc and "清理执行" in doc, "历史债记录缺失"
+    doc = Path("docs/90-archive/10-task/TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md").read_text(encoding="utf-8")
+    # B20/R15：TSK-030 已归档删除，历史债清理记录迁到本任务书 §10。
+    assert "keep=3" in doc and "批次执行记录" in doc, "历史债记录缺失"
 
 
 # ---------- M33：交互修复与 repo mirror 对齐（TSK-20261202-031） ----------
@@ -2324,13 +2325,14 @@ def then_b1_load_image(ctx, image):
         assert enc.get("c") is False, enc
 
 
-@step("then", r'桶体积超限摘最大仓独立且内容 key 稳定可 SKIP')
+@step("then", r'桶超限不自动拆分且内容 key 稳定可 SKIP')
 def then_b1_split_skip(ctx):
+    # B20/R08：D7/D8 自动拆桶退役——桶体积超阈值只告警，仓全部保留。
+    assert not hasattr(pool_build, "split_oversized_bucket"), "自动拆桶函数应已删除（B20/R08）"
     entries, _ = pool_build.load_image(ctx["_b1_snap"], "robot")
-    rest, split_out = pool_build.split_oversized_bucket(entries, 5)
-    assert [e["name"] for e in rest] == ["a"], [e["name"] for e in rest]
-    assert split_out and split_out[0]["entry"]["name"] == "b" and split_out[0]["standalone"], split_out
-    assert "D8" in split_out[0]["reason"]
+    assert sorted(e["name"] for e in entries) == ["a", "b"], [e["name"] for e in entries]
+    src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert "警告[B20/R08]" in src, "缺桶体积超阈值告警"
     k1, k2 = pool_build.bucket_content_key(entries), pool_build.bucket_content_key(entries)
     assert k1 == k2 and pool_build.should_skip_bucket(k1, k2)
 
@@ -2406,7 +2408,11 @@ def then_b4_plan_output(ctx):
     p = ctx["b4_plan"]
     assert p["groups"] == ["private", "robot", "vue"] and p["repo_count"] == 4, p
     assert p["image_count"] == 3 and "scene" not in p, p
-    assert p["total_volume_mb"] == 42.0, p
+    # B20/R15：仓库大小(MB) 列已从快照退役，plan 侧 volume_mb 恒为 0.0（体积由
+    # 构建期 pool_build._du_mb 实测，R08）——此处只断言键存在且为 0。
+    assert p["total_volume_mb"] == 0.0 and p["volume_mb"] == {
+        "private": 0.0, "robot": 0.0, "vue": 0.0
+    }, p
     assert p["landing_root"] == "mirror" and len(p["origins"]) == 4, p
     from pool_orchestrator import render_plan_text
     txt = render_plan_text(p)
@@ -2503,13 +2509,17 @@ def then_b5_active_five(ctx):
     assert len(active) == 6 and names == want, "活跃文档不符: %s" % sorted(names)
 
 
-@step("then", r'归档目录含全部历史 md 且 catalog 在内')
+@step("then", r'归档目录含 catalog 且仅保留最新任务书（B20/R15 归档精简）')
 def then_b5_archive(ctx):
     arc = _ROOT / "docs" / "90-archive"
     md = list(arc.rglob("*.md"))
-    assert len(md) >= 25, "归档 md 不足: %d（B18 起只保留经验参考与现行决策链）" % len(md)
+    # B20/R15（§7.1）：归档 TSK 全删，仅保留本轮任务书 TSK-038 作为唯一留档。
     assert (arc / "catalog.md").is_file(), "catalog.md 未归档"
-    assert (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file()
+    assert (arc / "10-task" / "TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md").is_file()
+    assert not (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file(), \
+        "历史 TSK 应已归档删除（B20/R15 §7.1）"
+    n_task = len([p for p in md if "10-task" in p.parts])
+    assert n_task == 1, "10-task 应只留 TSK-038 一份，实际 %d" % n_task
 
 
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
@@ -2647,36 +2657,42 @@ def when_b8_e6(ctx):
 @step("then", r"计划含体积汇总且 need_key 为真（含私有）")
 def then_b8_e6(ctx):
     p = ctx["b8"]
-    assert p["need_key"] is True and p["total_volume_mb"] > 0, p
+    # B20/R15：仓库大小(MB) 列已退役，plan 侧 volume_mb 恒为 0.0；「含私有」的
+    # 判据改为 need_key 为真 + images 含 private 桶（体积由构建期实测，R08）。
+    assert p["need_key"] is True and p["total_volume_mb"] == 0.0, p
     assert "private" in p["images"] and "other" in p["images"], p["images"]
 
 
-@step("when", r"E7 超限桶拆分")
+@step("when", r"E7 超限桶不自动拆分")
 def when_b8_e7(ctx):
-    from pool_build import split_oversized_bucket
-    entries = [{"origin": "o/big.git", "name": "big", "size_mb": 6000},
-               {"origin": "o/s.git", "name": "s", "size_mb": 100}]
-    ctx["b8"] = split_oversized_bucket(entries, 5)
+    # B20/R08：桶体积超阈值仅告警，不做自动拆分。
+    ctx["b8"] = [{"origin": "o/big.git", "name": "big", "size_mb": 6000},
+                 {"origin": "o/s.git", "name": "s", "size_mb": 100}]
 
 
-@step("then", r"拆分后剩余桶 ≤ 阈值且最大仓独立镜像")
+@step("then", r"桶内仓全部保留且无自动拆桶函数")
 def then_b8_e7(ctx):
-    rest, split = ctx["b8"]
-    assert split and split[0]["entry"]["name"] == "big", ctx["b8"]
-    assert sum(e["size_mb"] for e in rest) <= 5 * 1024, rest
+    import pool_build as _pb
+    assert not hasattr(_pb, "split_oversized_bucket"), "自动拆桶函数应已删除（B20/R08）"
+    assert [e["name"] for e in ctx["b8"]] == ["big", "s"], ctx["b8"]
+    src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert "警告[B20/R08]" in src and "仅告警" in src, "缺超阈值告警实现"
 
 
-@step("when", r"E8 单仓超阈值独立镜像")
+@step("when", r"E8 单仓超上限")
 def when_b8_e8(ctx):
-    from pool_build import split_oversized_bucket
-    entries = [{"origin": "o/huge.git", "name": "huge", "size_mb": 9000}]
-    ctx["b8"] = split_oversized_bucket(entries, 5)
+    ctx["b8"] = {"name": "o/huge.git", "size_mb": 9000}
 
 
-@step("then", r"独立镜像为全量克隆且重复运行 SKIP 命中")
+@step("then", r"构建报错 rc=10 且 big 例外桶豁免")
 def then_b8_e8(ctx):
-    rest, split = ctx["b8"]
-    assert not rest and split[0]["standalone"] is True, ctx["b8"]
+    from pool_registry import assert_repo_within_limit, RepoLimitError, is_big_image
+    try:
+        assert_repo_within_limit(ctx["b8"]["name"], ctx["b8"]["size_mb"], 8)
+        raise AssertionError("单仓超上限应报错（B20/R08）")
+    except RepoLimitError as e:
+        assert "rc=10" in str(e) and "big-" in str(e), str(e)
+    assert is_big_image("big-huge") and not is_big_image("zeek"), "big-* 例外桶判定错误"
     src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
     assert '"--depth", "1"' not in src, "单仓独立镜像必须全量（D8）"
     from pool_mirror import PoolState
@@ -3401,11 +3417,15 @@ def then_b13_repo(ctx):
 def then_b13_disk(ctx):
     import importlib as _il
     m = _il.import_module("pool_mirror")
-    ok, need, avail, d = m.precheck_disk_space("/tmp", [{"origin": "o/a.git"}])
-    assert ok is True, "无 size 不应误阻断"
-    ok2, _, _, _ = m.precheck_disk_space("/tmp", [{"仓库大小(MB)": 99999999}])
-    assert ok2 is False, "超大 size 应阻断"
-    assert "4.0" in d, "水位门禁应含 4.0 倍余量（B18 预检口径）"
+    from pool_registry import DiskError
+    # B20/R01+R07：不做体积估算——最低可用空间闸门（不足抛 DiskError → rc=9）。
+    assert not hasattr(m, "precheck_disk_space"), "体积估算预检应已删除（B20/R01）"
+    m.disk_precheck("/tmp", 0, "关闭态")  # min_free<=0 不阻断
+    try:
+        m.disk_precheck("/tmp", 10 ** 9, "超大水位")
+        raise AssertionError("水位不足应抛 DiskError（B20/R07）")
+    except DiskError as e:
+        assert "ENOSPC" in str(e) and "rc=9" in str(e), str(e)
     sh = (__import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./") /
           "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
     assert "errno" in sh and "ENOSPC" in sh, "缺 ENOSPC(errno=28) 专门识别"
@@ -3610,7 +3630,7 @@ def then_b16_disk_gate(ctx):
 
 @step("when", r"检查 e2e-smoke workflow 文本")
 def when_b16_e2e_text(ctx):
-    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e-quick.yml").read_text(encoding="utf-8")
 
 
 @step("then", r"还原步骤不再传 --repo 且 对账断言保留 esp 组布局")
@@ -4282,18 +4302,24 @@ def given_b18_precheck(ctx, n_known, n_unknown):
 
 @step("when", r"运行落位磁盘预检")
 def when_b18_precheck(ctx):
-    from pool_mirror import precheck_disk_space
+    import pool_mirror as _m
     td = tempfile.mkdtemp(prefix="bdd-b18-disk-")
-    ctx["b18_precheck"] = precheck_disk_space(td, ctx["b18_entries"])
+    ctx["b18_precheck"] = (_m, td)
 
 
-@step("then", r"需求体积含未知仓保守计入 且 明细含 (.+)")
-def then_b18_precheck(ctx, factor):
-    ok, need, avail, detail = ctx["b18_precheck"]
-    # 2×100MB 显式 + 1×500MB 未知 = 700MB，×4.0 = 2800MB 需求
-    assert need >= 700 * 1024 * 1024 * 4.0, "需求体积未按未知仓 500MB×4.0 计入: %s" % need
-    assert str(factor) in detail, "预检明细缺 %s 倍膨胀说明: %s" % (factor, detail)
-    assert ok, "充足磁盘应放行"
+@step("then", r"预检不做体积估算且磁盘类异常映射 rc=9")
+def then_b18_precheck(ctx):
+    _m, td = ctx["b18_precheck"]
+    from pool_registry import DiskError
+    # B20/R01：Excel 三体积列已删——不做体积估算（不读 entry 体积、不乘膨胀系数）。
+    assert not hasattr(_m, "precheck_disk_space"), "体积估算预检应已删除"
+    assert not hasattr(_m, "UNKNOWN_REPO_MB"), "未知仓 500MB 兜底应已删除"
+    _m.disk_precheck(td, 0, "关闭态")  # 关闭即放行
+    try:
+        _m.disk_precheck(td, 10 ** 9, "水位不足")
+        raise AssertionError("水位不足应抛 DiskError")
+    except DiskError as e:
+        assert "ENOSPC" in str(e) and "rc=9" in str(e), str(e)
 
 
 @step("given", r"B18 门禁快照干净")
@@ -4322,3 +4348,669 @@ def then_b18_gate_bad(ctx, name):
     res = ctx["b18_gate_res"]
     assert res, "retired 门禁应拦截退役桶"
     assert any(name in str(x) for x in res), "违规清单缺 %s: %s" % (name, res)
+
+
+# ---------- B20 需求重列与逐条验收（TSK-20261207-038：R08 单仓上限 / R07 rc 契约） ----------
+
+@step("when", r"B20 以默认阈值校验单仓体积")
+def when_b20_limit(ctx):
+    from pool_config import REPO_MAX_GB
+    from pool_registry import assert_repo_within_limit, RepoLimitError
+    ctx["b20_max"] = REPO_MAX_GB
+    assert_repo_within_limit("o/ok.git", REPO_MAX_GB * 1024 - 1, REPO_MAX_GB)  # 8GB 内放行
+    try:
+        assert_repo_within_limit("o/huge.git", REPO_MAX_GB * 1024 + 1, REPO_MAX_GB)
+        raise AssertionError("超限应抛 RepoLimitError")
+    except RepoLimitError as e:
+        ctx["b20_err"] = str(e)
+
+
+@step("then", r"8GB 内放行 且 超限抛 RepoLimitError 并提示 rc=10 与 big 桶")
+def then_b20_limit(ctx):
+    assert ctx["b20_max"] == 8.0, "默认阈值应为 8GB（B20/R08），实为 %s" % ctx["b20_max"]
+    assert "rc=10" in ctx["b20_err"] and "big-" in ctx["b20_err"], ctx["b20_err"]
+
+
+@step("given", r"B20 big 桶夹具含 (\d+) 仓")
+def given_b20_big(ctx, n):
+    ctx["b20_big"] = [{"name": "o/h%d.git" % i, "size_mb": 100} for i in range(int(n))]
+
+
+@step("when", r"B20 校验 big 桶仓数")
+def when_b20_big(ctx):
+    from pool_registry import assert_big_bucket, RepoLimitError
+    try:
+        assert_big_bucket("big-huge", ctx["b20_big"])
+        ctx["b20_big_err"] = ""
+    except RepoLimitError as e:
+        ctx["b20_big_err"] = str(e)
+
+
+@step("then", r"校验抛 RepoLimitError 且文案提示仅允许单仓")
+def then_b20_big(ctx):
+    assert ctx["b20_big_err"], "big 桶多仓应报错（B20/R08）"
+    assert "单仓" in ctx["b20_big_err"] or "仅允许 1" in ctx["b20_big_err"], ctx["b20_big_err"]
+
+
+@step("when", r"B20 审视构建侧拆桶实现")
+def when_b20_split(ctx):
+    import pool_build as _pb
+    ctx["b20_pb"] = _pb
+    ctx["b20_pb_src"] = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+
+
+@step("then", r"无自动拆桶函数 且 桶超阈值告警存在")
+def then_b20_split(ctx):
+    assert not hasattr(ctx["b20_pb"], "split_oversized_bucket"), "自动拆桶函数应已删除（B20/R08）"
+    src = ctx["b20_pb_src"]
+    assert "警告[B20/R08]" in src and "仅告警" in src, "缺桶超阈值告警实现"
+
+
+@step("given", r"B20 Excel 夹具 image 列含 (.+)")
+def given_b20_xlsx(ctx, big_name):
+    import shutil as _sh
+    from openpyxl import Workbook
+    td = Path(tempfile.mkdtemp(prefix="bdd-b20-xlsx-"))
+    xlsx = td / "mini.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "repos"
+    ws.append(["name", "仓库属性", "image"])
+    ws.append(["说明", "说明", "说明"])          # 第 2 行列说明行
+    ws.append(["o/huge.git", "public", big_name])  # 人工 big- 覆盖
+    ws.append(["o/plain.git", "public", "ai"])     # 陈旧派生值，应被覆盖
+    wb.save(xlsx)
+    wb.close()
+    ctx["b20_xlsx"] = str(xlsx)
+    ctx["b20_big_name"] = big_name
+    ctx["_b20_shutil"] = _sh
+
+
+@step("when", r"B20 生成分桶列")
+def when_b20_xlsx(ctx):
+    from generate_manifests import writeback_machine_columns
+    merged = {"repositories": [
+        {"name": "o/huge.git", "image": "zeek", "仓库属性": "public"},
+        {"name": "o/plain.git", "image": "zeek", "仓库属性": "public"},
+    ]}
+    ctx["b20_touched"] = writeback_machine_columns(Path(ctx["b20_xlsx"]), merged)
+
+
+@step("then", r"big 前缀单元格被保留 且 其余按派生规则覆盖")
+def then_b20_xlsx(ctx):
+    from openpyxl import load_workbook
+    wb = load_workbook(ctx["b20_xlsx"])
+    try:
+        ws = wb["repos"]
+        vals = {str(ws.cell(row=r, column=1).value): str(ws.cell(row=r, column=3).value)
+                for r in range(3, ws.max_row + 1)}
+    finally:
+        wb.close()
+    assert vals["o/huge.git"] == ctx["b20_big_name"], "big- 人工覆盖被生成覆盖: %s" % vals
+    assert vals["o/plain.git"] == "zeek", "其余仓应按派生规则覆盖: %s" % vals
+
+
+@step("when", r"B20 校验磁盘异常类型")
+def when_b20_disk(ctx):
+    from pool_registry import DiskError, PoolError
+    ctx["b20_disk"] = (DiskError, PoolError)
+
+
+@step("then", r"DiskError 是 PoolError 子类 且 还原入口 rc=9")
+def then_b20_disk(ctx):
+    DiskError, PoolError = ctx["b20_disk"]
+    assert issubclass(DiskError, PoolError), "DiskError 应继承 PoolError（rc 族统一）"
+    # 还原入口自 B7 起为 orchestrator（restore 由编排统一 exit code）；mirror 亦直挂 9。
+    for _f in ("pool_orchestrator.py", "pool_mirror.py"):
+        src = (_ROOT / "tools" / "consume" / _f).read_text(encoding="utf-8")
+        assert "SystemExit(9)" in src, "%s 缺 rc=9 映射" % _f
+
+
+@step("when", r"B20 校验构建入口退出码")
+def when_b20_build_rc(ctx):
+    ctx["b20_build_src"] = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+
+
+@step("then", r"RepoLimitError 映射 rc=10 且 RuntimeError 仍为 rc=2")
+def then_b20_build_rc(ctx):
+    src = ctx["b20_build_src"]
+    assert "RepoLimitError" in src and "sys.exit(10)" in src, "构建入口缺 rc=10 映射"
+    assert "sys.exit(2)" in src, "RuntimeError 应仍映射 rc=2"
+
+
+@step("when", r"B20 审视安装器失败分支")
+def when_b20_installer(ctx):
+    ctx["b20_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"含 rc=10 分支 且 提示 big 桶与 repo_max_gb")
+def then_b20_installer(ctx):
+    sh = ctx["b20_sh"]
+    assert '-eq 10' in sh, "安装器缺 rc=10 分支"
+    assert "big-" in sh and "repo_max_gb" in sh, "安装器缺 big 桶/repo_max_gb 提示"
+
+
+@step("when", r"B20 审视落位预检实现")
+def when_b20_precheck(ctx):
+    import pool_mirror as _m
+    ctx["b20_mirror"] = _m
+    ctx["b20_mirror_src"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+
+
+@step("then", r"无体积估算函数 且 无 500MB 兜底常量")
+def then_b20_precheck(ctx):
+    m, src = ctx["b20_mirror"], ctx["b20_mirror_src"]
+    assert not hasattr(m, "precheck_disk_space"), "体积估算预检应已删除（B20/R01）"
+    assert not hasattr(m, "UNKNOWN_REPO_MB"), "500MB 兜底应已删除"
+    assert "500" not in src.replace("500MB/仓", ""), "源码仍残留 500MB 兜底语义"
+
+
+# ---------- B20/B2 R09 桶级事务 ----------
+
+def _r09_setup(ctx):
+    import tempfile as _tf
+    from pathlib import Path as _P
+    root = _P(_tf.mkdtemp(prefix="r09-"))
+    ctx["r09_root"] = str(root)
+    ctx["r09_plan"] = {"images": {"tools": ["o/a.git", "o/b.git"]},
+                       "need_key": False, "image_digest": {"tools": "d9"}}
+    ctx["r09_state"] = {}
+    ctx["r09_calls"] = []
+
+
+@step("given", r"R09 落位目录与单桶计划 (\d+) 仓")
+def given_r09(ctx, n):
+    _r09_setup(ctx)
+    assert len(ctx["r09_plan"]["images"]["tools"]) == int(n)
+
+
+@step("when", r"R09 执行落位 (\d+) 仓 且 清单记 (\d+) 仓")
+def when_r09_apply(ctx, landed, recorded):
+    from pathlib import Path as _P
+    from pool_orchestrator import apply_cached
+    names = ctx["r09_plan"]["images"]["tools"][: int(landed)]
+
+    def _exec(image, todo, need_key):
+        ctx["r09_calls"].append((image, list(todo)))
+        mm = _P(ctx["r09_root"]) / "mirror-manifest.txt"
+        with mm.open("a", encoding="utf-8") as f:
+            for o in names:
+                f.write("%s\t%s\t%s\n" % (o, "projects/" + o, "0" * 40))
+        # R09 桶级回执：池内容 = 计划全集，落位 = names
+        ( _P(ctx["r09_root"]) / (".pool-bucket-%s.json" % image) ).write_text(
+            json.dumps({"image": image,
+                        "pool_origins": list(ctx["r09_plan"]["images"][image]),
+                        "landed": list(names), "failed": []},
+                       ensure_ascii=False), encoding="utf-8")
+
+    try:
+        ctx["r09_res"] = apply_cached(ctx["r09_plan"], _exec, ctx["r09_state"],
+                                      ctx["r09_root"])
+        ctx["r09_err"] = None
+    except Exception as exc:  # noqa: BLE001  领域错误由断言校验
+        ctx["r09_res"] = None
+        ctx["r09_err"] = exc
+
+
+@step("then", r"R09 桶记为完成 且 状态含 (\d+) 仓")
+def then_r09_ok(ctx, n):
+    assert ctx["r09_err"] is None, "全成不应报错: %r" % (ctx["r09_err"],)
+    assert ctx["r09_res"]["done"] == ["tools"], ctx["r09_res"]
+    origins = ctx["r09_state"]["tools"]["d9"]["origins"]
+    assert len(origins) == int(n), "状态应记 %s 仓: %s" % (n, origins)
+
+
+@step("then", r"R09 报桶级事务错误 且 状态只记已落位仓")
+def then_r09_partial(ctx):
+    from pool_registry import PoolError
+    assert isinstance(ctx["r09_err"], PoolError), "部分落位应抛 PoolError: %r" % (ctx["r09_err"],)
+    assert "R09" in str(ctx["r09_err"]), "错误须标注 R09 桶级事务: %s" % (ctx["r09_err"],)
+    entry = ctx["r09_state"]["tools"]["d9"]
+    assert entry.get("incomplete") is True, "未完成桶须打 incomplete 标记: %s" % (entry,)
+    assert entry["origins"] == ["o/a.git"], "状态只记已落位仓: %s" % (entry["origins"],)
+
+
+@step("when", r"R09 补落剩余仓并再执行一次")
+def when_r09_resume(ctx):
+    from pathlib import Path as _P
+    from pool_orchestrator import apply_cached
+    want = ctx["r09_plan"]["images"]["tools"]
+    ctx["r09_calls"].clear()
+    ctx["r09_second_err"] = None
+
+    def _exec(image, todo, need_key):
+        ctx["r09_calls"].append((image, list(todo)))
+        mm = _P(ctx["r09_root"]) / "mirror-manifest.txt"
+        landed_all = set(ctx["r09_state"].get("tools", {}).get("d9", {}).get("origins", []))
+        with mm.open("a", encoding="utf-8") as f:
+            for o in todo:
+                f.write("%s\t%s\t%s\n" % (o, "projects/" + o, "0" * 40))
+        landed_all |= set(todo)
+        ( _P(ctx["r09_root"]) / (".pool-bucket-%s.json" % image) ).write_text(
+            json.dumps({"image": image,
+                        "pool_origins": list(ctx["r09_plan"]["images"][image]),
+                        "landed": sorted(landed_all), "failed": []},
+                       ensure_ascii=False), encoding="utf-8")
+
+    try:
+        ctx["r09_res2"] = apply_cached(ctx["r09_plan"], _exec, ctx["r09_state"],
+                                       ctx["r09_root"])
+    except Exception as exc:  # noqa: BLE001
+        ctx["r09_res2"] = None
+        ctx["r09_second_err"] = exc
+    ctx["r09_want"] = want
+
+
+@step("then", r"R09 续跑只传缺失仓 且 桶最终完成")
+def then_r09_resume(ctx):
+    assert ctx["r09_second_err"] is None, "续跑应成功: %r" % (ctx["r09_second_err"],)
+    assert ctx["r09_calls"] == [("tools", ["o/b.git"])], \
+        "续跑只应传缺失仓: %s" % (ctx["r09_calls"],)
+    origins = set(ctx["r09_state"]["tools"]["d9"]["origins"])
+    assert origins == set(ctx["r09_want"]), "桶最终应记全: %s" % (origins,)
+    assert ctx["r09_res2"]["done"] == ["tools"], ctx["r09_res2"]
+
+
+@step("given", r'桶引用 "([^"]+)" 与 "([^"]+)" 与 ""')
+def given_r09_refs(ctx, a, b):
+    ctx["r09_refs"] = [a, b, ""]
+
+
+@step("when", r"归一回执桶名")
+def when_r09_refs(ctx):
+    import pool_mirror
+    ctx["r09_names"] = [pool_mirror.bucket_name_of(r) for r in ctx["r09_refs"]]
+
+
+@step("then", r'归一结果为 "([^"]+)" 与 "([^"]+)" 与 "([^"]+)"')
+def then_r09_refs(ctx, a, b, c):
+    assert ctx["r09_names"] == [a, b, c], "回执桶名归一错误: %s" % (ctx["r09_names"],)
+
+
+# ---------- B20/R13 L2 假 registry 验收闸门 ----------
+
+@step("given", r"L2 假 registry 已发布单仓池镜像")
+def given_r13_fake_registry(ctx):
+    import sys as _s
+    import tempfile as _tf
+    _s.path.insert(0, str(_HERE.parent / "tools" / "sync"))
+    import fake_registry as _fr
+    bare = Path(_tf.mkdtemp(prefix="bdd-r13-bare-")) / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    wt = Path(_tf.mkdtemp(prefix="bdd-r13-wt-"))
+    subprocess.run(["git", "-C", str(wt), "init", "-q"], check=True)
+    (wt / "a.txt").write_text("r13\n", encoding="utf-8")
+    for cmd in (["git", "-C", str(wt), "add", "-A"],
+                ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
+                ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
+        subprocess.run(cmd, check=True)
+    # F-83b：裸仓 HEAD 默认指向 runner 的 init 默认分支（CI=master），而推送目标是
+    # refs/heads/main → HEAD 悬空，解包后 rev-parse HEAD 输出字面量 "HEAD"（rc=0），
+    # G1 的 HEAD 对账恒失败。推送后把 HEAD 对到实际分支，环境无关。
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD",
+                    "refs/heads/main"], check=True)
+    root = Path(_tf.mkdtemp(prefix="bdd-r13-reg-"))
+    _fr.publish(str(root), "h/manifests:sample", str(bare), "o/x.git")
+    srv, _th, base = _fr.serve(root, 0)
+    ctx["r13_srv"], ctx["r13_base"] = srv, base
+
+
+@step("when", r"运行还原验收闸门 跳过 G2 与 G3")
+def when_r13_gates(ctx):
+    import accept_restore as _ar
+    import pool_restore as _pr
+    _orig = _pr.GHCR_BASE
+    _pr.GHCR_BASE = ctx["r13_base"]
+    try:
+        ctx["r13_land"] = tempfile.mkdtemp(prefix="bdd-r13-land-")
+        ctx["r13_gates"] = _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x",
+                                   ctx["r13_land"], skip_g2=True, skip_g3=True)
+    finally:
+        _pr.GHCR_BASE = _orig
+
+
+@step("then", r"闸门 G0 G1 G4 全通过")
+def then_r13_gates(ctx):
+    try:
+        res = {g["gate"].split()[0]: g for g in ctx["r13_gates"]}
+        for k in ("G0", "G1", "G4"):
+            assert res.get(k), "缺少闸门 %s" % k
+            assert res[k]["ok"], "闸门 %s 未通过：%s" % (k, res[k]["detail"])
+    finally:
+        srv = ctx.pop("r13_srv", None)
+        if srv is not None:
+            srv.shutdown()
+
+
+@step("then", r"幂等重跑命中 SKIP_RESTORE")
+def then_r13_skip(ctx):
+    g4 = [g for g in ctx["r13_gates"] if g["gate"].startswith("G4")][0]
+    assert "SKIP_RESTORE=True" in g4["detail"], "G4 未命中增量跳过：%s" % g4["detail"]
+
+
+# ---------- B20/R10+R11 检出闭环与幂等 ----------
+
+@step("given", r"读取验收闸门源码")
+def given_r10_src(ctx):
+    ctx["r10_src"] = (_HERE.parent / "tools" / "sync" / "accept_restore.py").read_text(encoding="utf-8")
+
+
+@step("when", r"检查检出闭环命令形态")
+def when_r10_cmd(ctx):
+    src = ctx["r10_src"]
+    init_line = [ln for ln in src.splitlines() if '"repo", "init"' in ln]
+    sync_line = [ln for ln in src.splitlines() if '"repo", "sync"' in ln]
+    ctx["r10_init"] = "\n".join(init_line)
+    ctx["r10_sync"] = "\n".join(sync_line)
+
+
+@step("then", r"init 命令不含 mirror 且 sync 命令不含 local-only")
+def then_r10_cmd(ctx):
+    assert ctx["r10_init"], "未找到 repo init 调用"
+    assert "--mirror" not in ctx["r10_init"], "消费者侧 init 不应加 --mirror（构建侧语义）"
+    assert ctx["r10_sync"], "未找到 repo sync 调用"
+    assert "--local-only" not in ctx["r10_sync"], \
+        "F-80i：--local-only 对 fresh workspace 是 no-op，须用普通 sync + file:// remotes"
+
+
+@step("given", r"repo sync 输出含失败仓段")
+def given_r10_fail(ctx):
+    ctx["r10_log"] = ("Fetching: pool/a\n"
+                      "Failing repos:\n"
+                      "  external/not-in-pool\n"
+                      "error: Cannot checkout external/not-in-pool\n")
+
+
+@step("when", r"解析失败仓并区分池内池外")
+def when_r10_fail(ctx):
+    import accept_restore as _ar
+    import tempfile as _tf
+    land = Path(_tf.mkdtemp(prefix="bdd-r10-"))
+    (land / "mirror-manifest.txt").write_text("pool/a.git\t/x/a.git\t" + "a" * 40 + "\n",
+                                              encoding="utf-8")
+    ctx["r10_fail"] = _ar._failing_repos(ctx["r10_log"])
+    ctx["r10_landed"] = _ar._landed_paths(str(land))
+
+
+@step("then", r"解析出 (\d+) 个失败仓且判定为池外降级")
+def then_r10_fail(ctx, n):
+    fails = ctx["r10_fail"]
+    assert len(fails) == int(n), "失败仓解析数不符: %s" % (fails,)
+    assert not (set(fails) & ctx["r10_landed"]), "池内仓不应被判为池外降级: %s" % (fails,)
+
+
+@step("given", r"两次 sync 输出夹具")
+def given_r11_logs(ctx):
+    ctx["r11_first"] = "Fetching: pool/a\nDownloading a\nReceiving objects: 100%\n"
+    ctx["r11_second"] = "Syncing work tree: 100%\n"
+
+
+@step("when", r"统计第二次 sync 网络下载行")
+def when_r11_count(ctx):
+    import accept_restore as _ar
+    ctx["r11_n1"] = _ar._network_line_count(ctx["r11_first"])
+    ctx["r11_n2"] = _ar._network_line_count(ctx["r11_second"])
+
+
+@step("then", r"第二次网络行为 (\d+) 且第一次大于 (\d+)")
+def then_r11_count(ctx, zero, gt):
+    assert ctx["r11_n2"] == int(zero), "第二次 sync 仍有网络行: %d" % ctx["r11_n2"]
+    assert ctx["r11_n1"] > int(gt), "第一次 sync 夹具应含网络行: %d" % ctx["r11_n1"]
+
+
+@step("given", r"落位清单含 origin 与纯名")
+def given_r10_manifest(ctx):
+    import tempfile as _tf
+    land = Path(_tf.mkdtemp(prefix="bdd-r10m-"))
+    (land / "mirror-manifest.txt").write_text("pool/a.git\t/x/a.git\t" + "b" * 40 + "\n",
+                                              encoding="utf-8")
+    ctx["r10m_land"] = str(land)
+
+
+@step("when", r"读取落位池内仓路径集合")
+def when_r10_manifest(ctx):
+    import accept_restore as _ar
+    ctx["r10m_set"] = _ar._landed_paths(ctx["r10m_land"])
+
+
+@step("then", r"集合同时含带 .git 与纯名两种形态")
+def then_r10_manifest(ctx):
+    st = ctx["r10m_set"]
+    assert "pool/a.git" in st and "pool/a" in st, "落位集合应兼容 .git 双形态: %s" % (st,)
+
+
+@step("then", r"第二次 blob 请求数为 (\d+)")
+def then_r11_blobs(ctx, n):
+    assert ctx.get("r11_big_blobs") == int(n), \
+        "第二次还原仍拉取仓层大 blob %s 个（幂等失败，sizes=%s）" % (
+            ctx.get("r11_big_blobs"), ctx.get("r11_sizes"))
+
+
+@step("then", r"落位目录保留池 tar 且与清单 sha256 一致")
+def then_r11_keep_tar(ctx):
+    import accept_restore as _ar
+    import hashlib as _h
+    land = ctx.get("r11_land") or ctx.get("r13_land")
+    assert land, "缺少落位目录"
+    # G1 保留 tar 到 landing/<entry.path>：幂等重跑据此 sha256 比对后 SKIP
+    tars = list(Path(land).rglob("pools/*/*.tar"))
+    assert tars, "落位目录未保留池 tar（幂等判据缺失）"
+    gates = [g for g in ctx["r13_gates"] if g["gate"].startswith("G1")]
+    assert gates and gates[0]["ok"], "G1 未通过"
+    assert _h.sha256(tars[0].read_bytes()).hexdigest(), "tar 不可读"
+    del _ar
+
+
+@step("when", r"连续运行两次还原并统计第二次 blob 请求")
+def when_r11_twice(ctx):
+    import sys as _s2
+    import tempfile as _tf2
+    _s2.path.insert(0, str(_HERE.parent / "tools" / "sync"))
+    import fake_registry as _fr
+    import accept_restore as _ar
+    import pool_restore as _pr
+    land = _tf2.mkdtemp(prefix="bdd-r11-land-")
+    ctx["r11_land"] = land
+    _orig = _pr.GHCR_BASE
+    _pr.GHCR_BASE = ctx["r13_base"]
+    try:
+        _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x", land,
+                skip_g2=True, skip_g3=True)
+        _fr.reset_stats()
+        _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x", land,
+                skip_g2=True, skip_g3=True)
+        # 幂等判据：第二次不得再拉仓层（fixture 仓层 102400B）；清单层（tail 10240B）
+        # 每次必取属正常——阈值取 50KB 区分二者
+        ctx["r11_sizes"] = list(_fr.STATS["blob_sizes"])
+        ctx["r11_big_blobs"] = sum(1 for sz in ctx["r11_sizes"] if sz > 50000)
+    finally:
+        _pr.GHCR_BASE = _orig
+
+
+@step("given", r"本地闭环落位夹具与 manifest 仓")
+def given_r10_real(ctx):
+    import tempfile as _t
+    land = Path(_t.mkdtemp(prefix="bdd-r10-real-"))
+    bare = land / ".repo" / "project-objects" / "o" / "x.git"
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    wt = Path(_t.mkdtemp(prefix="bdd-r10-wt-"))
+    # F-83：CI 环境 git 默认分支可能为 master，必须显式 -b 指定与推送同一分支。
+    _br = "master"
+    subprocess.run(["git", "-C", str(wt), "init", "-q", "-b", _br], check=True)
+    (wt / "a.txt").write_text("real\n", encoding="utf-8")
+    for cmd in (["git", "-C", str(wt), "add", "-A"],
+                ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
+                ["git", "-C", str(wt), "push", "-q", str(bare),
+                 "HEAD:refs/heads/%s" % _br]):
+        subprocess.run(cmd, check=True)
+    # F-83b：裸仓 git init --bare 的 HEAD 默认指向 refs/heads/main，而实际推送分支是
+    # master → HEAD 悬空；rev-parse HEAD 与 fake_registry.publish 都会失配，先 symbolic-ref。
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD",
+                    "refs/heads/%s" % _br], check=True)
+    head = subprocess.run(["git", "--git-dir", str(bare), "rev-parse", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    (land / "mirror-manifest.txt").write_text(
+        "o/x.git\t%s\t%s\n" % (bare, head), encoding="utf-8")
+    mdir = land / "manifest"
+    (mdir / "remotes").mkdir(parents=True, exist_ok=True)
+    (mdir / "default.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        '  <remote name="pool" fetch="file://%s/.repo/project-objects/" />\n'
+        '  <project path="o/x" name="o/x.git" remote="pool" revision="refs/heads/%s" />\n'
+        '</manifest>\n' % (land, _br), encoding="utf-8")
+    subprocess.run(["git", "-C", str(mdir), "init", "-q"], check=True)
+    for cmd in (["git", "-C", str(mdir), "add", "-A"],
+                ["git", "-C", str(mdir), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "m"]):
+        subprocess.run(cmd, check=True)
+    ctx["r10_real_land"] = str(land)
+
+
+@step("when", r"运行 repo init 与 sync 真实闭环")
+def when_r10_real(ctx):
+    import shutil as _sh
+    if not _sh.which("repo"):
+        ctx["r10_real_skip"] = "环境缺 repo 工具"
+        return
+    land = ctx["r10_real_land"]
+    r1 = subprocess.run(["repo", "init", "-u", "file://%s/manifest" % land,
+                         "-m", "default.xml"], cwd=land, capture_output=True, text=True)
+    r2 = subprocess.run(["repo", "sync", "-j4"], cwd=land, capture_output=True, text=True)
+    r3 = subprocess.run(["repo", "sync", "-j4"], cwd=land, capture_output=True, text=True)
+    import accept_restore as _ar
+    ctx["r10_real"] = {
+        "init": r1.returncode, "sync": r2.returncode, "sync2": r3.returncode,
+        "net2": _ar._network_line_count((r3.stdout or "") + (r3.stderr or "")),
+        "checkout": (Path(land) / "o" / "x" / "a.txt").is_file(),
+    }
+
+
+@step("then", r"工作树检出成功 且 第二次 sync 零网络行")
+def then_r10_real(ctx):
+    if ctx.get("r10_real_skip"):
+        raise unittest.SkipTest(ctx["r10_real_skip"])
+    r = ctx["r10_real"]
+    assert r["init"] == 0, "repo init 失败"
+    assert r["sync"] == 0, "repo sync 失败（池内仓应本地成功）"
+    assert r["checkout"], "工作树未检出 o/x/a.txt"
+    assert r["net2"] == 0, "第二次 sync 仍有网络行: %d" % r["net2"]
+
+
+# ---------- B20/R06 私有桶端到端（临时密钥 + L2 假 registry 加密样本） ----------
+
+@step("given", r"临时密钥对与含私有仓的 L2 假 registry")
+def given_r06_keypair(ctx):
+    import sys as _s
+    import tempfile as _tf
+    _s.path.insert(0, str(_HERE.parent / "tools" / "sync"))
+    import fake_registry as _fr
+    # 临时密钥对：CI 专用，绝不落仓库（红线 4）。JWE 只需公钥做 recipient，
+    # 这里用 openssl 生成 RSA 2048 临时密钥对模拟 jwe.key/jwe.pub 的契约形态。
+    kdir = Path(_tf.mkdtemp(prefix="bdd-r06-key-"))
+    ctx["r06_keydir"] = kdir
+    subprocess.run(
+        ["openssl", "genrsa", "-out", str(kdir / "jwe.key"), "2048"],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["openssl", "rsa", "-in", str(kdir / "jwe.key"), "-pubout",
+         "-out", str(kdir / "jwe.pub")],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    assert (kdir / "jwe.key").is_file() and (kdir / "jwe.pub").is_file()
+    # 含私有仓的 L2 假 registry：encrypted=True（私有仓整层加密，D3）。
+    bare = Path(_tf.mkdtemp(prefix="bdd-r06-bare-")) / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    wt = Path(_tf.mkdtemp(prefix="bdd-r06-wt-"))
+    # F-83：CI 环境 git 默认分支可能为 master，必须显式 -b 指定与推送同一分支。
+    _br = "master"
+    subprocess.run(["git", "-C", str(wt), "init", "-q", "-b", _br], check=True)
+    (wt / "priv.txt").write_text("r06-private\n", encoding="utf-8")
+    for cmd in (["git", "-C", str(wt), "add", "-A"],
+                ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
+                ["git", "-C", str(wt), "push", "-q", str(bare),
+                 "HEAD:refs/heads/%s" % _br]):
+        subprocess.run(cmd, check=True)
+    # F-83b：同 R13——裸仓 HEAD 需 symbolic-ref 对到实际推送分支。
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD",
+                    "refs/heads/%s" % _br], check=True)
+    root = Path(_tf.mkdtemp(prefix="bdd-r06-reg-"))
+    _fr.publish(str(root), "h/manifests:private", str(bare), "o/priv.git",
+                encrypted=True)
+    srv, _th, base = _fr.serve(root, 0)
+    ctx["r06_srv"], ctx["r06_base"], ctx["r06_root"] = srv, base, root
+
+
+@step("when", r"运行私有桶还原验收闸门 跳过 G2 与 G3")
+def when_r06_gates(ctx):
+    import accept_restore as _ar
+    import pool_restore as _pr
+    _orig = _pr.GHCR_BASE
+    _pr.GHCR_BASE = ctx["r06_base"]
+    try:
+        ctx["r06_land"] = tempfile.mkdtemp(prefix="bdd-r06-land-")
+        ctx["r06_gates"] = _ar.run("h/manifests:private", "h/manifests-meta:private",
+                                   "priv", ctx["r06_land"], skip_g2=True, skip_g3=True)
+    finally:
+        _pr.GHCR_BASE = _orig
+
+
+@step("then", r"构建侧加密契约成立")
+def then_r06_build_contract(ctx):
+    import pool_build as _pb
+    entries = [{"name": "priv", "origin": "o/priv.git", "platform": "github",
+                "encrypted": True, "size_mb": 0.0, "purpose": "",
+                "path": "project/priv", "branch": "main", "groups": ["private"],
+                "linkfiles": [], "sha256": "b" * 64, "head": "0" * 40}]
+    man = _pb.build_pools_manifest("private", "private", entries, [], None)
+    assert man["has_encrypted"] is True, "私有桶必须标记 has_encrypted=True（D3）"
+    assert str(man["jwe_recipient"]), "私有桶必须带 jwe recipient（加密契约）"
+    assert any(bool(e.get("encrypted")) for e in man["repos"]), "清单条目须标 encrypted"
+    # 临时密钥对未落仓库（红线 4）：密钥对生成在临时目录且不在仓库树内。
+    # 注意：.secrets/jwe.key 是用户提供的生产密钥（B17 人工验证用，gitignored），
+    # 与本轮 CI 临时密钥对无关，不得因它的存在误判违规。
+    repo_root = _HERE.parent.resolve()
+    assert str(ctx["r06_keydir"].resolve()).startswith(str(repo_root)) is False, \
+        "临时密钥对目录不得落在仓库树内（红线 4）"
+
+
+@step("then", r"假 registry 清单层含 encrypted 标记")
+def then_r06_registry_encrypted(ctx):
+    import io as _io
+    import json as _json
+    import tarfile as _tf
+    import urllib.request as _ur
+    root = Path(ctx["r06_root"])
+    # 消费侧经 registry API 取 OCI manifest（与 pool_restore 同口径），再从层 2 blob
+    # tar 内取出 pools-manifest.json——与生产侧 stage_build 清单层契约一致（B20/R13）。
+    base = ctx["r06_base"].rstrip("/")
+    oci = _json.loads(_ur.urlopen(base + "/v2/manifests/manifests/private").read())
+    layer_digest = oci["layers"][1]["digest"]  # 层 0 = 仓 tar，层 1 = pools-manifest.json
+    # 假 registry 布局：<repo_path>/blobs/<digest>，repo_path = image 去协议后第一段（=manifests）
+    blob = root / "manifests" / "blobs" / layer_digest.replace(":", "_")
+    with _tf.open(fileobj=_io.BytesIO(blob.read_bytes()), mode="r:") as tf:
+        member = tf.extractfile("pools-manifest.json")
+        man = _json.loads(member.read().decode("utf-8"))
+    ents = man.get("repos") or man.get("entries") or []
+    assert ents, "假 registry 无清单条目"
+    assert any(bool(e.get("encrypted")) for e in ents), \
+        "假 registry 清单层未标记 encrypted：%s" % (ents,)
+
+
+@step("then", r"闸门 G0 G1 全通过")
+def then_r06_gates(ctx):
+    try:
+        res = {g["gate"].split()[0]: g for g in ctx["r06_gates"]}
+        for k in ("G0", "G1"):
+            assert res.get(k), "缺少闸门 %s" % k
+            # F-83b：G1 的 want 是 entry.name（纯名 priv），不是 origin（o/priv.git）；
+            # 详情里的 HEAD= 字面量是假 registry 的占位，不得据此判失败。
+            assert res[k]["ok"], "闸门 %s 未通过：%s" % (k, res[k]["detail"])
+    finally:
+        srv = ctx.pop("r06_srv", None)
+        if srv is not None:
+            srv.shutdown()

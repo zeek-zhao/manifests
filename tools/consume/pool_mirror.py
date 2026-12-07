@@ -43,7 +43,6 @@ import os
 import shutil
 import sys
 
-UNKNOWN_REPO_MB = 500  # B18/P0-2：体积未知仓的保守单仓估计（MB）
 import tarfile
 import tempfile
 from datetime import datetime
@@ -53,7 +52,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_manifest import render_manifest
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
-from pool_registry import PoolError  # P2-8 领域异常基类
+from pool_registry import PoolError, DiskError  # B20/R07 领域异常  # P2-8 领域异常基类
+
 from pool_config import GHCR_BASE, OWNER, REPO_SYNC_J, MIRROR_JOBS, DECODER as DEFAULT_DECODER  # 下载/解密/对账唯一实现
 
 
@@ -70,45 +70,6 @@ def project_objects_path(root, origin):
     if not origin.endswith(".git"):
         raise ValueError("origin 必须是 owner/repo.git：%s" % origin)
     return str(Path(root) / PROJECT_OBJECTS / origin)
-
-
-def precheck_disk_space(root, entries, factor=4.0):
-    """B13/P1-1 + B18/P0-2：落位前磁盘水位门禁（做实版）。
-
-    体积取值优先级（显式字段判断，禁止混算）：
-      size_bytes（OCI blob 字节）> size_mb / 仓库大小(MB) / size（MB）。
-    三者全缺 →「未知仓」：按 UNKNOWN_REPO_MB（500MB）保守计入并计数，
-    禁止按 0 放行（rk 组实测 677MB 裸仓展开 2.8G ≈ 4.1 倍，故 factor 默认 4.0，
-    覆盖 tar 临时文件 + 裸仓 packfile 膨胀）。下载前执行，不足提前阻断 rc=9。
-    返回 (ok, need_bytes, avail_bytes, detail)。"""
-    total_mb = 0.0
-    unknown = 0
-    for e in entries or []:
-        if e.get("size_bytes"):
-            try:
-                total_mb += float(e["size_bytes"]) / (1024 * 1024)
-                continue
-            except (TypeError, ValueError):
-                pass
-        mb = e.get("size_mb") or e.get("仓库大小(MB)") or e.get("size")
-        try:
-            total_mb += float(mb) if mb else 0.0
-        except (TypeError, ValueError):
-            mb = None
-        if not mb:
-            unknown += 1
-            total_mb += UNKNOWN_REPO_MB
-    need = int(total_mb * 1024 * 1024 * factor)
-    try:
-        avail = shutil.disk_usage(str(root)).free
-    except OSError:
-        return True, need, 0, "无法读取磁盘可用空间（跳过水位门禁）"
-    ok = avail >= need
-    detail = ("需要 %.2f GB（含 %.1f 倍膨胀，未知体积仓 %d 个按 %dMB/仓保守计入），可用 %.2f GB；"
-              % (need / (1024 ** 3), factor, unknown, UNKNOWN_REPO_MB, avail / (1024 ** 3)))
-    if not ok:
-        detail += "建议换 --landing-root 到大盘或清理空间"
-    return ok, need, avail, detail
 
 
 def route_by_image(image_to_repos):
@@ -320,7 +281,7 @@ def _disk_free_kb(path):
 
 
 def disk_precheck(path, min_free_mb, what):
-    """B17/P1-3：落位磁盘水位预检。不足抛 PoolError（消息含 rc=9 语义与处置指引）。
+    """B17/P1-3 + B20/R07：落位磁盘水位预检。不足抛 DiskError（→ rc=9）。
     min_free_mb<=0 关闭；df 不可用时静默放行（预检是尽力而为，不阻塞离线环境）。"""
     if min_free_mb <= 0:
         return
@@ -329,11 +290,27 @@ def disk_precheck(path, min_free_mb, what):
         return
     need_kb = min_free_mb << 10
     if free_kb < need_kb:
-        raise PoolError(
+        raise DiskError(
             "MIRROR_ENOSPC_PRE %s：磁盘可用 %.1fGB，低于水位 %.1fGB（落位解压峰值约为"
             " 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑"
             "（已落位仓 PoolState 命中自动续做）。退出码 rc=9。" %
             (what, free_kb / (1 << 20), min_free_mb / 1024.0))
+
+
+def bucket_name_of(ref):
+    """桶名归一（R09 回执键）：ghcr.io/o/manifests:tools → tools（桶名在 tag 位）。
+
+    与 orchestrator plan 的 image 键同构；空/异常输入回退 "pool"。"""
+    ref = str(ref or "").strip()
+    if not ref:
+        return "pool"
+    seg = ref.rsplit("/", 1)[-1]
+    # 池镜像引用形如 ghcr.io/<owner>/manifests:<桶>——桶名在 tag 位，不是仓名
+    name = seg.split(":", 1)[1] if ":" in seg else seg
+    name = name.split("@", 1)[0].strip()
+    if name.startswith("manifests-"):
+        name = name[len("manifests-"):]
+    return name or "pool"
 
 
 def main(argv=None):
@@ -420,11 +397,10 @@ def main(argv=None):
         state = PoolState(json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else None)
     finally:
         os.umask(old_umask)
-    # B13/P1-1：落位前磁盘水位预检（entry 带 size 时生效；无 size 不误阻断）。
-    _disk_ok, _need, _avail, _disk_detail = precheck_disk_space(root, list(by_origin.values()))
-    print("DISK_PRECHECK: %s" % _disk_detail, flush=True)
-    if not _disk_ok:
-        raise PoolError("磁盘水位门禁失败：%s" % _disk_detail)
+    # B20/R01：不做体积估算（Excel 三体积列已删）——落位前只校验最低可用空间闸门；
+    # 真实空间不足由落位过程实测触发 DiskError → rc=9（含续做指引）。
+    _min_free = int(getattr(args, "min_free_mb", 2048) or 0)
+    disk_precheck(root, _min_free, "落位前最低可用空间")
 
     work = tempfile.mkdtemp(prefix="pool-mirror-work-")
     done, reused, failed = [], [], []
@@ -563,6 +539,25 @@ def main(argv=None):
         print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
               % (xml_out, fetch_base))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
+        # B20/R09：桶级回执（orchestrator 据此判定「全成才算完成」）。
+        # pool_origins = 本桶池内容（构建侧降级仓不在其中 → 只 WARN 不阻断事务）。
+        # F-82：桶名归一（回执键须与 plan 的 image 键同构，否则 R09 强校验恒跳过）
+        _bucket_name = bucket_name_of(args.image or (args.images or "").split(",")[0])
+        _report = {
+            "image": _bucket_name,
+            "pool_origins": sorted(by_origin),
+            "landed": sorted([r["origin"] for r in (done + reused) if r]),
+            "failed": sorted([f[0] for f in failed if f]),
+        }
+        try:
+            _rp = root / (".pool-bucket-%s.json" % _bucket_name)
+            _rp.write_text(json.dumps(_report, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+            print("桶回执 -> %s（池内 %d，落位 %d，失败 %d）"
+                  % (_rp, len(_report["pool_origins"]), len(_report["landed"]),
+                     len(_report["failed"])))
+        except OSError as exc:
+            print("warn: 桶回执写入失败（R09 强校验将跳过）：%s" % exc, file=sys.stderr)
         # B17/F-81h：解码类失败独立明细——dec-err.log 尾部随 MIRROR_SKIP 打出
         #（runner 沙箱 /tmp 不可回查，错误必须进 stdout 才可诊断）
         if _decode_fails:
@@ -582,9 +577,12 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
+    except DiskError as exc:
+        # B20/R07：磁盘类领域异常 → rc=9（区别于网络/数据/密钥失败）
+        print("error: %s" % exc, file=sys.stderr)
+        raise SystemExit(9)
     except PoolError as exc:
         msg = str(exc)
         print("error: %s" % msg, file=sys.stderr)
-        # B17/P1-3：磁盘水位类失败独立 rc=9（区别于网络/数据/密钥失败），
-        # installer/e2e 可据此给出专项处置指引。
+        # B17/P1-3 兼容：消息含 ENOSPC 的历史路径仍归 rc=9
         raise SystemExit(9 if "ENOSPC" in msg else 1)

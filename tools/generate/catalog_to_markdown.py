@@ -30,14 +30,13 @@ ROOT = _ROOT
 # 保证 docs/ 根下活跃人工文档恰为 5 份。
 OUT = ROOT / "docs" / "90-archive" / "catalog.md"
 
-CLASSIFY_COLUMNS = ["path", "标签分类", "仓库属性", "description", "suggested_action"]
-DETAIL_COLUMNS = ["path", "name", "branch", "topic", "language", "platform", "groups", "仓库大小(MB)"]
+CLASSIFY_COLUMNS = ["path", "标签分类", "仓库属性", "description"]
+DETAIL_COLUMNS = ["path", "name", "branch", "topic", "platform", "groups"]
 HEADER = {
     "path": "path", "标签分类": "标签分类", "仓库属性": "仓库属性",
-    "description": "描述", "suggested_action": "建议动作",
+    "description": "描述",
     "name": "name", "branch": "branch", "topic": "topic",
-    "language": "language", "platform": "platform", "groups": "groups",
-    "仓库大小(MB)": "大小(MB)",
+    "platform": "platform", "groups": "groups",
 }
 
 

@@ -766,6 +766,13 @@ if [ "$_orch_rc" -ne 0 ]; then
       "处置：换大盘目录重跑（安装器选自定义落位目录），或清理空间后重跑；" \
       "原始错误（.orch.err 末 8 行）：$(tail -8 "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null)"
   fi
+  if [ "$_orch_rc" -eq 10 ]; then
+    # B20/R08：单仓超上限 / big-* 桶多仓——尺寸约束，人工处置（不重试、不自动拆桶）。
+    fail 7 "构建/落位尺寸约束违规（rc=10）：单仓实测超过上限或 big-* 桶含多仓" \
+      "处置：在 Excel image 列把超限仓写成 big-<仓名>（唯一例外桶，仅 1 仓）后重新生成快照；" \
+      "或把该仓从池中移出。阈值见 config/config.yaml thresholds.repo_max_gb（默认 8GB）。" \
+      "原始错误（.orch.err 末 8 行）：$(tail -8 "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null)"
+  fi
   fail 7 "orchestrator plan→apply→verify 未通过（落位/校验失败，rc=$_orch_rc；未写清单，磁盘无脏清单）" \
     "原始错误（.orch.err 末 8 行）：" \
     "$(tail -8 "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null)"

@@ -31,10 +31,10 @@ retention:
   keep_versions: 2                 # D13：只保留最新 2 个版本，stable 始终指向最新
 
 thresholds:
-  # B1 起：镜像桶 >image_split_gb → 摘出最大仓独立成 <image>-<repo> 镜像；
-  # 单仓本身超限 → 全量克隆独立镜像（规则例外，允许超阈值）。
-  image_split_gb: 5                 # 镜像桶拆分阈值（GB）
-  # B7-5：big_repo_mb 已删除（旧 -big 浅仓阈值语义被 D7 取代，D8 禁用 --depth）
+  # B20/R08：D7/D8 自动拆桶退役——桶体积只告警；单仓硬上限人工归 big-<仓名> 例外桶。
+  image_split_gb: 8                 # 桶体积告警阈值（GB，仅告警不自动拆）
+  repo_max_gb: 8                    # B20/R08：单仓硬上限（GB），超限构建报错 rc=10（big-* 桶豁免）
+  # B7-5/B20：旧大仓浅克隆阈值与 D7 自动拆桶均已退役（B20/R08 改为单仓硬上限）
 
 concurrency:
   restore_jobs: 4                  # 多仓还原并行度（--jobs 默认）
@@ -64,7 +64,7 @@ lists:
     - vue
     - zeek                          # B7-2/D5：owner 组（普通组，不索要 PAT）
   # B2/D13：unpublished_groups 已删除——verify-images 改为矩阵内镜像必须存在，缺失即 fail。
-  # B7-5：big_repos 已删除（旧 500MB 大仓白名单语义被 D7 桶拆分取代）。
+  # B7-5/B20：旧大仓白名单与 D7 自动拆桶均已退役（B20/R08 改为单仓硬上限 repo_max_gb）。
   # §1：确认不存在的仓（github.com + gitee.com 双 404），已从 Excel 移除，此处留档不参与构建。
   excluded:
     - name: AllOpenOS/linux0.11_note.git
@@ -112,7 +112,7 @@ credentials:                        # 只写环境变量名，不写任何密钥
 manifest_gen:
   # self_owner / use_proxy_https / quickstart_remote 的实际值来自 Excel snapshot 的 config 表，
   # 不在本 YAML 重复声明（避免死配置误导）；仅 data_start_row 由本模块消费。
-  data_start_row: 3
+  data_start_row: 2   # B20/R15：字段说明已迁到独立「字段说明」sheet，数据从第 2 行起
 
 kit:
   # P1：kit 打包清单唯一权威源。consumer-kit.yml 从本清单生成 cp / checksums / Dockerfile COPY，

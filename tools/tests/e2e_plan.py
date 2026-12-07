@@ -48,12 +48,8 @@ def build_plan(images, snapshot=None, max_mb=MAX_MB):
     closure_images = sorted({str(r.get("image") or "").strip() for r in closure})
 
     total_mb = 0.0
-    for r in closure:
-        v = r.get("仓库大小(MB)")
-        try:
-            total_mb += float(v) if v is not None else 0.0
-        except (TypeError, ValueError):
-            pass
+    # B20/R15：仓库大小(MB) 列已从快照退役，总体积恒为 0（体积由构建期
+    # pool_build._du_mb 实测，R08）——此处只保留键，不再从快照读体积。
     return {
         "images": closure_images or sorted(targets),   # build 用闭包桶（P0-4 核心）
         "target_images": sorted(targets),

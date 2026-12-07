@@ -8,9 +8,9 @@ obsidian multi-branch checkout are never touched):
   2. platform      <- github (rows already on another platform are skipped, K5)
   3. description   <- GitHub API description
   4. 仓库属性    <- GitHub API visibility 原值（public/private，TSK-009 起英文值域）
-  5. 仓库大小(MB) <- GitHub API size/1024（MB 保留 1 位小数，TSK-013 起单位统一 MB）
   5. (protocol column removed in TSK-015; all remotes are https-only)
   6. path          <- project/<repo> when empty
+  # B20/R15：仓库大小(MB) 列已从 Excel 退役（构建期 pool_build._du_mb 实测，R08）。
   + repos that disappeared upstream get their row DELETED (TSK-011: the
     authenticated /user/repos listing is the single source of truth; gitee/
     gitlab/yoctoproject rows are outside this comparison), new upstream
@@ -167,11 +167,7 @@ def main() -> int:
         if str(ws.cell(row=r, column=col["仓库属性"]).value or "").strip() != visibility:
             ws.cell(row=r, column=col["仓库属性"]).value = visibility
             row_changes.append(f"仓库属性={visibility}")
-        api_size = repo.get("size")
-        mb_value = round(api_size / 1024, 1) if api_size is not None else None
-        if mb_value is not None and str(ws.cell(row=r, column=col["仓库大小(MB)"]).value or "").strip() != str(mb_value):
-            ws.cell(row=r, column=col["仓库大小(MB)"]).value = mb_value
-            row_changes.append(f"仓库大小(MB)={mb_value}")
+        # B20/R15：仓库大小(MB) 列已从 Excel 退役（构建期 pool_build._du_mb 实测，R08）。
         if not str(ws.cell(row=r, column=col["path"]).value or "").strip():
             ws.cell(row=r, column=col["path"]).value = "project/" + name[len(prefix):].removesuffix(".git")
             row_changes.append("path 补全")
@@ -190,7 +186,7 @@ def main() -> int:
             "platform": "github",
             "description": repo.get("description") or "",
             "仓库属性": "private" if (repo.get("visibility") == "private" or repo.get("private")) else "public",
-            "仓库大小(MB)": round(repo["size"] / 1024, 1) if repo.get("size") is not None else None,
+            # B20/R15：仓库大小(MB) 列已退役，新增行不再写体积。
         }
         for key, value in defaults.items():
             if key in col:

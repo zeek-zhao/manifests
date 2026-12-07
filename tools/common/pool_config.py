@@ -54,8 +54,12 @@ IMAGE_REPO = "ghcr.io/" + OWNER + "/manifests"  # F1：统一由 owner 派生，
 KEEP_VERSIONS = int(_g("retention", "keep_versions", 3))     # cleanup_history 每组保留版本数（用户拍板：keep=3）
 
 # --- 阈值 / 并发 / 退避（C-3：集中出处）---
-# B7-5：BIG_REPO_MB 已删除（旧 500MB 浅仓阈值语义被 D7 取代）
-IMAGE_SPLIT_GB = float(_g("thresholds", "image_split_gb", 5.0))   # D7/D8：镜像桶拆分阈值（GB）
+# B7-5/B20：旧大仓浅克隆阈值与 D7 自动拆桶均已退役（B20/R08 改为单仓硬上限）
+IMAGE_SPLIT_GB = float(_g("thresholds", "image_split_gb", 8.0))   # B20/R08：桶体积告警阈值（GB，仅告警）
+# B20/R08：单仓硬上限（GB）——构建侧实测超限即报错（rc=10），人工决定是否移入 big-<仓名> 桶。
+REPO_MAX_GB = float(_g("thresholds", "repo_max_gb", 8.0))
+# B20/R08：人工例外桶前缀（该前缀桶豁免单仓上限，且只允许 1 仓）。
+BIG_PREFIX = "big-"
 RESTORE_JOBS = int(_g("concurrency", "restore_jobs", 4))
 MIRROR_JOBS = int(_g("concurrency", "mirror_jobs", 4))
 REPO_SYNC_J = int(_g("concurrency", "repo_sync_j", 4))

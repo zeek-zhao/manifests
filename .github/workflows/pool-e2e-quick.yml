@@ -1,9 +1,9 @@
-# e2e-smoke.yml — 每日端到端冒烟（Q3：单条基准全链，消费链只走 registry API）
+# pool-e2e-quick.yml — 每日端到端冒烟（Q3：单条基准全链，消费链只走 registry API）
 # 目的：跑一条 installer 全链——kit 解包 → 工具链完整性 → 还原对账 → 增量更新 →
 # mirror 复用落位 → 密钥校验失败路径。Q4：消费侧全程经 registry API（kit_pull.py），
 # 消费链统一经 registry API（kit_pull.py）。
 # H1 审计约束：JWE 私钥不进 CI——密钥校验只验证失败路径文案；加密还原抽验由持私钥方本地季度演练承担。
-name: e2e-smoke
+name: pool-e2e-quick
 
 on:
   schedule:
@@ -84,7 +84,7 @@ jobs:
       - name: 巡检报告
         if: always()
         run: |
-          echo "== e2e-smoke 汇总 =="
+          echo "== pool-e2e-quick 汇总 =="
           echo "还原: $(test -d /tmp/drill/projects/weidongshan/esp32_100ask_project.git && echo OK || echo '（已移入 mirror）')"
           echo "落位: $(test -d /tmp/mirror/zeek-zhao/product-sample.git && echo OK || echo N/A)"
           echo "增量: $(grep -c SKIP_RESTORE /tmp/skip.log 2>/dev/null || echo 0) 次命中；复用: $(grep -c SKIP_MIRROR /tmp/mirror2.log 2>/dev/null || echo 0) 次命中"

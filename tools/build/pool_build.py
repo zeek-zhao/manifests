@@ -52,12 +52,13 @@ from collections import defaultdict
 from pathlib import Path
 
 from pool_registry import PoolError as _PoolError  # P2-8 领域异常基类
-from pool_registry import pure_name, validate_pools_manifest  # P2-6 命名口径 / P1-3 schema 校验
+from pool_registry import (pure_name, is_big_image, assert_repo_within_limit,  # noqa: F401
+                           assert_big_bucket, RepoLimitError, validate_pools_manifest)  # P2-6 / P1-3 / B20-R08
 
 from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BUILD_CTX,
                          JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH,
                          lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name,
-                         IMAGE_SPLIT_GB)
+                         IMAGE_SPLIT_GB, REPO_MAX_GB)
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json  # P1-1 共享层（F-57 修复漏 import）
 
 
@@ -130,8 +131,8 @@ def clone_url_with_auth(url, platform, tok):
 def load_group(snapshot_path, group):
     """读快照取组内条目；返回 (池内条目, 超大条目=恒空)。encrypted = 仓库属性==private。
 
-    B18/P1-5：组模式与 image 模式统一——超大仓不再在组内按体积分流（D3 决策已退役），
-    统一由 split_oversized_bucket（D7 桶拆分）接管；oversized 恒空仅为兼容旧调用方签名。
+    B18/P1-5 + B20/R08：组模式与 image 模式统一——组内不按体积分流（D3 退役），
+    构建侧也不再自动拆桶（D7 退役，超阈值仅告警）；oversized 恒空仅为兼容旧调用方签名。
     """
     data = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
     pools = []
@@ -141,17 +142,14 @@ def load_group(snapshot_path, group):
             groups = ",".join(str(x) for x in groups)
         if group not in [g.strip() for g in str(groups).split(",") if g.strip()]:
             continue
-        size = r.get("仓库大小(MB)")
-        try:
-            size = float(size)
-        except (TypeError, ValueError):
-            size = 0.0
+        # B20/R15：仓库大小(MB) 列已从快照退役；size_mb 由 stage_fetch 的
+        # _du_mb 实测覆写（R08），此处占位 0.0。
         item = {
             "name": pure_name(r),
             "origin": str(r.get("name") or "").strip(),
             "platform": r.get("platform", "github"),
             "encrypted": str(r.get("仓库属性", "")).strip() == "private",
-            "size_mb": size,
+            "size_mb": 0.0,
             "purpose": str(r.get("purpose") or "").strip(),  # M23：用途随 manifest 分发
             # 审计 P0-2：语义检出路径/分支/组/linkfiles 随池分发（还原侧 XML 与主仓语义一致）
             "path": str(r.get("path") or "").strip(),
@@ -180,18 +178,15 @@ def load_group(snapshot_path, group):
 
 def _entry_from_row(r, image):
     """快照行 → 池条目（origin 为主键；name 用纯名作 tar 内文件名）。"""
-    size = r.get("仓库大小(MB)")
-    try:
-        size = float(size)
-    except (TypeError, ValueError):
-        size = 0.0
+    # B20/R15：仓库大小(MB) 列已从快照退役；size_mb 由 stage_fetch 的
+    # _du_mb 实测覆写（R08），此处占位 0.0。
     return {
         "name": pure_name(r),
         "origin": str(r.get("name") or "").strip(),  # 全链主键（B0）
         "image": image,
         "platform": r.get("platform", "github"),
         "encrypted": str(r.get("仓库属性", "")).strip() == "private",
-        "size_mb": size,
+        "size_mb": 0.0,  # B20/R15：体积列已退役，stage_fetch 的 _du_mb 实测覆写（R08）
         "purpose": str(r.get("purpose") or "").strip(),
         "path": str(r.get("path") or "").strip(),
         "branch": str(r.get("branch") or "").strip(),
@@ -270,30 +265,16 @@ def should_skip_bucket(prev_key, cur_key):
     return bool(prev_key) and prev_key == cur_key
 
 
-def split_oversized_bucket(entries, threshold_gb, measured_mb=None):
-    """B1.5/D7：桶体积>阈值 → 摘出最大仓独立成镜像；单仓超限则全量例外（D8/E7/E8）。
-
-    measured_mb: {origin: 实测 MB}（裸仓实测优先）；缺省用条目 size_mb 估值。
-    返回 (rest, split_out)：split_out 为 [{"entry":e, "reason":str, "standalone":bool}]。
-    """
-    total = 0.0
-    mb = measured_mb or {}
-    for e in entries:
-        total += mb.get(e["origin"], e.get("size_mb", 0.0) or 0.0)
-    limit = threshold_gb * 1024
-    if total <= limit or not entries:
-        return entries, []
-    biggest = max(entries, key=lambda e: mb.get(e["origin"], e.get("size_mb", 0.0) or 0.0))
-    biggest_mb = mb.get(biggest["origin"], biggest.get("size_mb", 0.0) or 0.0)
-    rest = [e for e in entries if e["origin"] != biggest["origin"]]
-    standalone = biggest_mb > limit
-    reason = ("单仓 %.1fMB 超限，全量独立镜像（D8 例外，允许>%.0fGB）"
-              % (biggest_mb, threshold_gb)) if standalone else \
-             ("桶 %.1fMB 超限，摘最大仓 %s 独立（D7）" % (total, biggest["name"]))
-    return rest, [{"entry": biggest, "reason": reason, "standalone": standalone}]
-
-
 # ---------------------------------------------------------------- fetch
+
+def _du_mb(path):
+    """B20/R08：裸仓实测体积（MB，du -sm 块占用，向上取整）——单仓上限与桶体积告警的唯一口径。"""
+    try:
+        out = sh(["du", "-sm", str(path)], capture=True).strip().split()
+        return float(out[0]) if out else 0.0
+    except (OSError, ValueError, RuntimeError):
+        return 0.0
+
 
 def _head_of(bare, name):
     """B16/F-65：head 提取+硬校验——非 40 位 hex（如悬空 HEAD 字面量 'HEAD'）直接报错不入池。"""
@@ -399,6 +380,12 @@ def stage_fetch(args, entries):
                 skipped.append({"name": ent["name"], "url": url, "reason": err})
                 continue
             head = _head_of(bare, ent["name"])
+            # B20/R08：实测体积入条目（后续桶体积告警/清单都用实测，不再用 Excel 估值）。
+            ent["size_mb"] = _du_mb(bare)
+            ent["size_mb_measured"] = True
+            # B20/R08：单仓硬上限——big-* 例外桶豁免；超限即报错（rc=10），不静默跳过。
+            if not is_big_image(ent.get("image") or args.group):
+                assert_repo_within_limit(ent["name"], ent["size_mb"], REPO_MAX_GB)
             # F-65：_head_of 内含硬校验——非 40 位 hex（如悬空 HEAD 字面量）直接报错不入池。
             # B6/E12：子模块仓告警——子模块引用不随单仓 tar 自动拉取，显式告警不静默失败。
             subs = detect_submodules(bare)
@@ -974,8 +961,6 @@ def main(argv=None):
     p.add_argument("--ctx", default=BUILD_CTX)
     p.add_argument("--tag", default=DEFAULT_TAG, help="日期 tag（缺省 UTC 当日）")
     p.add_argument("--jwe-pub", default=JWE_PUBLIC_KEY)
-    p.add_argument("--big-mb", type=float, default=IMAGE_SPLIT_GB * 1024,
-                   help="桶拆分阈值（D7，config.yaml image_split_gb × 1024，默认 %.0f MB）" % (IMAGE_SPLIT_GB * 1024))
     p.add_argument("--stage", default="all", help=",".join(STAGES) + " 或 all")
     p.add_argument("--ctr-enc", default=CTR_ENC)
     p.add_argument("--address", default=CONTAINERD_SOCKET)
@@ -987,24 +972,14 @@ def main(argv=None):
     # B1/B2：所有 stage 的 ctx 子目录与 tag 维度统一用 dim（image 名），
     # 避免 image 模式下 args.group=None 导致 out/pool/None。
     args.group = dim
-    oversized = []
     if args.image:
         # B1/D6：按 image 列分桶；同 origin 多行只打一份 tar（多 path 记 dup_paths）。
         entries, _dup_paths = load_image(args.snapshot, args.image)
-        # B1.5/D7：桶体积超阈值 → 摘最大仓独立镜像（裸仓实测优先，此处先按估值）。
-        entries, split_out = split_oversized_bucket(entries, IMAGE_SPLIT_GB)
-        for so in split_out:
-            oversized.append({"name": so["entry"]["name"],
-                              "size_mb": so["entry"].get("size_mb", 0),
-                              "reason": so["reason"]})
     else:
-        # B18/P1-5：组模式与 image 模式统一走 D7 桶拆分（组内不再按体积分流）。
         entries, _ = load_group(args.snapshot, args.group)
-        entries, split_out = split_oversized_bucket(entries, IMAGE_SPLIT_GB)
-        for so in split_out:
-            oversized.append({"name": so["entry"]["name"],
-                              "size_mb": so["entry"].get("size_mb", 0),
-                              "reason": so["reason"]})
+    # B20/R08：构建侧不再自动拆桶（D7 退役）——桶超阈值只告警，由人工决定是否拆；
+    # big-* 例外桶只允许 1 仓（单仓超上限的人工隔离桶）。
+    assert_big_bucket(dim, entries)
     if not entries and args.stage in ("all", "fetch", "build"):
         raise RuntimeError("%s %s 无条目" % ("image" if args.image else "组", dim))
     refs = tags_for(dim, args.tag)
@@ -1018,8 +993,15 @@ def main(argv=None):
         if s == "fetch":
             heads, skipped, fetched = stage_fetch(args, entries)
             entries = fetched  # 降级跳过的仓不进后续 build/encrypt/push
-            for ent in oversized:
-                print("  跳过超大仓 %s（%.1fMB）：%s" % (ent["name"], ent["size_mb"], ent["reason"]))
+            # B20/R08：桶体积实测告警（仅告警，不阻断、不自动拆桶）。
+            _total_mb = sum(float(e.get("size_mb") or 0) for e in entries)
+            if _total_mb > IMAGE_SPLIT_GB * 1024:
+                print("  警告[B20/R08] 桶 %s 实测 %.2fGB 超过告警阈值 %.0fGB——"
+                      "构建继续；如需拆桶请在 Excel image 列人工指定"
+                      % (dim, _total_mb / 1024.0, IMAGE_SPLIT_GB), file=sys.stderr)
+            else:
+                print("  桶体积 %s 实测 %.2fGB（阈值 %.0fGB）"
+                      % (dim, _total_mb / 1024.0, IMAGE_SPLIT_GB))
         elif s == "build":
             stage_build(args, entries, image)
         elif s == "encrypt":
@@ -1121,7 +1103,7 @@ def prune_stale_tags(group, keep=3, pat=None, repo=None):
 
 # B7-5：旧「大仓独立镜像（浅仓）」实现 big_whitelist/big_tags/big_manifest_entry/
 # big_build 已删除——D7 桶拆分（>5GB 摘最大仓、全量克隆）+ D8 禁用浅仓已取代旧语义，
-# 且 config.yaml lists.big_repos 一并删除。见 load_group / split_oversized_bucket。
+# 且 config.yaml lists.big_repos 一并删除。见 load_group / assert_big_bucket。
 
 
 def cleanup_after_build(group, keep=3):
@@ -1243,6 +1225,10 @@ def cleanup_history(keep=3, dry_run=True, token=None):
 if __name__ == "__main__":
     try:
         main()
+    except RepoLimitError as e:
+        # B20/R08：尺寸约束违规 → rc=10（区别于 rc=2 运行期错误）
+        print("FATAL: %s" % e, file=sys.stderr)
+        sys.exit(10)
     except RuntimeError as e:
         print("FATAL: %s" % e, file=sys.stderr)
         sys.exit(2)
