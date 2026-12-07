@@ -282,7 +282,8 @@ jobs:
               repo init -u "file:///pool-run/mirror/manifest" -m default.xml \
                 --reference=/pool-run/mirror/.repo/project-objects --no-clone-bundle
               repo sync -j4 || echo "WARN: 池外降级仓未检出（在线回源补齐）"
-              python3 tools/tests/e2e_assert.py --landing /pool-run/mirror \
+              # F-86：cwd 已切到 /pool-run/ws，断言脚本必须用 /ws 绝对路径（首跑实证相对路径找不到）
+              python3 /ws/tools/tests/e2e_assert.py --landing /pool-run/mirror \
                 --groups "$IMAGES" --workspace /pool-run/ws --check-checkout
               echo L4_CONTAINER_PASS
             '
