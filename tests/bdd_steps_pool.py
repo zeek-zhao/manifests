@@ -832,8 +832,8 @@ def then_ci_pinned(ctx, a, b):
     assert a in ctx["reqs"] and b in ctx["ci"], (a, b)  # F-85：第三方钉版以 requirements.txt 为准
     assert "-r requirements.txt" in ctx["ci"], "ci.yml 未统一走 requirements.txt（F-85）"
     wf_dir = _ROOT / ".github" / "workflows"
-    for wf in ("excel-sync.yml", "excel-autofill.yml", "excel-validate.yml"):
-        assert "-r requirements.txt" in (wf_dir / wf).read_text(encoding="utf-8"), wf + " 未走 requirements.txt（F-85）"
+    for wf in ("excel-sync.yml", "excel-autofill.yml", "excel-validate.yml", "testenv.yml"):
+        assert "-r requirements.txt" in (wf_dir / wf).read_text(encoding="utf-8"), wf + " 未走 requirements.txt（F-85/F-92）"
 
 
 @step("given", r"扫描命中 清单 (\[.*\])")

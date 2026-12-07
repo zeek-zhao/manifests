@@ -30,8 +30,13 @@ jobs:
     steps:
       - name: 检出
         uses: actions/checkout@v4
-      - name: BDD 门禁（场景红则不构建）
-        run: python3 -m unittest tests.test_bdd_features -v
+      - name: 安装依赖（F-92：与 ci.yml 同源——F-85 漏掉本文件，runner 无 openpyxl/PyYAML 时门禁误报，实证 run 47917258775）
+        run: python3 -m pip install -r requirements.txt
+      - name: BDD 门禁（场景红则不构建；与 ci.yml 同参）
+        env:
+          PYTHONPATH: tools
+          BDD_EXCLUDE_TAGS: publish-state
+        run: python3 -m unittest discover -s tests
       - name: 构建并推送 testenv 镜像
         run: |
           set -euxo pipefail
