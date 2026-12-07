@@ -127,7 +127,8 @@ def _network_line_count(log):
     return n
 
 
-def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="", manifest_xml="default.xml"):
+def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="", manifest_xml="default.xml",
+        key=None, decoder="ctd-decoder"):
     gates = []
     landing = Path(landing)
     landing.mkdir(parents=True, exist_ok=True)
@@ -156,7 +157,8 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         repo_key = repo.rsplit("/", 1)[-1]
         if repo_key.endswith(".git"):
             repo_key = repo_key[:-4]
-        rp, _pm, entry, tar_p = _pr.fetch_repo_tar(image, meta, repo_key, work=str(work),
+        rp, _pm, entry, tar_p = _pr.fetch_repo_tar(image, meta, repo_key, key=key,
+                                                   decoder=decoder, work=str(work),
                                                    out_dir=str(landing))
         if tar_p is None:
             # 增量命中（M32）：本地 projects/<rel> HEAD 与池清单一致属正常跳过
@@ -234,7 +236,8 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
 
     # G4 幂等
     try:
-        _rp, _pm, _e, tar2 = _pr.fetch_repo_tar(image, meta, repo_key, out_dir=str(landing))
+        _rp, _pm, _e, tar2 = _pr.fetch_repo_tar(image, meta, repo_key, key=key,
+                                                decoder=decoder, out_dir=str(landing))
         head2 = subprocess.run(["git", "--git-dir", str(dest), "rev-parse", "HEAD"],
                                capture_output=True, text=True).stdout.strip()
         gates.append(_gate("G4 幂等重跑", tar2 is None and head2 == head1,
@@ -252,6 +255,8 @@ def main(argv=None):
     ap.add_argument("--landing", default="", help="落位根（默认临时目录）")
     ap.add_argument("--skip-g2", action="store_true")
     ap.add_argument("--skip-g3", action="store_true")
+    ap.add_argument("--key", default="", help="JWE 私钥路径（加密层解密；明文层可省）")
+    ap.add_argument("--decoder", default="ctd-decoder")
     ap.add_argument("--manifest-url", default="")
     ap.add_argument("--manifest-xml", default="default.xml")
     ap.add_argument("--json", default="")
@@ -260,7 +265,8 @@ def main(argv=None):
     meta = args.meta or (args.image.rsplit(":", 1)[0] + "-meta"
                          + (":" + args.image.rsplit(":", 1)[1] if ":" in args.image else ""))
     gates = run(args.image, meta, args.repo, landing, args.skip_g2, args.skip_g3,
-                args.manifest_url, args.manifest_xml)
+                args.manifest_url, args.manifest_xml,
+                args.key or None, args.decoder)
     failed = [g["gate"] for g in gates if not g["ok"]]
     result = {"image": args.image, "repo": args.repo, "landing": str(landing),
               "gates": gates, "failed": failed}
