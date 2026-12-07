@@ -272,13 +272,18 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
     key_copy = keys_dir / "key"
     shutil.copy(key_file, key_copy)
     os.chmod(key_copy, 0o600)  # B3.6：私钥副本 0600
-    fd = os.open(payload_bin, os.O_RDONLY)
-    os.dup2(fd, 3)  # F-81e：覆盖常驻 fd3（原 /dev/null），payload 恰好落在 fd3
-    os.close(fd)
     # F-81c：fd3 进程级唯一且 os.close(3) 可能误关并发线程此刻打开/复用的 fd
     #（runner 实锤：jobs=4 时 tarfile.next Errno 9）——decode 段全程持全局锁串行化
     #（decode 非瓶颈，网络下载才是）。
     with _DECODE_LOCK:
+        # F-88：open/dup2 必须与 subprocess.run 同锁。dup2 在锁外时，worker 等锁期间
+        # 其他线程会再次 dup2 覆盖 fd3，子进程继承到别的仓的 payload——表现为
+        # 「could not UnmarshalAny() ... type with url : not found」或「exp hmac 不匹配」
+        #（run 47871103445：orgflow/srvkit 相邻 idx 中招，本机宿主+testenv 容器复现
+        # 均 41/41，纯时序竞态；下载才是瓶颈，通常不重叠故多数轮次侥幸全过）。
+        fd = os.open(payload_bin, os.O_RDONLY)
+        os.dup2(fd, 3)  # F-81e：覆盖常驻 fd3（原 /dev/null），payload 恰好落在 fd3
+        os.close(fd)
         try:
             with open(enc_blob, "rb") as fin, open(out_tar, "wb") as fout, \
                     open(str(Path(work) / "dec-err.log"), "wb") as ferr:

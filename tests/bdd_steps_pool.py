@@ -1675,6 +1675,25 @@ def then_m33_mirror_info(ctx):
     assert "manifest-branch" in src or "manifest_branch" in src, "分支记录缺失"
 
 
+@step("when", r"审视 ctd-decoder fd3 注入与 decode 串行化锁的相对位置")
+def when_f88_view_decode_lock(ctx):
+    src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
+    i_fn = src.index("def decode_layer")
+    i_next = src.index("def _verify_tar", i_fn)
+    ctx["f88_src"] = src[i_fn:i_next]
+
+
+@step("then", r"dup2 到 fd3 必须在 _DECODE_LOCK 锁内执行")
+def then_f88_dup2_in_lock(ctx):
+    s = ctx["f88_src"]
+    i_lock = s.index("with _DECODE_LOCK:")
+    i_dup2 = s.index("os.dup2(fd, 3)")
+    assert i_dup2 > i_lock, ("F-88：dup2(fd, 3) 在锁外——worker 等锁期间 fd3 被并发线程"
+                             "覆盖，子进程拿到他仓 payload（run 47871103445 实锤）")
+    i_open = s.index("fd = os.open(payload_bin")
+    assert i_open > i_lock, "F-88：payload open 亦须在锁内（fd 编号确定性）"
+
+
 @step("when", r"审视构建与还原工具脚本")
 def when_m33_view_build_restore(ctx):
     pass

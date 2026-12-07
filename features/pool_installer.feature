@@ -306,6 +306,11 @@
     当 审视构建与还原工具脚本
     那么 构建清单 entry 记录 commit 且还原后 git rev-parse HEAD 与之对账（不一致报缺）
 
+  @SC-M33-07
+  场景: decode fd3 注入在串行化锁内（F-88 竞态回归）
+    当 审视 ctd-decoder fd3 注入与 decode 串行化锁的相对位置
+    那么 dup2 到 fd3 必须在 _DECODE_LOCK 锁内执行
+
   @SC-M37-01
   场景: owner 仓名白名单从 by-owner XML 解析
     假如 by-owner XML 夹具含项目 zeek-zhao/DBoS-Desktop.git 与 zeek-zhao/manifests.git
