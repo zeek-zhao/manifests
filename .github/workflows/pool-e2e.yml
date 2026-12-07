@@ -260,6 +260,13 @@ jobs:
           docker pull "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:testenv"
       - name: 容器内 L4 全链（落位→解密→断言→检出→幂等）
         run: |
+          # F-90：整表 checkout 需 mirror(≈11GB)+工作区(≈11GB)；run 47892782554 实锤
+          # GH runner 磁盘吃紧时最大仓（autoware2020-course，421MB）read-tree ENOSPC，
+          # 失败清理又释放空间 ⇒ 仅该仓失败。先释放预装 toolcache（≈25GB）再进容器。
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
+            /usr/local/lib/android /usr/share/swift /usr/share/miniconda /usr/local/share/chromium \
+            2>/dev/null || true
+          df -h / | tail -1 || true
           REG_HOST="${GHCR_BASE#https://}"
           REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME:testenv"
           docker run --rm \
@@ -287,7 +294,32 @@ jobs:
               # 断言侧 F-80g 只验落位真值（mirror-manifest.txt 第 1 列 origin），池外仓不计入。
               # selective 枚举方案（F-87）废除：cut 取列有歧义（第 2 列 dest 是裸仓
               # 落位路径而非工作区项目路径，run 47883957793 实证全部 project not found）。
+              df -h /pool-run | tail -1 || true
               repo sync -j4 || echo "WARN: repo sync 存在失败仓（断言只验池内）"
+              # F-90 诊断+重试：对缺工作区的仓 read-tree 干跑（-n 不写盘）——
+              # 干跑 rc=0 ⇒ 对象完整，检出失败为环境性（ENOSPC 半成品已被 repo 清理），
+              # 自动重试一次（空间已释放）；干跑 rc!=0 ⇒ 对象缺失=链缺陷，如实失败。
+              F90_RETRY=""
+              find /pool-run/ws/.repo/projects -name "*.git" -type d 2>/dev/null | sort | while read -r GD; do
+                REL=${GD#/pool-run/ws/.repo/projects/}
+                REL=${REL%.git}
+                if [ ! -e "/pool-run/ws/$REL/.git" ]; then
+                  if git --git-dir="$GD" read-tree --reset -u -n HEAD >/dev/null 2>&1; then
+                    echo "DRYRUN_OK $REL"
+                    echo "$REL" >> /pool-run/.f90-retry.txt
+                  else
+                    echo "DRYRUN_FAIL $REL"
+                    git --git-dir="$GD" read-tree --reset -u -n HEAD 2>&1 | head -8 || true
+                  fi
+                fi
+              done
+              if [ -f /pool-run/.f90-retry.txt ]; then
+                RETRY=$(tr "\n" " " < /pool-run/.f90-retry.txt)
+                rm -f /pool-run/.f90-retry.txt
+                echo "F-90 重试检出: $RETRY"
+                repo sync $RETRY || echo "WARN: F-90 重试仍有失败仓（断言兜底）"
+                df -h /pool-run | tail -1 || true
+              fi
               # F-86：cwd 已切到 /pool-run/ws，断言脚本必须用 /ws 绝对路径（首跑实证相对路径找不到）
               python3 /ws/tools/tests/e2e_assert.py --landing /pool-run/mirror \
                 --groups "$IMAGES" --workspace /pool-run/ws --check-checkout

@@ -5176,4 +5176,6 @@ def then_b21_l4(ctx):
     assert "/ws/tools/tests/e2e_assert.py" in e2e, "L4 容器内断言须用 /ws 绝对路径（F-86）"
     assert "mirror-manifest.txt" in e2e, "L4 断言须以 mirror-manifest.txt 落位真值为准（F-80g）"
     assert "LAND_PATHS" not in e2e and "repo sync -j4" in e2e, "L4 workspace 须整表 sync（file:// 清单自带池内外区分；selective 枚举 cut 取列歧义在 run 47883957793 全部 not found，F-89）"
+    assert "hostedtoolcache" in e2e, "L4 host 侧未释放预装 toolcache（F-90：run 47892782554 最大仓 autoware2020-course read-tree ENOSPC 实锤）"
+    assert "read-tree" in e2e and ".f90-retry.txt" in e2e, "L4 缺 F-90 检出失败诊断（read-tree 干跑）与自动重试"
     assert "needs: [prepare, consume, consume-l4]" in e2e, "cleanup 未依赖 consume-l4（ci tag 可能提前清理）"
