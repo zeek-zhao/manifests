@@ -94,6 +94,28 @@ def _render_default_xml(groups: list, fetch: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _patch_revisions(xml_path: Path, heads: dict) -> int:
+    """F-81i：分片 project revision 用池真实 head 覆写（mirror-manifest.txt 权威）。
+
+    Excel 未配 branch 的仓（robot 三仓实锤）revision=refs/heads/main 与 bare 实际
+    分支不符→repo 检出失败「工作区缺 git 仓」；head 短 sha 与池 tar 精确对应，
+    fetch 全 refs 后必可检出。返回覆盖条数。
+    """
+    text = xml_path.read_text(encoding="utf-8")
+    n = 0
+    for origin, head in heads.items():
+        if not head or head == "-":
+            continue
+        # project 行按 name=origin 锚定，revision 换成 head
+        pattern = re.compile(
+            r'(<project\b[^>]*\bname="%s"[^>]*\brevision=")[^"]*(")' % re.escape(origin))
+        text, k = pattern.subn(lambda m: m.group(1) + head + m.group(2), text)
+        n += k
+    if n:
+        _atomic_write(xml_path, text)
+    return n
+
+
 def _render_remotes_xml(fetch: str) -> str:
     lines = [XML_DECL,
              "<!-- 四个原名 remote（B10/P1-2）；fetch 绝对路径由生成时注入，非 remote=poll -->",
@@ -317,6 +339,22 @@ def ensure_manifest_repo(landing_root: str, groups: list,
             if not copied:
                 _atomic_write(dest, _render_group_from_snapshot(g, snap))
             created_files.append("include/group-%s.xml" % g)
+
+    # F-81i：分片 revision 用池真实 head 覆写（mirror-manifest.txt 权威）——
+    # Excel 未配 branch 的仓（robot 三仓实锤）revision=refs/heads/main 与 bare
+    # 实际分支不符，repo 检出失败「工作区缺 git 仓」。
+    mm = root / "mirror-manifest.txt"
+    heads: dict = {}
+    if mm.is_file():
+        for line in mm.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) == 3 and parts[0] and parts[2] not in ("", "-"):
+                heads[parts[0]] = parts[2]
+    if heads:
+        for inc_g in sorted(inc.glob("group-*.xml")):
+            _patch_revisions(inc_g, heads)
+        _patch_revisions(mdir / "pool-manifest.xml", heads)
+        _patch_revisions(mdir / "default-local.xml", heads)
 
     # remotes-local.xml：四个原名 remote，fetch=本地池 project-objects（file://）。
     # F-81g：每次调用都重写（原"已存在则不重写"是 M22 时代在线 fetch 版的残留——
