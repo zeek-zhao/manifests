@@ -104,7 +104,7 @@ MS-1（B1）大仓口径与 rc 契约 → MS-2（B2）桶级事务 → MS-3（B3
 
 ---
 
-## 10. 批次执行记录（B1–B5，2026-12-07）
+## 10. 批次执行记录（B1–B6，2026-12-07）
 
 | 批 | 内容 | 出口判据 | 结果 |
 |---|---|---|---|
@@ -112,7 +112,52 @@ MS-1（B1）大仓口径与 rc 契约 → MS-2（B2）桶级事务 → MS-3（B3
 | B2 | R09 桶级事务与续跑 | SC-R09-1~4 绿；tools+zeek 实测 rc=0 | ✅ 598bc6f + e6fd1d8（F-82 桶回执键归一） |
 | B3 | R13 L2 假 registry + accept_restore | SC-R13-1 绿；G0–G4 自动断言可跑 | ✅ 5531bdc |
 | B4 | R10/R11 检出闭环与幂等 | SC-R10-1~4、SC-R11-1~3 绿 | ✅ 03e1737 |
-| B5 | R14 清理 + R15 Excel 精简 | SC-R14-1~4、SC-R15-1~4 绿；pyflakes CLEAN；grep 退役列为 0 | ✅ 本轮（见下） |
+| B5 | R14 清理 + R15 Excel 精简 | SC-R14-1~4、SC-R15-1~4 绿；pyflakes CLEAN；grep 退役列为 0 | ✅ a3be330 |
+| B6 | R06 私有桶端到端 | SC-R06-3 绿（临时密钥对 + L2 假 registry 加密样本） | ✅ 5b21216 |
+
+### B6 落地明细（R06 私有桶端到端）
+
+- 新建 `features/pool_b20_r06.feature`（@SC-R06-3）+ 5 个 step：
+  - `given_r06_keypair`：openssl genrsa 2048 临时 `jwe.key`/`jwe.pub`（目录在 /tmp，**不在仓库树内**）+ 假 registry `publish(..., encrypted=True)` 发布含私有仓样本
+  - `when_r06_gates`（文本「运行私有桶还原验收闸门 跳过 G2 与 G3」，与 R13 同名 step 区分）→ `accept_restore.run(...)`
+  - `then_r06_build_contract`：`build_pools_manifest("private","private",entries,[],None)` 断言 `has_encrypted is True`、`jwe_recipient` 非空、`repos` 条目 `encrypted=True`；entries 补 `sha256="b"*64`、`head="0"*40`（build_pools_manifest 校验要求 40 位十六进制）
+  - `then_r06_registry_encrypted`：经 registry API `/v2/manifests/manifests/private` 取 OCI manifest → layers[1].digest → `root/manifests/blobs/<digest>` blob tar → extractfile("pools-manifest.json") → 断言 repos 有 `encrypted=True`
+  - `then_r06_gates`：G0/G1 全通过
+- 临时密钥判据：密钥目录不在仓库树内（`.secrets/jwe.key` 是用户提供的生产密钥，B17 人工验证用，gitignored，不得误判违规）
+- BDD 回归项同步：`then_b5_archive`（catalog.md 存在 + TSK-038 存在 + TSK-030 不存在 + 10-task 只 1 份）、`then_m32_runbook`（改读 TSK-038 + 断言「keep=3」「批次执行记录」）、`features/pool_docs.feature:41` 步骤文本同步
+
+### B7 总验收（§9 命令逐条输出）
+
+```bash
+# 1. BDD 全绿（含新 SC）
+$ PYTHONPATH=tools:tools/build:tools/common:tools/consume:tools/sync python3 -m unittest discover -s tests
+Ran 225 tests in 2.984s
+OK
+OK 退役名门禁通过（retired=['ai', 'app', 'blog', 'devops', 'smoke'] 不在可选组/分桶）
+
+# 2. pyflakes
+$ python3 -m pyflakes tools/
+pyflakes CLEAN
+
+# 3. 快照校验
+$ python3 tools/generate/check_snapshot_sync.py
+OK 快照 source_digest 一致（sha256:68498fa9cad4fadc2e04760323a826afa53b9bb99b5c97f0ae1dde060351840c，130 条）
+OK 退役名门禁通过（retired=['ai', 'app', 'blog', 'devops', 'smoke'] 不在可选组/分桶）
+
+# 4. R08 口径落地检查（必须为 0）
+$ grep -rn "500MB\|4.0 倍\|UNKNOWN_REPO_MB\|split_oversized_bucket" tools/
+grep 0 命中（确认）
+
+# 5. R02 / R03 / R10
+$ bash tools/consume/pool-installer.sh --list-only
+raspberrypi / rk / robot / tools / vue / zeek
+
+# 6. Excel 校验
+$ python3 tools/generate/validate_manifests_xlsx.py
+OK: 130 repositories, 4 platforms, owners=['zeek-zhao']
+```
+
+**历史债清理（keep=3）**：B5 起归档 TSK 全删，仅保留本任务书 TSK-038 作为唯一留档（§7.1 只留最新 1 份）；历史版本清理执行范围与结果见本 §10 批次执行记录。
 
 ### B5 落地明细（R14 清理 / R15 Excel 20→13 列）
 
