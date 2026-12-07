@@ -39,7 +39,7 @@ def _digest(data):
 def retired_gate(snap):
     """B18/P1-3（SC-B18-05）门禁：retired_images 名字不得作为可选组/分桶出现——
     快照 repositories[].image 与 config.yaml lists.groups 两处对照 retired_images。
-    违规返回 5 并列违规项；通过返回 0。"""
+    违规返回违规清单（list，B18/SC-B18-04 list 语义）；通过返回 []。"""
     try:
         from pool_config import retired_images as _retired
         retired = set(_retired())
@@ -54,9 +54,9 @@ def retired_gate(snap):
     violations = sorted((used_images & retired) | (listed & retired))
     if violations:
         print("FAIL 退役名泄漏到可选组/分桶清单：%s（retired_images=%s）" % (violations, sorted(retired)))
-        return 5
+        return violations
     print("OK 退役名门禁通过（retired=%s 不在可选组/分桶）" % sorted(retired))
-    return 0
+    return []
 
 def main(argv=None):
     from pool_config import SNAPSHOT as _SNAPSHOT  # D2：路径以 config.yaml 为权威源
@@ -80,9 +80,8 @@ def main(argv=None):
             print("FAIL 快照 source_digest 与工作簿漂移：快照 %s / 工作簿 %s" % (dsnap, dnow))
             return 1
         print("OK 快照 source_digest 一致（%s，%d 条）" % (dsnap, len(snap["repositories"])))
-        rc = retired_gate(snap)
-        if rc:
-            return rc
+        if retired_gate(snap):
+            return 5
         return 0
     a, b = _names(snap), _names(now)
     if len(a) != len(b) or a != b:
@@ -96,9 +95,8 @@ def main(argv=None):
         return 1
     print("OK 快照与工作簿一致（%d 条，仓名集合相等；提示：快照缺 source_digest，建议重生成）" % len(a))
 
-    rc = retired_gate(snap)
-    if rc:
-        return rc
+    if retired_gate(snap):
+        return 5
     return 0
 
 
