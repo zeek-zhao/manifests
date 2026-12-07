@@ -2518,8 +2518,11 @@ def then_b5_archive(ctx):
     assert (arc / "10-task" / "TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md").is_file()
     assert not (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file(), \
         "历史 TSK 应已归档删除（B20/R15 §7.1）"
-    n_task = len([p for p in md if "10-task" in p.parts])
-    assert n_task == 1, "10-task 应只留 TSK-038 一份，实际 %d" % n_task
+    # B21 起：每轮任务书独立留档（文档先行），白名单=TSK-038（B20）+ TSK-039（B21）
+    expected = ["TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md",
+                "TSK-20261207-039-b21-issue19-cleanup-l4-v1.0.md"]
+    names = sorted(p.name for p in md if "10-task" in p.parts)
+    assert names == expected, "10-task 应只留 TSK-038/039 两份（B21 起），实际 %s" % (names,)
 
 
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
