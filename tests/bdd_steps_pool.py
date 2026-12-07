@@ -4598,3 +4598,19 @@ def then_r09_resume(ctx):
     origins = set(ctx["r09_state"]["tools"]["d9"]["origins"])
     assert origins == set(ctx["r09_want"]), "桶最终应记全: %s" % (origins,)
     assert ctx["r09_res2"]["done"] == ["tools"], ctx["r09_res2"]
+
+
+@step("given", r'桶引用 "([^"]+)" 与 "([^"]+)" 与 ""')
+def given_r09_refs(ctx, a, b):
+    ctx["r09_refs"] = [a, b, ""]
+
+
+@step("when", r"归一回执桶名")
+def when_r09_refs(ctx):
+    import pool_mirror
+    ctx["r09_names"] = [pool_mirror.bucket_name_of(r) for r in ctx["r09_refs"]]
+
+
+@step("then", r'归一结果为 "([^"]+)" 与 "([^"]+)" 与 "([^"]+)"')
+def then_r09_refs(ctx, a, b, c):
+    assert ctx["r09_names"] == [a, b, c], "回执桶名归一错误: %s" % (ctx["r09_names"],)

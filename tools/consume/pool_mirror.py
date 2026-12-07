@@ -297,6 +297,22 @@ def disk_precheck(path, min_free_mb, what):
             (what, free_kb / (1 << 20), min_free_mb / 1024.0))
 
 
+def bucket_name_of(ref):
+    """桶名归一（R09 回执键）：ghcr.io/o/manifests:tools → tools（桶名在 tag 位）。
+
+    与 orchestrator plan 的 image 键同构；空/异常输入回退 "pool"。"""
+    ref = str(ref or "").strip()
+    if not ref:
+        return "pool"
+    seg = ref.rsplit("/", 1)[-1]
+    # 池镜像引用形如 ghcr.io/<owner>/manifests:<桶>——桶名在 tag 位，不是仓名
+    name = seg.split(":", 1)[1] if ":" in seg else seg
+    name = name.split("@", 1)[0].strip()
+    if name.startswith("manifests-"):
+        name = name[len("manifests-"):]
+    return name or "pool"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None,
@@ -525,7 +541,8 @@ def main(argv=None):
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
         # B20/R09：桶级回执（orchestrator 据此判定「全成才算完成」）。
         # pool_origins = 本桶池内容（构建侧降级仓不在其中 → 只 WARN 不阻断事务）。
-        _bucket_name = (args.image or (args.images or "").split(",")[0] or "pool").strip()
+        # F-82：桶名归一（回执键须与 plan 的 image 键同构，否则 R09 强校验恒跳过）
+        _bucket_name = bucket_name_of(args.image or (args.images or "").split(",")[0])
         _report = {
             "image": _bucket_name,
             "pool_origins": sorted(by_origin),

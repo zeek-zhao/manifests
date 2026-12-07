@@ -67,3 +67,9 @@
     当 R09 执行落位 1 仓 且 清单记 1 仓
     而且 R09 补落剩余仓并再执行一次
     那么 R09 续跑只传缺失仓 且 桶最终完成
+
+  @SC-R09-4
+  场景: SC-R09-4 桶回执键与 plan 的 image 键同构（F-82：ghcr 引用名归一）
+    假如 桶引用 "ghcr.io/zeek-zhao/manifests:tools" 与 "manifests:zeek" 与 ""
+    当 归一回执桶名
+    那么 归一结果为 "tools" 与 "zeek" 与 "pool"
