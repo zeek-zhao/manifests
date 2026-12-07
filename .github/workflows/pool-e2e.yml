@@ -281,7 +281,12 @@ jobs:
               mkdir -p /pool-run/ws && cd /pool-run/ws
               repo init -u "file:///pool-run/mirror/manifest" -m default.xml \
                 --reference=/pool-run/mirror/.repo/project-objects --no-clone-bundle
-              repo sync -j4 || echo "WARN: 池外降级仓未检出（在线回源补齐）"
+              # F-87：只 sync 落位仓（mirror-manifest.txt 第 2 列=path）。整表 sync 会把
+              # 9 个池外降级仓也排队，其 fetch 因 reference 缺仓报 SyncError，可致正常
+              # 落位仓（如 robot/autoware2020-course）中途被跳过（run 47856857572 实证）。
+              LAND_PATHS=$(awk -F'\t' '$2!="" {print $2}' /pool-run/mirror/mirror-manifest.txt | sort -u)
+              repo sync -j4 $LAND_PATHS || repo sync -j1 $LAND_PATHS \
+                || echo "WARN: repo sync 未全检出（e2e 断言会拦截）"
               # F-86：cwd 已切到 /pool-run/ws，断言脚本必须用 /ws 绝对路径（首跑实证相对路径找不到）
               python3 /ws/tools/tests/e2e_assert.py --landing /pool-run/mirror \
                 --groups "$IMAGES" --workspace /pool-run/ws --check-checkout
