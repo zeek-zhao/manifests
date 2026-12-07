@@ -4645,6 +4645,11 @@ def given_r13_fake_registry(ctx):
                  "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
                 ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
         subprocess.run(cmd, check=True)
+    # F-83b：裸仓 HEAD 默认指向 runner 的 init 默认分支（CI=master），而推送目标是
+    # refs/heads/main → HEAD 悬空，解包后 rev-parse HEAD 输出字面量 "HEAD"（rc=0），
+    # G1 的 HEAD 对账恒失败。推送后把 HEAD 对到实际分支，环境无关。
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD",
+                    "refs/heads/main"], check=True)
     root = Path(_tf.mkdtemp(prefix="bdd-r13-reg-"))
     _fr.publish(str(root), "h/manifests:sample", str(bare), "o/x.git")
     srv, _th, base = _fr.serve(root, 0)
