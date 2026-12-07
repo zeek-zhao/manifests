@@ -5,270 +5,270 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 
 ## 自有仓库分类与建议动作 (130)
 
-| path | 标签分类 | 仓库属性 | 描述 | 建议动作 |
-| --- | --- | --- | --- | --- |
-| project/HuiYan |   | public |   |   |
-| project/OmniGame |   | public | Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow |   |
-| project/agent-harness |   | public |   |   |
-| todo/alpu |   | public |   | 待确认：gitee 条目，未纳入本次 GitHub 盘点 |
-| ai/ai-workflow | AI应用与工具 | private | bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集 | 保留 |
-| ai/meetnote | AI应用与工具 | private | 个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端） | 保留 |
-| project/ai-book | AI应用与工具 | private |   |   |
-| project/ai-docker | AI应用与工具 | public |   |   |
-| project/ai-mcp | AI应用与工具 | public |   |   |
-| project/ai-server | AI应用与工具 | private |   |   |
-| project/ai-tools | AI应用与工具 | private |   |   |
-| sample/python-sample/src/ai-knowledge | AI应用与工具 | private | AI 知识整理示例工程（catalog 中挂 python-sample 子路径） | 待确认：定位待明确 |
-| c++/CGraph | C++工具与桌面 | public | CGraph C++ DAG 任务流调度框架（ChunelFeng） |   |
-| c++/CThreadPool | C++工具与桌面 | public | C++ 线程池实现（ChunelFeng） |   |
-| log/EasyLogger | C++工具与桌面 | public | EasyLogger 轻量级 C 日志库（armink） |   |
-| log/PlotJuggler | C++工具与桌面 | public | PlotJuggler 时序数据可视化工具 |   |
-| log/easyloggingpp | C++工具与桌面 | public | easylogging++ 单头 C++ 日志库 |   |
-| log/spdlog | C++工具与桌面 | public | spdlog 高性能 C++ 日志库（事实标准之一） |   |
-| log/spdlog_demo | C++工具与桌面 | public | spdlog 用法示例（Fibird） |   |
-| project/package-manager | C++工具与桌面 | private | Conan 包管理器 demo / 部署 / 笔记 | 保留 |
-| qt/DBoS-Desktop | C++工具与桌面 | public | 百问网基于 LVGL 的嵌入式桌面（DBoS） |   |
-| qt/QWidgetDemo | C++工具与桌面 | public | 刘典武（QtCoder）QWidget 控件示例大全 |   |
-| qt/qt-learn-code | C++工具与桌面 | private | Qt 学习代码（聊天 / MDI / 事件系统等示例） | 保留 |
-| qt/qtkaifajingyan | C++工具与桌面 | public | Qt 开发经验汇总（Qter 社区） |   |
-| devops/orgflow-devops | DevOps与CI/CD | public | 企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus | 保留 |
-| devops/orgflow-jenkins | DevOps与CI/CD | private | 组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排 | 保留 |
-| project/devops | DevOps与CI/CD | private | DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系） | 待确认：无 README，补充说明或并入 orgflow 体系 |
-| project/jenkins | DevOps与CI/CD | private | Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库） | 保留 |
-| project/jenkins-Shared-Library1 | DevOps与CI/CD | public | 旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library） |   |
-| sample/java-sample/src/jenkins-shared-library | DevOps与CI/CD | public | Jenkins 共享库（现行版本） | 保留 |
-| tools/docker-compose | DevOps与CI/CD | public | 常用服务 docker-compose 编排合集（zhengqingya） |   |
-| log/rosconsole | ROS与机器人 | public | ROS1 日志子系统 rosconsole |   |
-| log/rqt_plot | ROS与机器人 | public | ROS rqt 绘图插件 |   |
-| project/ROS-Academy-for-Beginners | ROS与机器人 | public | 中国大学MOOC《机器人操作系统入门》课程代码示例 |   |
-| project/ros_21_tutorials | ROS与机器人 | public | 《古月 · ROS入门21讲》课件&源码 |   |
-| robot/6-robot/wpb_cv | ROS与机器人 | public | WPB 机器视觉版教程配套 |   |
-| robot/6-robot/wpb_home | ROS与机器人 | public | 轮式机器人 WPB-HOME 教程配套 |   |
-| robot/6-robot/wpr_simulation | ROS与机器人 | public | 国内机器人课程仿真包（6-robot/wpr） |   |
-| robot/Autodrive_Toolchain | ROS与机器人 | public | 自动驾驶工具链学习整理（规控/仿真笔记） |   |
-| robot/ROBOTIS-GIT/DynamixelSDK | ROS与机器人 | public | ROBOTIS Dynamixel 舵机官方 SDK |   |
-| robot/ROBOTIS-GIT/hls_lfcd_lds_driver | ROS与机器人 | public | ROBOTIS HLS 低成本 LDS 激光雷达驱动 |   |
-| robot/ROBOTIS-GIT/turtlebot3_msgs | ROS与机器人 | public | TurtleBot3 消息定义 |   |
-| robot/ROBOTIS-GIT/turtlebot3_simulations | ROS与机器人 | public | TurtleBot3 Gazebo 仿真包 |   |
-| robot/ZZX_RUN | ROS与机器人 | public | 机器人课程运行框架（据名称与分组推断，待核） |   |
-| robot/apollo | ROS与机器人 | public | 百度 Apollo 自动驾驶开放平台 |   |
-| robot/autoware | ROS与机器人 | public | Autoware.Universe 自动驾驶开源软件栈 |   |
-| robot/autoware2020-course | ROS与机器人 | public | Autoware 2020 课程练习（t-thanh） |   |
-| robot/frobot | ROS与机器人 | private | 机器人项目 | 保留 |
-| robot/ros | ROS与机器人 | private | ROS 项目代码 | 保留 |
-| robot/ros2/demos | ROS与机器人 | public | ROS2 官方演示包（demo_nodes 等） |   |
-| robot/ros2/examples | ROS与机器人 | public | ROS2 官方示例集 |   |
-| robot/ros_21_tutorials | ROS与机器人 | public | 古月《ROS 入门 21 讲》配套代码 |   |
-| robot/ros_exploring | ROS与机器人 | public | 古月《ROS 机器人开发实践》配套代码 |   |
-| vue/crudapi-admin-web | Web与前端 | public | CrudApi 零代码后台管理前端 |   |
-| vue/datav-vue | Web与前端 | public | DataV 数据大屏 Vue3 版 |   |
-| vue/gin-quasar-admin | Web与前端 | public | Gin-Quasar Admin 全栈后台框架（上游） |   |
-| vue/quasar-tutorial | Web与前端 | public | Quasar 框架教程代码（dongwa） |   |
-| vue/variant-form | Web与前端 | public | Variant Form Vue3 低代码表单 |   |
-| vue/vue-big-screen-plugin | Web与前端 | public | 大屏自适应缩放插件（scale-box） |   |
-| vue/vxe-table | Web与前端 | public | Vue PC 端表格组件 vxe-table |   |
-| linux/uboot/Buildroot | Yocto与嵌入式构建 | public | 百问网定制 Buildroot |   |
-| linux/yocto/meta-yocto | Yocto与嵌入式构建 | public | Yocto 官方 BSP/发行版层 |   |
-| linux/yocto/poky | Yocto与嵌入式构建 | public | Yocto 官方构建系统 Poky（参考发行版） |   |
-| linux/yocto/poky-contrib | Yocto与嵌入式构建 | public | Poky 贡献/CI 分支仓库 |   |
-| linux/yocto/yocto-docs | Yocto与嵌入式构建 | public | Yocto 官方文档源（yocto-docs） |   |
-| linux/yocto/yp-distro | Yocto与嵌入式构建 | public | Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。 | 保留 |
-| project/poky | Yocto与嵌入式构建 | private | Yocto/Poky 定制发行版（Vela，DISTRO=vela） | 保留 |
-| rk/buildroot | Yocto与嵌入式构建 | public | Firefly RK Buildroot |   |
-| project/FlexDev-Ent | 企业级项目 | private | 企业级研发效能平台（Vue3 + Go，五大领域整合） | 保留 |
-| project/fron-backframe | 企业级项目 | private | GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发） | 保留 |
-| project/fron-backframe-refactor | 企业级项目 | private | fron-backframe 的可持续重构工程 | 保留 |
-| project/manifests | 元工具与工程流程 | public | repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单 | 保留 |
-| project/wf4-selftest | 元工具与工程流程 | private | WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除） |   |
-| tools/vim/PowerVim | 元工具与工程流程 | public | PowerVim 开箱即用 C++ Vim 配置（代码随想录作者） |   |
-| tools/vim/vim-fast | 元工具与工程流程 | public | 开箱即用 Vim 配置（mirrorvim） |   |
-| tools/vim/vim-galore-zh_cn | 元工具与工程流程 | public | 《Vim Galore》中文翻译（wsdjeg） |   |
-| blog/ai-obsidian | 博客与知识发布 | private | AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库 | 保留 |
-| blog/hexo-engine | 博客与知识发布 | public | Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io | 保留 |
-| blog/pagepipe | 博客与知识发布 | private | 静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路 | 保留 |
-| blog/zeek-zhao.github.io | 博客与知识发布 | public | 个人主页 / 博客产物仓库（Hexo 构建产物自动发布） | 保留 |
-| c++/C-C- | 学习与示例 | public | C/C++ 面试与学习资料整理（tangtangcoding） |   |
-| c++/bazel_examples | 学习与示例 | public | Bazel 官方示例仓（bazelbuild） |   |
-| c++/cmake-examples | 学习与示例 | public | CMake 教程示例（fatezrl） |   |
-| c++/examples_CMake | 学习与示例 | public | CMake 示例集（jacking75，游戏服务向） |   |
-| linux/driver/imx6ull_NoosProgramProject | 学习与示例 | public | 百问网 IMX6ULL 裸机（无 OS）程序集 |   |
-| linux/kernel/flash-linux0.11-talk | 学习与示例 | public | 《Linux 内核 0.11 源码趣谈》配套（闪客） |   |
-| linux/kernel/linux-2.6.12 | 学习与示例 | public | Linux 2.6.12 内核源码（学习用经典版本） |   |
-| openharmony/kernel_liteos_a_note | 学习与示例 | public | OpenHarmony LiteOS-A 内核注解（鸿蒙内核源码分析） |   |
-| openharmony/openharmony-oer | 学习与示例 | public | 开放原子 OpenHarmony 开源教育轨资源 |   |
-| sample/LanguageLearning | 学习与示例 | private | 各语言学习练习 | 保留 |
-| sample/base-sample | 学习与示例 | private | base-sample | 保留 |
-| sample/cpp-sample | 学习与示例 | private | C++ 示例工程 | 保留 |
-| sample/database-sample | 学习与示例 | private | 数据库示例工程 | 保留 |
-| sample/devbox | 学习与示例 | public | 十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0 | 保留 |
-| sample/docker-sample | 学习与示例 | private | Docker 示例工程 | 保留 |
-| sample/go-sample | 学习与示例 | private | Go 示例工程 | 保留 |
-| sample/java-sample | 学习与示例 | private | Java 示例工程 | 保留 |
-| sample/obsidian-sample | 学习与示例 | public | Obsidian 插件示例工程 | 保留 |
-| sample/product-sample | 学习与示例 | public | 产品示例工程 | 保留 |
-| sample/python-sample | 学习与示例 | private | python-sample | 保留 |
-| sample/rust-sample | 学习与示例 | private | Rust 示例工程 | 保留 |
-| sample/standard-version | 学习与示例 | private | standard-version 语义化版本管理演示 | 保留 |
-| sample/vue-sample | 学习与示例 | private | Vue 示例工程 | 保留 |
-| esp/ESP8266-Demos | 嵌入式与驱动 | public | ESP8266 SDK 示例集（AngelLiang） |   |
-| esp/esp32_100ask_project | 嵌入式与驱动 | public | 百问网 ESP32 教程配套项目码 |   |
-| linux/driver/embed_linux_tutorial | 嵌入式与驱动 | public | 野火《嵌入式Linux驱动开发指南》配套示例代码 |   |
-| linux/driver/linux-driver | 嵌入式与驱动 | private | Linux 驱动开发练习与模板工程 | 保留 |
-| linux/driver/stm32mp157-m4 | 嵌入式与驱动 | public | 百问网 STM32MP157 Cortex-M4 裸机例程 |   |
-| linux/free-rtos-demo | 嵌入式与驱动 | private | STM32F407 + FreeRTOS 模板工程与测试例程 | 保留 |
-| linux/lv_100ask_modules | 嵌入式与驱动 | public | 百问网 LVGL 组件模块集 |   |
-| project/src800-bootloader | 嵌入式与驱动 | private | SRC800 bootloader 项目 | 保留 |
-| qemu/qemu | 嵌入式与驱动 | public | 百问网 QEMU 仿真环境工程 |   |
-| raspberrypi/awesome-raspberrypipico | 嵌入式与驱动 | public | 树莓派 Pico（RP2040）资料汇总 |   |
-| raspberrypi/pico-micropython | 嵌入式与驱动 | public | 树莓派 Pico MicroPython 固件与示例 |   |
-| rk/docs | 嵌入式与驱动 | public | Firefly 文档中心 |   |
-| rk/docs-soc_internal | 嵌入式与驱动 | public | Firefly SoC 内部资料文档 |   |
-| rk/firmware_doc | 嵌入式与驱动 | public | Firefly 固件说明文档 |   |
-| rk/kernel | 嵌入式与驱动 | public | Firefly RK Linux 内核 |   |
-| rk/manifests | 嵌入式与驱动 | public | Firefly RK 多仓库 manifest（repo 清单） |   |
-| rk/u-boot | 嵌入式与驱动 | public | Firefly RK 平台 U-Boot（板级定制） |   |
-| app/kuaidian | 独立产品与应用 | private | 筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发） | 保留 |
-| app/link-manager | 独立产品与应用 | private | 本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签 | 保留 |
-| app/worth-track | 独立产品与应用 | public | Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储 | 保留 |
-| project/tabharbor | 独立产品与应用 | public | TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环 |   |
-| project/obsidian | 笔记与知识库 | private | Obsidian 笔记库（obsidian / markdown 双分支挂载） | 保留 |
-| project/obsidian/attachments | 笔记与知识库 | public | Obsidian 笔记附件库（图片等静态资源） | 待确认：附件多为个人内容，考虑转私有 |
-| ops/srvkit | 运维与监控 | private | Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase | 保留 |
-| project/PromWatch | 运维与监控 | private | Prometheus + Grafana + Uptime Kuma 监控栈部署文档 | 保留 |
-| project/backup | 运维与监控 | private |   |   |
-| project/nas-server | 运维与监控 | private | SWD NAS 服务平台文档中心 | 保留 |
+| path | 标签分类 | 仓库属性 | 描述 |
+| --- | --- | --- | --- |
+| project/HuiYan |   | public |   |
+| project/OmniGame |   | public | Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow |
+| project/agent-harness |   | public |   |
+| todo/alpu |   | public | 未知（待补充）；待定 |
+| ai/ai-workflow | AI应用与工具 | private | bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集；bash+WSL 可组合脚本（提交/合入/评审流）；支撑个人日常开发流；本 manifests 工作流亦借鉴其模式 |
+| ai/meetnote | AI应用与工具 | private | 个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端）；Win/Linux/Android 客户端+Docker 后端；AI 应用组独立产品方向 |
+| project/ai-book | AI应用与工具 | private | 待核（上游未设描述；推断为 markdown 笔记/书稿类内容）；ai- 前缀系列仓之一；与 ai-mcp/ai-server/ai-tools 构成个人 AI 工作线 |
+| project/ai-docker | AI应用与工具 | public | 待核（推断为 Dockerfile/compose/构建脚本）；ai- 系列；为 ai-server 等提供容器环境，与 docker-sample 同属容器参考线 |
+| project/ai-mcp | AI应用与工具 | public | 待核（推断为 MCP server/client 示例与配置）；ai- 系列核心组件；与 ai-server 集成提供工具调用能力 |
+| project/ai-server | AI应用与工具 | private | 待核（推断为模型推理或 AI API 服务代码）；ai- 系列；部署依托 ai-docker 镜像 |
+| project/ai-tools | AI应用与工具 | private | 待核（推断为脚本/CLI 工具）；ai- 系列；服务个人 AI 工作流的支撑工具 |
+| sample/python-sample/src/ai-knowledge | AI应用与工具 | private | AI 知识整理示例工程（catalog 中挂 python-sample 子路径）；AI 主题笔记与示例；作为 python-sample 的 src/ai-knowledge 子路径挂载（catalog 唯一子路径检出先例） |
+| c++/CGraph | C++工具与桌面 | public | CGraph C++ DAG 任务流调度框架（ChunelFeng）；DAG/调度/算子；CThreadPool 同作者配套；c++ 组框架线 |
+| c++/CThreadPool | C++工具与桌面 | public | C++ 线程池实现（ChunelFeng）；线程池源码+示例；CGraph 底层配套；cpp-sample 进阶 |
+| log/EasyLogger | C++工具与桌面 | public | EasyLogger 轻量级 C 日志库（armink）；核心库+flash/文件插件；log 组 C 嵌入式线；与 spdlog（C++ 线）对照 |
+| log/PlotJuggler | C++工具与桌面 | public | PlotJuggler 时序数据可视化工具；Qt 桌面应用+插件体系；log 组可视化；与 rqt_plot/ROS 生态互补（重型绘图） |
+| log/easyloggingpp | C++工具与桌面 | public | easylogging++ 单头 C++ 日志库；单头文件库；log 组 C++ 线（spdlog 竞品） |
+| log/spdlog | C++工具与桌面 | public | spdlog 高性能 C++ 日志库（事实标准之一）；header-only+fmt 集成；spdlog_demo 的依赖库；easyloggingpp 对照 |
+| log/spdlog_demo | C++工具与桌面 | public | spdlog 用法示例（Fibird）；示例代码；依赖 spdlog |
+| project/package-manager | C++工具与桌面 | private | Conan 包管理器 demo / 部署 / 笔记；Conan demo、私有源部署与使用笔记；支撑 qt-learn-code/cpp-sample 等 C++ 工程的依赖管理 |
+| qt/DBoS-Desktop | C++工具与桌面 | public | 百问网基于 LVGL 的嵌入式桌面（DBoS）；桌面应用与主题；依赖 lv_100ask_modules；与 qt 组桌面 GUI 双路线对照 |
+| qt/QWidgetDemo | C++工具与桌面 | public | 刘典武（QtCoder）QWidget 控件示例大全；大量控件 demo（仪表盘/自定义控件等）；qt-learn-code 的进阶参考；qtkaifajingyan 为其经验文字版 |
+| qt/qt-learn-code | C++工具与桌面 | private | Qt 学习代码（聊天 / MDI / 事件系统等示例）；聊天室、MDI、事件系统等示例；进阶参考外部 QWidgetDemo；依赖管理见 package-manager |
+| qt/qtkaifajingyan | C++工具与桌面 | public | Qt 开发经验汇总（Qter 社区）；经验条目文档；配套 QWidgetDemo 实践 |
+| devops/orgflow-devops | DevOps与CI/CD | public | 企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus；Jenkins 编排+LDAP+Caddy+Nexus 引导配置；orgflow-jenkins 为其 Jenkins API 层；devops 杂项待并入 |
+| devops/orgflow-jenkins | DevOps与CI/CD | private | 组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排；API 封装与编排代码；orgflow-devops 体系的 Jenkins 组件深化；现行共享库见 jenkins-shared-library |
+| project/devops | DevOps与CI/CD | private | DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系）；shell 脚本与各类配置；待整理并入 orgflow 体系（orgflow-devops） |
+| project/jenkins | DevOps与CI/CD | private | Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库）；Docker Compose、JCasC 配置即代码、JJB 任务模板与共享库接入；共享库独立仓 jenkins-shared-library；orgflow-jenkins 为其 API 层演进版 |
+| project/jenkins-Shared-Library1 | DevOps与CI/CD | public | 旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library）；vars/ 与 src/ 的 Groovy 共享库代码（旧版）；现行版本为 zeek-zhao/jenkins-shared-library.git；devops/CI 线 |
+| sample/java-sample/src/jenkins-shared-library | DevOps与CI/CD | public | Jenkins 共享库（现行版本）；pipeline 公共函数与 vars；被 jenkins 部署工程引用；orgflow-jenkins 中演进；挂 java-sample 的 src 子路径 |
+| tools/docker-compose | DevOps与CI/CD | public | 常用服务 docker-compose 编排合集（zhengqingya）；中间件与工具栈 compose 文件；tools 组；jenkins/nas-server 等自托管部署参考 |
+| log/rosconsole | ROS与机器人 | public | ROS1 日志子系统 rosconsole；日志库与配置；ROS 核心组件；输出可视化可接 rqt_plot |
+| log/rqt_plot | ROS与机器人 | public | ROS rqt 绘图插件；rqt 插件；ROS 生态；轻量曲线用 rqt_plot，重型分析用 PlotJuggler |
+| project/ROS-Academy-for-Beginners | ROS与机器人 | public | 中国大学MOOC《机器人操作系统入门》课程代码示例；课程各章节示例功能包与讲义配套源码（ROS1）；与《古月·ROS入门21讲》系列同属 ROS 入门教学线；自有副本对应上游 huchunxu 课程体系 |
+| project/ros_21_tutorials | ROS与机器人 | public | 《古月 · ROS入门21讲》课件&源码；21 讲课件与配套 ROS1 源码；外部上游 huchunxu/ros_21_tutorials.git 的自有副本；与 ROS-Academy-for-Beginners 同属 ROS 教学线 |
+| robot/6-robot/wpb_cv | ROS与机器人 | public | WPB 机器视觉版教程配套；OpenCV 示例；wpb_home 系列视觉篇 |
+| robot/6-robot/wpb_home | ROS与机器人 | public | 轮式机器人 WPB-HOME 教程配套；导航/语音示例；wpr_simulation 环境配套 |
+| robot/6-robot/wpr_simulation | ROS与机器人 | public | 国内机器人课程仿真包（6-robot/wpr）；课堂仿真场景；6-robot 教程体系（wpb_home/wpb_cv 配套） |
+| robot/Autodrive_Toolchain | ROS与机器人 | public | 自动驾驶工具链学习整理（规控/仿真笔记）；笔记+小工具；autoware/apollo 学习辅助 |
+| robot/ROBOTIS-GIT/DynamixelSDK | ROS与机器人 | public | ROBOTIS Dynamixel 舵机官方 SDK；多语言 SDK；TurtleBot3 硬件体系；hls_lfcd_lds_driver 同厂商 |
+| robot/ROBOTIS-GIT/hls_lfcd_lds_driver | ROS与机器人 | public | ROBOTIS HLS 低成本 LDS 激光雷达驱动；ROS 驱动；TurtleBot3 组件（与 msgs/simulations 配套） |
+| robot/ROBOTIS-GIT/turtlebot3_msgs | ROS与机器人 | public | TurtleBot3 消息定义；msg/srv 定义；TurtleBot3 三件套之一（SDK/雷达/simulations） |
+| robot/ROBOTIS-GIT/turtlebot3_simulations | ROS与机器人 | public | TurtleBot3 Gazebo 仿真包；burger/waffle 仿真模型；配套 ros_exploring 教程；TurtleBot3 三件套 |
+| robot/ZZX_RUN | ROS与机器人 | public | 机器人课程运行框架（据名称与分组推断，待核）；待核（仓库内容未知）；robot 组课程线 |
+| robot/apollo | ROS与机器人 | public | 百度 Apollo 自动驾驶开放平台；感知/规划/控制完整代码；robot 组自动驾驶线（autoware 对照）；仓库体积大，建议稀疏检出 |
+| robot/autoware | ROS与机器人 | public | Autoware.Universe 自动驾驶开源软件栈；完整 colcon 工作区；autoware2020-course 的主仓；apollo 对照线；体积大建议稀疏检出 |
+| robot/autoware2020-course | ROS与机器人 | public | Autoware 2020 课程练习（t-thanh）；课程练习代码；autoware 主仓的学习入口 |
+| robot/frobot | ROS与机器人 | private | 机器人项目；Python 机器人应用；与 ros 仓协作；机器人组学习线见外部 turtlebot3/autoware 系列 |
+| robot/ros | ROS与机器人 | private | ROS 项目代码；ROS1 项目实现；配套外部 ros_21_tutorials、ros_exploring 学习路线；与 frobot 协作 |
+| robot/ros2/demos | ROS与机器人 | public | ROS2 官方演示包（demo_nodes 等）；cpp/py demo 节点；ROS2 入门（与 ros2/examples 并列）；ROS1→ROS2 迁移学习 |
+| robot/ros2/examples | ROS与机器人 | public | ROS2 官方示例集；client libraries 示例；ros2/demos 补充；ROS2 学习线 |
+| robot/ros_21_tutorials | ROS与机器人 | public | 古月《ROS 入门 21 讲》配套代码；21 讲示例；ros 学习路线第 1 环→ros_exploring 进阶；本仓 ros/ 为实践 |
+| robot/ros_exploring | ROS与机器人 | public | 古月《ROS 机器人开发实践》配套代码；SLAM/导航/机械臂示例；ros_21_tutorials 进阶；配合 turtlebot3_simulations 仿真 |
+| vue/crudapi-admin-web | Web与前端 | public | CrudApi 零代码后台管理前端；Vue3 管理端；vue 组；与 gin-quasar-admin 同为管理后台路线 |
+| vue/datav-vue | Web与前端 | public | DataV 数据大屏 Vue3 版；大屏组件集；vue 组；与 vue-big-screen-plugin 同为大屏方案 |
+| vue/gin-quasar-admin | Web与前端 | public | Gin-Quasar Admin 全栈后台框架（上游）；RBAC/代码生成等；fron-backframe 的二开上游 |
+| vue/quasar-tutorial | Web与前端 | public | Quasar 框架教程代码（dongwa）；教程示例；vue 组；fron-backframe 前端栈（Quasar）的学习前置 |
+| vue/variant-form | Web与前端 | public | Variant Form Vue3 低代码表单；表单设计器源码；vue 组低代码线（as-editor 对照） |
+| vue/vue-big-screen-plugin | Web与前端 | public | 大屏自适应缩放插件（scale-box）；Vue 插件；datav-vue 大屏配套 |
+| vue/vxe-table | Web与前端 | public | Vue PC 端表格组件 vxe-table；表格组件库；vue 组企业表格基座（fron-backframe/FlexDev-Ent 可参考） |
+| linux/uboot/Buildroot | Yocto与嵌入式构建 | public | 百问网定制 Buildroot；board/config 定制；IMX6ULL/MP157 教程体系；与自研 poky/yp-distro 构建思路对照 |
+| linux/yocto/meta-yocto | Yocto与嵌入式构建 | public | Yocto 官方 BSP/发行版层；meta-yocto(-bsp)；poky 配套层；自研 DISTRO=vela 的参考 |
+| linux/yocto/poky | Yocto与嵌入式构建 | public | Yocto 官方构建系统 Poky（参考发行版）；bitbake+layers；自研 poky（Vela）与 yp-distro 的上游基座；meta-yocto 内置 |
+| linux/yocto/poky-contrib | Yocto与嵌入式构建 | public | Poky 贡献/CI 分支仓库；contrib 分支流；poky 的伴生仓（补丁/CI 状态） |
+| linux/yocto/yocto-docs | Yocto与嵌入式构建 | public | Yocto 官方文档源（yocto-docs）；文档树；poky 使用说明的官方来源 |
+| linux/yocto/yp-distro | Yocto与嵌入式构建 | public | Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。；dunfell/kirkstone/scarthgap/wrynose 多版本构建矩阵；基于外部 yoctoproject/poky；与自研 poky（Vela）互补 |
+| project/poky | Yocto与嵌入式构建 | private | Yocto/Poky 定制发行版（Vela，DISTRO=vela）；DISTRO=vela 定制层与配置；基于外部 yoctoproject/poky；与 yp-distro 多版本构建工程配套 |
+| rk/buildroot | Yocto与嵌入式构建 | public | Firefly RK Buildroot；board/config；kernel/u-boot 配套 |
+| project/FlexDev-Ent | 企业级项目 | private | 企业级研发效能平台（Vue3 + Go，五大领域整合）；Vue3+Go 五大领域整合（需求/开发/测试/发布/度量）；吸收 fron-backframe 及其重构工程经验的整合版 |
+| project/fron-backframe | 企业级项目 | private | GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发）；Go(Gin) 后端+Vue(Quasar) 前端全栈代码；上游为外部 gin-quasar-admin；fron-backframe-refactor 为其重构工程；经验沉淀入 FlexDev-Ent |
+| project/fron-backframe-refactor | 企业级项目 | private | fron-backframe 的可持续重构工程；重构代码、迁移与模块拆分方案；重构对象为 fron-backframe；产出方向为 FlexDev-Ent |
+| project/manifests | 元工具与工程流程 | public | repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单；catalogs/*.json 数据源、tools 生成器与校验、多维度 manifest XML 产物、AGENTS 与 docs 文档；引用全部其他仓库；与 Firefly rk/manifests 同类工程对照；各组检出总入口 |
+| project/wf4-selftest | 元工具与工程流程 | private | WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除）；仅自检用说明文件与流程痕迹，无产品代码；服务 jenkins/workflow 工程线验证；可随时删除 |
+| tools/vim/PowerVim | 元工具与工程流程 | public | PowerVim 开箱即用 C++ Vim 配置（代码随想录作者）；.vimrc+插件；tools/vim 组（vim-fast/vim-galore-zh_cn 对照） |
+| tools/vim/vim-fast | 元工具与工程流程 | public | 开箱即用 Vim 配置（mirrorvim）；插件化配置；tools/vim 组（与 PowerVim、vim-galore-zh_cn 对照） |
+| tools/vim/vim-galore-zh_cn | 元工具与工程流程 | public | 《Vim Galore》中文翻译（wsdjeg）；译文；tools/vim 组理论篇（vim-fast/PowerVim 实践对照） |
+| blog/ai-obsidian | 博客与知识发布 | private | AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库；AI 辅助创作的 Obsidian 内容（ob-content）；下游 hexo-engine 消费构建，最终发布至 zeek-zhao.github.io；博客链路第 1 环 |
+| blog/hexo-engine | 博客与知识发布 | public | Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io；内容过滤、Hexo 构建与 CI 自动发布；上游 ai-obsidian；产物推送 zeek-zhao.github.io；博客链路第 2 环；PagePipe 为发布管道对照试验 |
+| blog/pagepipe | 博客与知识发布 | private | 静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路；GitHub Actions→Cloudflare Pages 管道配置；独立于博客主链路（ai-obsidian/hexo-engine/github.io）的对照试验 |
+| blog/zeek-zhao.github.io | 博客与知识发布 | public | 个人主页 / 博客产物仓库（Hexo 构建产物自动发布）；Hexo 构建产物（静态站点）；hexo-engine 自动发布目标；博客链路第 3 环 |
+| c++/C-C- | 学习与示例 | public | C/C++ 面试与学习资料整理（tangtangcoding）；面试题/笔记；c++ 组学习线；LanguageLearning/cpp-sample 延伸 |
+| c++/bazel_examples | 学习与示例 | public | Bazel 官方示例仓（bazelbuild）；各语言 bazel 示例；quickstart-https.xml 示例引用本仓；与 CMake 线对照（构建系统双路线） |
+| c++/cmake-examples | 学习与示例 | public | CMake 教程示例（fatezrl）；分级示例工程；c++ 组构建线；examples_CMake 对照 |
+| c++/examples_CMake | 学习与示例 | public | CMake 示例集（jacking75，游戏服务向）；多模块 CMake 案例；cmake-examples 对照；与 package-manager（Conan）构建衔接 |
+| linux/driver/imx6ull_NoosProgramProject | 学习与示例 | public | 百问网 IMX6ULL 裸机（无 OS）程序集；各外设裸机例程；linux/driver 组；配套 embed_linux_tutorial 教程线 |
+| linux/kernel/flash-linux0.11-talk | 学习与示例 | public | 《Linux 内核 0.11 源码趣谈》配套（闪客）；文章与图示代码；与 linux0.11_note（gitee）同主题；kernel 学习线 |
+| linux/kernel/linux-2.6.12 | 学习与示例 | public | Linux 2.6.12 内核源码（学习用经典版本）；完整内核树；kernel 学习线；与 linux0.11_note 衔接（0.11→2.6） |
+| openharmony/kernel_liteos_a_note | 学习与示例 | public | OpenHarmony LiteOS-A 内核注解（鸿蒙内核源码分析）；注解源码+分析文章；openharmony 组；与 openharmony-oer 教育资源互补 |
+| openharmony/openharmony-oer | 学习与示例 | public | 开放原子 OpenHarmony 开源教育轨资源；课程/实验资料；与 kernel_liteos_a_note 源码注解互补 |
+| sample/LanguageLearning | 学习与示例 | private | 各语言学习练习；各语言语法练习；sample 轨道母题（各 *-sample 分语言深入） |
+| sample/base-sample | 学习与示例 | private | base-sample；基础练习代码；sample 轨道；devbox 学习体系基础项 |
+| sample/cpp-sample | 学习与示例 | private | C++ 示例工程；C++ 练习与示例；sample 轨道；外部 c++ 组（CGraph/cmake-examples）为进阶参考 |
+| sample/database-sample | 学习与示例 | private | 数据库示例工程；常用数据库用法示例；sample 轨道；devbox 毕业项目延伸 |
+| sample/devbox | 学习与示例 | public | 十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0；Ubuntu 24.04 分层镜像+608 用例+9 毕业项目（C/C++ 等）；sample 系列（*-sample）为各轨道延伸；学习体系总入口 |
+| sample/docker-sample | 学习与示例 | private | Docker 示例工程；Dockerfile/compose 示例；sample 轨道；quickstart-zeek-zhao.xml 示例引用本仓；jenkins/devops 容器化基础 |
+| sample/go-sample | 学习与示例 | private | Go 示例工程；Go 基础示例；sample 轨道 |
+| sample/java-sample | 学习与示例 | private | Java 示例工程；Java 练习；jenkins-shared-library 挂其 src 子路径；sample 轨道 |
+| sample/obsidian-sample | 学习与示例 | public | Obsidian 插件示例工程；插件模板与示例代码；sample 学习轨道；与 obsidian 笔记库生态呼应 |
+| sample/product-sample | 学习与示例 | public | 产品示例工程；产品 idea 原型；sample 轨道；独立产品线（kuaidian/linkManager/WorthTrack）的孵化区 |
+| sample/python-sample | 学习与示例 | private | python-sample；Python 练习与示例；ai-knowledge 挂其 src/ai-knowledge 子路径；sample 轨道 |
+| sample/rust-sample | 学习与示例 | private | Rust 示例工程；Rust 基础示例；sample 轨道 |
+| sample/standard-version | 学习与示例 | private | standard-version 语义化版本管理演示；standard-version 提交规范与版本发布演示；sample 轨道；同一提交规范约束本 manifests 工程 |
+| sample/vue-sample | 学习与示例 | private | Vue 示例工程；Vue 基础与组件示例；sample 轨道；外部 vue 组生态（vxe-table 等）为进阶参考 |
+| esp/ESP8266-Demos | 嵌入式与驱动 | public | ESP8266 SDK 示例集（AngelLiang）；WiFi/SDK demo；esp 组；与 gitee esp32 教程对照 |
+| esp/esp32_100ask_project | 嵌入式与驱动 | public | 百问网 ESP32 教程配套项目码；教程例程与工程模板；esp 组教程线；与 AngelLiang/ESP8266-Demos 对照（ESP 双平台） |
+| linux/driver/embed_linux_tutorial | 嵌入式与驱动 | public | 野火《嵌入式Linux驱动开发指南》配套示例代码；各章驱动示例；与 imx6ull_NoosProgramProject、stm32mp157-m4 构成教程线；linux-driver 的理论支撑 |
+| linux/driver/linux-driver | 嵌入式与驱动 | private | Linux 驱动开发练习与模板工程；驱动模板与字符/平台设备等练习代码；配套外部教程仓 embed_linux_tutorial、imx6ull_NoosProgramProject；linux 组主线 |
+| linux/driver/stm32mp157-m4 | 嵌入式与驱动 | public | 百问网 STM32MP157 Cortex-M4 裸机例程；M4 裸机外设例程；STM32MP157 双核体系（Linux 侧构建见 Buildroot 教程） |
+| linux/free-rtos-demo | 嵌入式与驱动 | private | STM32F407 + FreeRTOS 模板工程与测试例程；STM32F407+FreeRTOS 模板与测试例程；与 src800-bootloader 同属嵌入式与驱动轨道 |
+| linux/lv_100ask_modules | 嵌入式与驱动 | public | 百问网 LVGL 组件模块集；可复用 LVGL 控件/页面模块；与 DBoS-Desktop 同作者生态（嵌入式 GUI） |
+| project/src800-bootloader | 嵌入式与驱动 | private | SRC800 bootloader 项目；bootloader 固件代码；嵌入式与驱动轨道；与 free-rtos-demo 同组 |
+| qemu/qemu | 嵌入式与驱动 | public | 百问网 QEMU 仿真环境工程；qemu 镜像与启动脚本；IMX6ULL 教程线（配合裸机/驱动仓库使用） |
+| raspberrypi/awesome-raspberrypipico | 嵌入式与驱动 | public | 树莓派 Pico（RP2040）资料汇总；教程/项目链接清单；与 pico-micropython 配套 |
+| raspberrypi/pico-micropython | 嵌入式与驱动 | public | 树莓派 Pico MicroPython 固件与示例；固件/示例；awesome 列表配套；Python 学习与嵌入式交叉点 |
+| rk/docs | 嵌入式与驱动 | public | Firefly 文档中心；wiki 文档；firmware_doc/docs-soc_internal 同体系 |
+| rk/docs-soc_internal | 嵌入式与驱动 | public | Firefly SoC 内部资料文档；内部文档；与 docs/firmware_doc 同体系 |
+| rk/firmware_doc | 嵌入式与驱动 | public | Firefly 固件说明文档；固件文档；docs 配套 |
+| rk/kernel | 嵌入式与驱动 | public | Firefly RK Linux 内核；Rockchip 内核树；u-boot/buildroot 配套；驱动学习可参考（配合 linux-driver） |
+| rk/manifests | 嵌入式与驱动 | public | Firefly RK 多仓库 manifest（repo 清单）；default.xml 等清单；与本项目 manifests 工程同类（对照学习）；kernel/u-boot/buildroot 检出清单 |
+| rk/u-boot | 嵌入式与驱动 | public | Firefly RK 平台 U-Boot（板级定制）；Rockchip port；Firefly RK 三件套之一（kernel/buildroot/manifests） |
+| app/kuaidian | 独立产品与应用 | private | 筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发）；原生小程序+微信云开发；独立产品与应用组 |
+| app/link-manager | 独立产品与应用 | private | 本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签；Chrome 侧边栏扩展代码；独立产品与应用组 |
+| app/worth-track | 独立产品与应用 | public | Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储；Flutter 跨端代码，数据 100% 本地存储；独立产品与应用组 |
+| project/tabharbor | 独立产品与应用 | public | TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环；MV3 扩展源码（service worker/popup/options）与 TDD+BDD 测试闭环；独立浏览器工具产品线；无仓库间依赖 |
+| project/obsidian | 笔记与知识库 | private | Obsidian 笔记库（obsidian / markdown 双分支挂载）；笔记库正文；attachments 附件库经 linkfile 挂载；同仓 markdown 分支另行挂载 obsidian-md 行 |
+| project/obsidian/attachments | 笔记与知识库 | public | Obsidian 笔记附件库（图片等静态资源）；图片等附件资源；被 obsidian 经 linkfile 引用（唯一 linkfiles 使用行） |
+| ops/srvkit | 运维与监控 | private | Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase；Ansible playbook 与巡检报告；ops 运维线，与 PromWatch/nas-server 互补 |
+| project/PromWatch | 运维与监控 | private | Prometheus + Grafana + Uptime Kuma 监控栈部署文档；Prometheus+Grafana+Uptime Kuma 部署配置与文档；服务 nas-server 等自托管服务的可观测性需求 |
+| project/backup | 运维与监控 | private | 待核（推断为配置文件/数据快照）；ops 线；与 devbox（个人环境定义）互补 |
+| project/nas-server | 运维与监控 | private | SWD NAS 服务平台文档中心；NAS 部署、服务规划与运维文档；与 PromWatch 监控栈、srvkit 巡检工具配套构成运维线 |
 
 ## 清单明细 (130)
 
-| path | name | branch | topic | language | platform | groups | 大小(MB) |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| esp/esp32_100ask_project | weidongshan/esp32_100ask_project.git | master | esp | c/c++ | gitee | esp,gitee,visibility-public | 46.8 |
-| linux/kernel/linux-2.6.12 | xiebaoyou/linux-2.6.12.git | master | linux | c/c++ | gitee | linux,gitee,visibility-public | 51.3 |
-| linux/uboot/Buildroot | weidongshan/Buildroot.git | master | linux | c/c++ | gitee | linux,gitee,visibility-public | 11.3 |
-| openharmony/openharmony-oer | openatom-university/openharmony-oer.git | master | openharmony | c/c++ | gitee | openharmony,gitee,visibility-public | 817.3 |
-| qemu/qemu | weidongshan/qemu.git | master |   | c/c++ | gitee | other,gitee,visibility-public | 44.9 |
-| raspberrypi/pico-micropython | weidongshan/pico-micropython.git | master | raspberrypi | python | gitee | raspberrypi,gitee,visibility-public | 2 |
-| todo/alpu | zeek-zhao/alpu.git | master | linux | c/c++ | gitee | linux,zeek,gitee,visibility-public |   |
-| vue/vue-big-screen-plugin | MTrun/vue-big-screen-plugin.git | master | vue | nodejs | gitee | vue,gitee,visibility-public | 3.4 |
-| ai/ai-workflow | zeek-zhao/ai-workflow.git | main | ai | shell | github | ai,zeek,github,visibility-private | 0.5 |
-| ai/meetnote | zeek-zhao/meetnote.git | main | ai | python | github | ai,zeek,github,visibility-private | 4 |
-| app/kuaidian | zeek-zhao/kuaidian.git | main | app | nodejs | github | app,zeek,github,visibility-private | 1.4 |
-| app/link-manager | zeek-zhao/linkManager.git | main | app | nodejs | github | app,zeek,github,visibility-private | 0.1 |
-| app/worth-track | zeek-zhao/WorthTrack.git | main | app | mixed | github | app,zeek,github,visibility-public | 0.9 |
-| blog/ai-obsidian | zeek-zhao/ai-obsidian.git | main | blog | python | github | blog,zeek,github,visibility-private | 34 |
-| blog/hexo-engine | zeek-zhao/hexo-engine.git | main | blog | nodejs | github | blog,zeek,github,visibility-public | 3 |
-| blog/pagepipe | zeek-zhao/PagePipe.git | main | blog | nodejs | github | blog,zeek,github,visibility-private | 0 |
-| blog/zeek-zhao.github.io | zeek-zhao/zeek-zhao.github.io.git | main | blog | mixed | github | blog,zeek,github,visibility-public | 25.9 |
-| c++/C-C- | tangtangcoding/C-C-.git | main |   | c/c++ | github | other,github,visibility-public | 2 |
-| c++/CGraph | ChunelFeng/CGraph.git | main |   | c/c++ | github | other,github,visibility-public | 6.6 |
-| c++/CThreadPool | ChunelFeng/CThreadPool.git | main |   | c/c++ | github | smoke,github,visibility-public | 0.2 |
-| c++/bazel_examples | bazelbuild/examples.git | main |   | c/c++ | github | other,github,visibility-public | 3.3 |
-| c++/cmake-examples | ttroy50/cmake-examples.git | master |   | cmake | github | other,github,visibility-public | 0.5 |
-| c++/examples_CMake | jacking75/examples_CMake.git | master |   | c/c++ | github | other,github,visibility-public | 1.4 |
-| devops/orgflow-devops | zeek-zhao/orgflow-devops.git | main | devops | python | github | devops,zeek,github,visibility-public | 3 |
-| devops/orgflow-jenkins | zeek-zhao/orgflow-jenkins.git | main | devops | python | github | devops,zeek,github,visibility-private | 1.6 |
-| esp/ESP8266-Demos | AngelLiang/ESP8266-Demos.git | master | esp | c/c++ | github | esp,github,visibility-public | 1.3 |
-| linux/driver/embed_linux_tutorial | Embedfire/embed_linux_tutorial.git | master | linux | c | github | linux,github,visibility-public | 258.3 |
-| linux/driver/imx6ull_NoosProgramProject | 100askTeam/100ask_imx6ull_NoosProgramProject.git | master | linux | c | github | linux,github,visibility-public | 6.9 |
-| linux/driver/linux-driver | zeek-zhao/linux-driver.git | main | linux | c/c++ | github | linux,zeek,github,visibility-private | 2.8 |
-| linux/driver/stm32mp157-m4 | 100askTeam/STM32MP157-M4_Examples.git | main | linux | mixed | github | linux,github,visibility-public | 82.3 |
-| linux/free-rtos-demo | zeek-zhao/free-rtos-demo.git | main | linux | c/c++ | github | linux,zeek,github,visibility-private | 1.8 |
-| linux/kernel/flash-linux0.11-talk | sunym1993/flash-linux0.11-talk.git | main | linux | c/c++ | github | linux,github,visibility-public | 180 |
-| linux/lv_100ask_modules | 100askTeam/lv_100ask_modules.git | master | linux | c | github | linux,github,visibility-public | 1 |
-| linux/yocto/yp-distro | zeek-zhao/yp-distro.git | main | linux | mixed | github | linux,zeek,github,visibility-public | 1.8 |
-| log/EasyLogger | armink/EasyLogger.git | master | log | c/c++ | github | log,github,visibility-public | 3.4 |
-| log/PlotJuggler | facontidavide/PlotJuggler.git | main | log | c/c++ | github | log,github,visibility-public | 102.1 |
-| log/easyloggingpp | abumq/easyloggingpp.git | master | log | c/c++ | github | log,github,visibility-public | 30.3 |
-| log/rosconsole | ros/rosconsole.git | noetic-devel | log | c/c++ | github | log,github,visibility-public | 7.1 |
-| log/rqt_plot | ros-visualization/rqt_plot.git | master | log | c/c++ | github | log,github,visibility-public | 0.5 |
-| log/spdlog | gabime/spdlog.git | v2.x | log | c/c++ | github | log,github,visibility-public | 42.1 |
-| log/spdlog_demo | Fibird/spdlog_demo.git | master | log | c/c++ | github | log,github,visibility-public | 1 |
-| openharmony/kernel_liteos_a_note | kuangyufei/kernel_liteos_a_note.git | master | openharmony | c | github | openharmony,github,visibility-public | 278.8 |
-| ops/srvkit | zeek-zhao/srvkit.git | main |   | python | github | zeek,github,visibility-private | 1 |
-| project/FlexDev-Ent | zeek-zhao/FlexDev-Ent.git | main |   | nodejs | github | zeek,github,visibility-private | 1.6 |
-| project/HuiYan | zeek-zhao/HuiYan.git | main |   |   | github | zeek,github,visibility-public | 4.7 |
-| project/OmniGame | zeek-zhao/OmniGame.git | main |   |   | github | zeek,github,visibility-public | 0.2 |
-| project/PromWatch | zeek-zhao/PromWatch.git | main | linux | shell | github | zeek,github,linux,visibility-private | 0.2 |
-| project/ROS-Academy-for-Beginners | zeek-zhao/ROS-Academy-for-Beginners.git | master | robot | cmake | github | robot,zeek,github,visibility-public | 77.9 |
-| project/agent-harness | zeek-zhao/agent-harness.git | main |   |   | github | zeek,github,visibility-public | 0.1 |
-| project/ai-book | zeek-zhao/ai-book.git | main | ai | python | github | ai,zeek,github,visibility-private | 5.9 |
-| project/ai-docker | zeek-zhao/ai-docker.git | main | ai | python | github | ai,zeek,github,visibility-public | 0.6 |
-| project/ai-mcp | zeek-zhao/ai-mcp.git | main | ai | powershell | github | ai,zeek,github,visibility-public | 0.5 |
-| project/ai-server | zeek-zhao/ai-server.git | main | ai | shell | github | ai,zeek,github,visibility-private | 4.1 |
-| project/ai-tools | zeek-zhao/ai-tools.git | main | ai | nodejs | github | ai,zeek,github,visibility-private | 0.1 |
-| project/backup | zeek-zhao/backup.git | main | tools | mixed | github | tools,zeek,github,visibility-private | 9.9 |
-| project/devops | zeek-zhao/devops.git | main |   | nodejs | github | zeek,github,visibility-private | 155.3 |
-| project/fron-backframe | zeek-zhao/fron-backframe.git | main |   | nodejs | github | vue,zeek,github,visibility-private | 2.1 |
-| project/fron-backframe-refactor | zeek-zhao/fron-backframe-refactor.git | main |   | nodejs | github | zeek,github,visibility-private | 0.5 |
-| project/jenkins | zeek-zhao/jenkins.git | main | linux | shell | github | zeek,github,linux,visibility-private | 3.4 |
-| project/jenkins-Shared-Library1 | zeek-zhao/jenkins-Shared-Library1.git | main | devops | groovy | github | devops,zeek,github,visibility-public | 1 |
-| project/manifests | zeek-zhao/manifests.git | main | linux | python | github | zeek,github,linux,visibility-public | 1.1 |
-| project/nas-server | zeek-zhao/nas-server.git | main | linux | shell | github | zeek,github,linux,visibility-private | 0.2 |
-| project/obsidian | zeek-zhao/obsidian.git | main |   | nodejs | github | zeek,github,visibility-private | 31.3 |
-| project/obsidian/attachments | zeek-zhao/attachments.git | main |   | nodejs | github | zeek,github,visibility-public | 37.1 |
-| project/package-manager | zeek-zhao/package-manager.git | main |   | c/c++ | github | zeek,github,visibility-private | 12.7 |
-| project/poky | zeek-zhao/poky.git | main |   | c/c++ | github | zeek,github,visibility-private | 2.1 |
-| project/ros_21_tutorials | zeek-zhao/ros_21_tutorials.git | master | robot | cmake | github | robot,zeek,github,visibility-public | 53.5 |
-| project/src800-bootloader | zeek-zhao/src800-bootloader.git | main |   | c/c++ | github | zeek,github,visibility-private | 11.7 |
-| project/tabharbor | zeek-zhao/tabharbor.git | main | app | nodejs | github | app,zeek,github,visibility-public | 1.8 |
-| project/wf4-selftest | zeek-zhao/wf4-selftest.git | main | tools | mixed | github | tools,zeek,github,visibility-private | 0 |
-| qt/DBoS-Desktop | cocowts/DBoS-Desktop.git | master | qt | c/c++ | github | qt,github,visibility-public | 14.9 |
-| qt/QWidgetDemo | feiyangqingyun/QWidgetDemo.git | master | qt | c/c++ | github | qt,github,visibility-public | 169.1 |
-| qt/qt-learn-code | zeek-zhao/qt-learn-code.git | main | qt | c/c++ | github | qt,zeek,github,visibility-private | 40.6 |
-| qt/qtkaifajingyan | feiyangqingyun/qtkaifajingyan.git | master | qt | mixed | github | qt,github,visibility-public | 622.5 |
-| raspberrypi/awesome-raspberrypipico | 100askTeam/awesome-raspberrypipico.git | master | raspberrypi | mixed | github | raspberrypi,github,visibility-public | 1 |
-| robot/6-robot/wpb_cv | 6-robot/wpb_cv.git | master | robot | python | github | robot,github,visibility-public | 14.4 |
-| robot/6-robot/wpb_home | 6-robot/wpb_home.git | master | robot | python | github | robot,github,visibility-public | 6.9 |
-| robot/6-robot/wpr_simulation | 6-robot/wpr_simulation.git | master | robot | python | github | robot,github,visibility-public | 7.5 |
-| robot/Autodrive_Toolchain | ChenJiahao031008/Autodrive_Toolchain.git | main | robot | python | github | robot,github,visibility-public | 142.1 |
-| robot/ROBOTIS-GIT/DynamixelSDK | ROBOTIS-GIT/DynamixelSDK.git | master | robot | python | github | robot,github,visibility-public | 28.3 |
-| robot/ROBOTIS-GIT/hls_lfcd_lds_driver | ROBOTIS-GIT/hls_lfcd_lds_driver.git | master | robot | python | github | robot,github,visibility-public | 0.1 |
-| robot/ROBOTIS-GIT/turtlebot3_msgs | ROBOTIS-GIT/turtlebot3_msgs.git | master | robot | python | github | robot,github,visibility-public | 0.1 |
-| robot/ROBOTIS-GIT/turtlebot3_simulations | ROBOTIS-GIT/turtlebot3_simulations.git | master | robot | python | github | robot,github,visibility-public | 42.4 |
-| robot/ZZX_RUN | kkmd66/ZZX_RUN.git | master | robot | python | github | robot,github,visibility-public | 3.7 |
-| robot/apollo | ApolloAuto/apollo.git | master | robot | c/c++ | github | robot,github,visibility-public | 3312.8 |
-| robot/autoware | autowarefoundation/autoware.git | main | robot | c/c++ | github | robot,github,visibility-public | 2.4 |
-| robot/autoware2020-course | t-thanh/autoware2020-course.git | master | robot | c/c++ | github | robot,github,visibility-public | 232.6 |
-| robot/frobot | zeek-zhao/frobot.git | main | robot | python | github | robot,zeek,github,visibility-private | 37.4 |
-| robot/ros | zeek-zhao/ros.git | main | robot | c/c++ | github | robot,zeek,github,visibility-private | 18.7 |
-| robot/ros2/demos | ros2/demos.git | rolling | robot | c/c++ | github | robot,github,visibility-public | 5.8 |
-| robot/ros2/examples | ros2/examples.git | rolling | robot | c/c++ | github | robot,github,visibility-public | 1.9 |
-| robot/ros_21_tutorials | huchunxu/ros_21_tutorials.git | master | robot | c/c++ | github | robot,github,visibility-public | 53.5 |
-| robot/ros_exploring | huchunxu/ros_exploring.git | master | robot | c/c++ | github | robot,github,visibility-public | 147.2 |
-| sample/LanguageLearning | zeek-zhao/LanguageLearning.git | main |   | mixed | github | zeek,github,visibility-private | 235.1 |
-| sample/base-sample | zeek-zhao/base-sample.git | main |   | mixed | github | zeek,github,visibility-private | 0.7 |
-| sample/cpp-sample | zeek-zhao/cpp-sample.git | main |   | c/c++ | github | zeek,github,visibility-private | 0.5 |
-| sample/database-sample | zeek-zhao/database-sample.git | main |   | nodejs | github | smoke,zeek,github,visibility-private | 0.1 |
-| sample/devbox | zeek-zhao/devbox.git | main |   | mixed | github | zeek,github,visibility-public | 4 |
-| sample/docker-sample | zeek-zhao/docker-sample.git | main |   | nodejs | github | smoke,zeek,github,visibility-private | 0.1 |
-| sample/go-sample | zeek-zhao/go-sample.git | main |   | go | github | zeek,github,visibility-private | 23.5 |
-| sample/java-sample | zeek-zhao/java-sample.git | main |   | mixed | github | zeek,github,visibility-private | 64.1 |
-| sample/java-sample/src/jenkins-shared-library | zeek-zhao/jenkins-shared-library.git | main |   | nodejs | github | devops,zeek,github,visibility-public | 0.1 |
-| sample/obsidian-sample | zeek-zhao/obsidian-sample.git | main |   | nodejs | github | zeek,github,visibility-public | 33.3 |
-| sample/product-sample | zeek-zhao/product-sample.git | main |   | mixed | github | smoke,zeek,github,visibility-public | 1 |
-| sample/python-sample | zeek-zhao/python-sample.git | main |   | python | github | zeek,github,visibility-private | 0.4 |
-| sample/python-sample/src/ai-knowledge | zeek-zhao/ai-knowledge.git | main |   | python | github | ai,zeek,github,visibility-private | 0.6 |
-| sample/rust-sample | zeek-zhao/rust-sample.git | main |   | rust | github | zeek,github,visibility-private | 0.7 |
-| sample/standard-version | zeek-zhao/standard-version.git | main |   | mixed | github | smoke,zeek,github,visibility-private | 0 |
-| sample/vue-sample | zeek-zhao/vue-sample.git | main |   | nodejs | github | smoke,zeek,github,visibility-private | 0.1 |
-| tools/docker-compose | zhengqingya/docker-compose.git | master | tools | shell | github | tools,github,visibility-public | 203.3 |
-| tools/vim/PowerVim | youngyangyang04/PowerVim.git | master | tools | mixed | github | tools,github,visibility-public | 6 |
-| tools/vim/vim-fast | chenxuan520/vim-fast.git | master | tools | vim script | github | tools,github,visibility-public | 3.5 |
-| vue/crudapi-admin-web | crudapi/crudapi-admin-web.git | master | vue | vue | github | vue,github,visibility-public | 2.5 |
-| vue/datav-vue | pengxiaotian/datav-vue.git | main | vue | vue | github | vue,github,visibility-public | 103 |
-| vue/gin-quasar-admin | Junvary/gin-quasar-admin.git | main | vue | vue | github | vue,github,visibility-public | 22.1 |
-| vue/quasar-tutorial | dongwa/quasar-tutorial.git | master | vue | nodejs | github | vue,github,visibility-public | 0.7 |
-| vue/variant-form | vform666/variant-form.git | master | vue | vue | github | vue,github,visibility-public | 1.5 |
-| vue/vxe-table | x-extends/vxe-table.git | main | vue | nodejs | github | vue,github,visibility-public | 247.2 |
-| rk/buildroot | firefly-linux/buildroot.git | firefly | rk | c/c++ | gitlab | rk,gitlab,visibility-public | 534 |
-| rk/docs | firefly-linux/docs.git | firefly | rk | c/c++ | gitlab | rk,gitlab,visibility-public |   |
-| rk/docs-soc_internal | firefly-linux/docs-soc_internal.git | firefly | rk | c/c++ | gitlab | rk,gitlab,visibility-public |   |
-| rk/firmware_doc | firefly-linux/firmware_doc.git | master | rk | c/c++ | gitlab | rk,gitlab,visibility-public | 0.2 |
-| rk/kernel | firefly-linux/kernel.git | firefly | rk | c/c++ | gitlab | rk,gitlab,visibility-public |   |
-| rk/manifests | firefly-linux/manifests.git | master | rk | c/c++ | gitlab | rk,gitlab,visibility-public | 0.8 |
-| rk/u-boot | firefly-linux/u-boot.git | firefly | rk | c/c++ | gitlab | rk,gitlab,visibility-public | 142 |
-| tools/vim/vim-galore-zh_cn | wsdjeg/vim-galore-zh_cn.git | master | tools | mixed | gitlab | tools,gitlab,visibility-public |   |
-| linux/yocto/meta-yocto | meta-yocto.git | master | linux | c/c++ | yoctoproject | linux,yoctoproject,visibility-public | 4.2 |
-| linux/yocto/poky | poky.git | master | linux | c/c++ | yoctoproject | linux,yoctoproject,visibility-public | 247.2 |
-| linux/yocto/poky-contrib | poky-contrib.git | master | linux | c/c++ | yoctoproject | linux,yoctoproject,visibility-public | 642.2 |
-| linux/yocto/yocto-docs | yocto-docs.git | master | linux | c/c++ | yoctoproject | linux,yoctoproject,visibility-public | 116 |
+| path | name | branch | topic | platform | groups |
+| --- | --- | --- | --- | --- | --- |
+| esp/esp32_100ask_project | weidongshan/esp32_100ask_project.git | master | esp | gitee | esp,gitee,visibility-public |
+| linux/kernel/linux-2.6.12 | xiebaoyou/linux-2.6.12.git | master | linux | gitee | linux,gitee,visibility-public |
+| linux/uboot/Buildroot | weidongshan/Buildroot.git | master | linux | gitee | linux,gitee,visibility-public |
+| openharmony/openharmony-oer | openatom-university/openharmony-oer.git | master | openharmony | gitee | openharmony,gitee,visibility-public |
+| qemu/qemu | weidongshan/qemu.git | master |   | gitee | other,gitee,visibility-public |
+| raspberrypi/pico-micropython | weidongshan/pico-micropython.git | master | raspberrypi | gitee | raspberrypi,gitee,visibility-public |
+| todo/alpu | zeek-zhao/alpu.git | master | linux | gitee | linux,zeek,gitee,visibility-public |
+| vue/vue-big-screen-plugin | MTrun/vue-big-screen-plugin.git | master | vue | gitee | vue,gitee,visibility-public |
+| ai/ai-workflow | zeek-zhao/ai-workflow.git | main | ai | github | ai,zeek,github,visibility-private |
+| ai/meetnote | zeek-zhao/meetnote.git | main | ai | github | ai,zeek,github,visibility-private |
+| app/kuaidian | zeek-zhao/kuaidian.git | main | app | github | app,zeek,github,visibility-private |
+| app/link-manager | zeek-zhao/linkManager.git | main | app | github | app,zeek,github,visibility-private |
+| app/worth-track | zeek-zhao/WorthTrack.git | main | app | github | app,zeek,github,visibility-public |
+| blog/ai-obsidian | zeek-zhao/ai-obsidian.git | main | blog | github | blog,zeek,github,visibility-private |
+| blog/hexo-engine | zeek-zhao/hexo-engine.git | main | blog | github | blog,zeek,github,visibility-public |
+| blog/pagepipe | zeek-zhao/PagePipe.git | main | blog | github | blog,zeek,github,visibility-private |
+| blog/zeek-zhao.github.io | zeek-zhao/zeek-zhao.github.io.git | main | blog | github | blog,zeek,github,visibility-public |
+| c++/C-C- | tangtangcoding/C-C-.git | main |   | github | other,github,visibility-public |
+| c++/CGraph | ChunelFeng/CGraph.git | main |   | github | other,github,visibility-public |
+| c++/CThreadPool | ChunelFeng/CThreadPool.git | main |   | github | smoke,github,visibility-public |
+| c++/bazel_examples | bazelbuild/examples.git | main |   | github | other,github,visibility-public |
+| c++/cmake-examples | ttroy50/cmake-examples.git | master |   | github | other,github,visibility-public |
+| c++/examples_CMake | jacking75/examples_CMake.git | master |   | github | other,github,visibility-public |
+| devops/orgflow-devops | zeek-zhao/orgflow-devops.git | main | devops | github | devops,zeek,github,visibility-public |
+| devops/orgflow-jenkins | zeek-zhao/orgflow-jenkins.git | main | devops | github | devops,zeek,github,visibility-private |
+| esp/ESP8266-Demos | AngelLiang/ESP8266-Demos.git | master | esp | github | esp,github,visibility-public |
+| linux/driver/embed_linux_tutorial | Embedfire/embed_linux_tutorial.git | master | linux | github | linux,github,visibility-public |
+| linux/driver/imx6ull_NoosProgramProject | 100askTeam/100ask_imx6ull_NoosProgramProject.git | master | linux | github | linux,github,visibility-public |
+| linux/driver/linux-driver | zeek-zhao/linux-driver.git | main | linux | github | linux,zeek,github,visibility-private |
+| linux/driver/stm32mp157-m4 | 100askTeam/STM32MP157-M4_Examples.git | main | linux | github | linux,github,visibility-public |
+| linux/free-rtos-demo | zeek-zhao/free-rtos-demo.git | main | linux | github | linux,zeek,github,visibility-private |
+| linux/kernel/flash-linux0.11-talk | sunym1993/flash-linux0.11-talk.git | main | linux | github | linux,github,visibility-public |
+| linux/lv_100ask_modules | 100askTeam/lv_100ask_modules.git | master | linux | github | linux,github,visibility-public |
+| linux/yocto/yp-distro | zeek-zhao/yp-distro.git | main | linux | github | linux,zeek,github,visibility-public |
+| log/EasyLogger | armink/EasyLogger.git | master | log | github | log,github,visibility-public |
+| log/PlotJuggler | facontidavide/PlotJuggler.git | main | log | github | log,github,visibility-public |
+| log/easyloggingpp | abumq/easyloggingpp.git | master | log | github | log,github,visibility-public |
+| log/rosconsole | ros/rosconsole.git | noetic-devel | log | github | log,github,visibility-public |
+| log/rqt_plot | ros-visualization/rqt_plot.git | master | log | github | log,github,visibility-public |
+| log/spdlog | gabime/spdlog.git | v2.x | log | github | log,github,visibility-public |
+| log/spdlog_demo | Fibird/spdlog_demo.git | master | log | github | log,github,visibility-public |
+| openharmony/kernel_liteos_a_note | kuangyufei/kernel_liteos_a_note.git | master | openharmony | github | openharmony,github,visibility-public |
+| ops/srvkit | zeek-zhao/srvkit.git | main |   | github | zeek,github,visibility-private |
+| project/FlexDev-Ent | zeek-zhao/FlexDev-Ent.git | main |   | github | zeek,github,visibility-private |
+| project/HuiYan | zeek-zhao/HuiYan.git | main |   | github | zeek,github,visibility-public |
+| project/OmniGame | zeek-zhao/OmniGame.git | main |   | github | zeek,github,visibility-public |
+| project/PromWatch | zeek-zhao/PromWatch.git | main | linux | github | zeek,github,linux,visibility-private |
+| project/ROS-Academy-for-Beginners | zeek-zhao/ROS-Academy-for-Beginners.git | master | robot | github | robot,zeek,github,visibility-public |
+| project/agent-harness | zeek-zhao/agent-harness.git | main |   | github | zeek,github,visibility-public |
+| project/ai-book | zeek-zhao/ai-book.git | main | ai | github | ai,zeek,github,visibility-private |
+| project/ai-docker | zeek-zhao/ai-docker.git | main | ai | github | ai,zeek,github,visibility-public |
+| project/ai-mcp | zeek-zhao/ai-mcp.git | main | ai | github | ai,zeek,github,visibility-public |
+| project/ai-server | zeek-zhao/ai-server.git | main | ai | github | ai,zeek,github,visibility-private |
+| project/ai-tools | zeek-zhao/ai-tools.git | main | ai | github | ai,zeek,github,visibility-private |
+| project/backup | zeek-zhao/backup.git | main | tools | github | tools,zeek,github,visibility-private |
+| project/devops | zeek-zhao/devops.git | main |   | github | zeek,github,visibility-private |
+| project/fron-backframe | zeek-zhao/fron-backframe.git | main |   | github | vue,zeek,github,visibility-private |
+| project/fron-backframe-refactor | zeek-zhao/fron-backframe-refactor.git | main |   | github | zeek,github,visibility-private |
+| project/jenkins | zeek-zhao/jenkins.git | main | linux | github | zeek,github,linux,visibility-private |
+| project/jenkins-Shared-Library1 | zeek-zhao/jenkins-Shared-Library1.git | main | devops | github | devops,zeek,github,visibility-public |
+| project/manifests | zeek-zhao/manifests.git | main | linux | github | zeek,github,linux,visibility-public |
+| project/nas-server | zeek-zhao/nas-server.git | main | linux | github | zeek,github,linux,visibility-private |
+| project/obsidian | zeek-zhao/obsidian.git | main |   | github | zeek,github,visibility-private |
+| project/obsidian/attachments | zeek-zhao/attachments.git | main |   | github | zeek,github,visibility-public |
+| project/package-manager | zeek-zhao/package-manager.git | main |   | github | zeek,github,visibility-private |
+| project/poky | zeek-zhao/poky.git | main |   | github | zeek,github,visibility-private |
+| project/ros_21_tutorials | zeek-zhao/ros_21_tutorials.git | master | robot | github | robot,zeek,github,visibility-public |
+| project/src800-bootloader | zeek-zhao/src800-bootloader.git | main |   | github | zeek,github,visibility-private |
+| project/tabharbor | zeek-zhao/tabharbor.git | main | app | github | app,zeek,github,visibility-public |
+| project/wf4-selftest | zeek-zhao/wf4-selftest.git | main | tools | github | tools,zeek,github,visibility-private |
+| qt/DBoS-Desktop | cocowts/DBoS-Desktop.git | master | qt | github | qt,github,visibility-public |
+| qt/QWidgetDemo | feiyangqingyun/QWidgetDemo.git | master | qt | github | qt,github,visibility-public |
+| qt/qt-learn-code | zeek-zhao/qt-learn-code.git | main | qt | github | qt,zeek,github,visibility-private |
+| qt/qtkaifajingyan | feiyangqingyun/qtkaifajingyan.git | master | qt | github | qt,github,visibility-public |
+| raspberrypi/awesome-raspberrypipico | 100askTeam/awesome-raspberrypipico.git | master | raspberrypi | github | raspberrypi,github,visibility-public |
+| robot/6-robot/wpb_cv | 6-robot/wpb_cv.git | master | robot | github | robot,github,visibility-public |
+| robot/6-robot/wpb_home | 6-robot/wpb_home.git | master | robot | github | robot,github,visibility-public |
+| robot/6-robot/wpr_simulation | 6-robot/wpr_simulation.git | master | robot | github | robot,github,visibility-public |
+| robot/Autodrive_Toolchain | ChenJiahao031008/Autodrive_Toolchain.git | main | robot | github | robot,github,visibility-public |
+| robot/ROBOTIS-GIT/DynamixelSDK | ROBOTIS-GIT/DynamixelSDK.git | master | robot | github | robot,github,visibility-public |
+| robot/ROBOTIS-GIT/hls_lfcd_lds_driver | ROBOTIS-GIT/hls_lfcd_lds_driver.git | master | robot | github | robot,github,visibility-public |
+| robot/ROBOTIS-GIT/turtlebot3_msgs | ROBOTIS-GIT/turtlebot3_msgs.git | master | robot | github | robot,github,visibility-public |
+| robot/ROBOTIS-GIT/turtlebot3_simulations | ROBOTIS-GIT/turtlebot3_simulations.git | master | robot | github | robot,github,visibility-public |
+| robot/ZZX_RUN | kkmd66/ZZX_RUN.git | master | robot | github | robot,github,visibility-public |
+| robot/apollo | ApolloAuto/apollo.git | master | robot | github | robot,github,visibility-public |
+| robot/autoware | autowarefoundation/autoware.git | main | robot | github | robot,github,visibility-public |
+| robot/autoware2020-course | t-thanh/autoware2020-course.git | master | robot | github | robot,github,visibility-public |
+| robot/frobot | zeek-zhao/frobot.git | main | robot | github | robot,zeek,github,visibility-private |
+| robot/ros | zeek-zhao/ros.git | main | robot | github | robot,zeek,github,visibility-private |
+| robot/ros2/demos | ros2/demos.git | rolling | robot | github | robot,github,visibility-public |
+| robot/ros2/examples | ros2/examples.git | rolling | robot | github | robot,github,visibility-public |
+| robot/ros_21_tutorials | huchunxu/ros_21_tutorials.git | master | robot | github | robot,github,visibility-public |
+| robot/ros_exploring | huchunxu/ros_exploring.git | master | robot | github | robot,github,visibility-public |
+| sample/LanguageLearning | zeek-zhao/LanguageLearning.git | main |   | github | zeek,github,visibility-private |
+| sample/base-sample | zeek-zhao/base-sample.git | main |   | github | zeek,github,visibility-private |
+| sample/cpp-sample | zeek-zhao/cpp-sample.git | main |   | github | zeek,github,visibility-private |
+| sample/database-sample | zeek-zhao/database-sample.git | main |   | github | smoke,zeek,github,visibility-private |
+| sample/devbox | zeek-zhao/devbox.git | main |   | github | zeek,github,visibility-public |
+| sample/docker-sample | zeek-zhao/docker-sample.git | main |   | github | smoke,zeek,github,visibility-private |
+| sample/go-sample | zeek-zhao/go-sample.git | main |   | github | zeek,github,visibility-private |
+| sample/java-sample | zeek-zhao/java-sample.git | main |   | github | zeek,github,visibility-private |
+| sample/java-sample/src/jenkins-shared-library | zeek-zhao/jenkins-shared-library.git | main |   | github | devops,zeek,github,visibility-public |
+| sample/obsidian-sample | zeek-zhao/obsidian-sample.git | main |   | github | zeek,github,visibility-public |
+| sample/product-sample | zeek-zhao/product-sample.git | main |   | github | smoke,zeek,github,visibility-public |
+| sample/python-sample | zeek-zhao/python-sample.git | main |   | github | zeek,github,visibility-private |
+| sample/python-sample/src/ai-knowledge | zeek-zhao/ai-knowledge.git | main |   | github | ai,zeek,github,visibility-private |
+| sample/rust-sample | zeek-zhao/rust-sample.git | main |   | github | zeek,github,visibility-private |
+| sample/standard-version | zeek-zhao/standard-version.git | main |   | github | smoke,zeek,github,visibility-private |
+| sample/vue-sample | zeek-zhao/vue-sample.git | main |   | github | smoke,zeek,github,visibility-private |
+| tools/docker-compose | zhengqingya/docker-compose.git | master | tools | github | tools,github,visibility-public |
+| tools/vim/PowerVim | youngyangyang04/PowerVim.git | master | tools | github | tools,github,visibility-public |
+| tools/vim/vim-fast | chenxuan520/vim-fast.git | master | tools | github | tools,github,visibility-public |
+| vue/crudapi-admin-web | crudapi/crudapi-admin-web.git | master | vue | github | vue,github,visibility-public |
+| vue/datav-vue | pengxiaotian/datav-vue.git | main | vue | github | vue,github,visibility-public |
+| vue/gin-quasar-admin | Junvary/gin-quasar-admin.git | main | vue | github | vue,github,visibility-public |
+| vue/quasar-tutorial | dongwa/quasar-tutorial.git | master | vue | github | vue,github,visibility-public |
+| vue/variant-form | vform666/variant-form.git | master | vue | github | vue,github,visibility-public |
+| vue/vxe-table | x-extends/vxe-table.git | main | vue | github | vue,github,visibility-public |
+| rk/buildroot | firefly-linux/buildroot.git | firefly | rk | gitlab | rk,gitlab,visibility-public |
+| rk/docs | firefly-linux/docs.git | firefly | rk | gitlab | rk,gitlab,visibility-public |
+| rk/docs-soc_internal | firefly-linux/docs-soc_internal.git | firefly | rk | gitlab | rk,gitlab,visibility-public |
+| rk/firmware_doc | firefly-linux/firmware_doc.git | master | rk | gitlab | rk,gitlab,visibility-public |
+| rk/kernel | firefly-linux/kernel.git | firefly | rk | gitlab | rk,gitlab,visibility-public |
+| rk/manifests | firefly-linux/manifests.git | master | rk | gitlab | rk,gitlab,visibility-public |
+| rk/u-boot | firefly-linux/u-boot.git | firefly | rk | gitlab | rk,gitlab,visibility-public |
+| tools/vim/vim-galore-zh_cn | wsdjeg/vim-galore-zh_cn.git | master | tools | gitlab | tools,gitlab,visibility-public |
+| linux/yocto/meta-yocto | meta-yocto.git | master | linux | yoctoproject | linux,yoctoproject,visibility-public |
+| linux/yocto/poky | poky.git | master | linux | yoctoproject | linux,yoctoproject,visibility-public |
+| linux/yocto/poky-contrib | poky-contrib.git | master | linux | yoctoproject | linux,yoctoproject,visibility-public |
+| linux/yocto/yocto-docs | yocto-docs.git | master | linux | yoctoproject | linux,yoctoproject,visibility-public |

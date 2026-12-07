@@ -282,10 +282,8 @@ def snapshot_group_menu(snapshot_path):
         item["repos"] += 1
         if private:
             item["private"] += 1
-        try:
-            item["size_mb"] += float(r.get("仓库大小(MB)") or 0)
-        except (TypeError, ValueError):
-            pass
+        # B20/R15：仓库大小(MB) 列已退役，体积不再从此处累加（构建期实测）。
+        item["size_mb"] = 0.0
     return menu
 
 

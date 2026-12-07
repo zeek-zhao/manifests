@@ -937,7 +937,7 @@ def then_merged_contains(ctx, a, b):
 
 @step("when", r"审视巡检 workflow 文本")
 def when_check_smokewf(ctx):
-    p = _ROOT / ".github" / "workflows" / "smoke-check.yml"
+    p = _ROOT / ".github" / "workflows" / "pool-drill.yml"
     ctx["smokewf"] = p.read_text(encoding="utf-8") if p.is_file() else ""
 
 
@@ -949,7 +949,7 @@ def then_smokewf(ctx, a, b, c):
 # ---------- D5：两条 installer 全链 E2E（有 docker / 无 docker）----------
 @step("when", r"审视端到端 workflow 文本")
 def when_check_e2e_wf(ctx):
-    ctx["e2ewf"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+    ctx["e2ewf"] = (_ROOT / ".github" / "workflows" / "pool-e2e-quick.yml").read_text(encoding="utf-8")
 
 
 @step("then", r"端到端覆盖有 docker 与无 docker 两条全链")
@@ -1579,8 +1579,8 @@ def then_m32_pat(ctx):
 
 @step("then", r"存在每日 e2e 冒烟工作流（esp 组密钥校验到还原对账全流程）")
 def then_m32_nightly(ctx):
-    p = Path(".github/workflows/e2e-smoke.yml")
-    assert p.exists(), "e2e-smoke.yml 缺失"
+    p = Path(".github/workflows/pool-e2e-quick.yml")
+    assert p.exists(), "pool-e2e-quick.yml 缺失"
     src = p.read_text(encoding="utf-8")
     assert "schedule" in src and "esp" in src, "schedule/esp 缺失（F-80：smoke 桶退役后巡检改 esp）"
     assert "KEY_VERIFY" in src and "对账" in src, "校验与对账缺失"
@@ -2407,7 +2407,11 @@ def then_b4_plan_output(ctx):
     p = ctx["b4_plan"]
     assert p["groups"] == ["private", "robot", "vue"] and p["repo_count"] == 4, p
     assert p["image_count"] == 3 and "scene" not in p, p
-    assert p["total_volume_mb"] == 42.0, p
+    # B20/R15：仓库大小(MB) 列已从快照退役，plan 侧 volume_mb 恒为 0.0（体积由
+    # 构建期 pool_build._du_mb 实测，R08）——此处只断言键存在且为 0。
+    assert p["total_volume_mb"] == 0.0 and p["volume_mb"] == {
+        "private": 0.0, "robot": 0.0, "vue": 0.0
+    }, p
     assert p["landing_root"] == "mirror" and len(p["origins"]) == 4, p
     from pool_orchestrator import render_plan_text
     txt = render_plan_text(p)
@@ -2648,7 +2652,9 @@ def when_b8_e6(ctx):
 @step("then", r"计划含体积汇总且 need_key 为真（含私有）")
 def then_b8_e6(ctx):
     p = ctx["b8"]
-    assert p["need_key"] is True and p["total_volume_mb"] > 0, p
+    # B20/R15：仓库大小(MB) 列已退役，plan 侧 volume_mb 恒为 0.0；「含私有」的
+    # 判据改为 need_key 为真 + images 含 private 桶（体积由构建期实测，R08）。
+    assert p["need_key"] is True and p["total_volume_mb"] == 0.0, p
     assert "private" in p["images"] and "other" in p["images"], p["images"]
 
 
@@ -3619,7 +3625,7 @@ def then_b16_disk_gate(ctx):
 
 @step("when", r"检查 e2e-smoke workflow 文本")
 def when_b16_e2e_text(ctx):
-    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "e2e-smoke.yml").read_text(encoding="utf-8")
+    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e-quick.yml").read_text(encoding="utf-8")
 
 
 @step("then", r"还原步骤不再传 --repo 且 对账断言保留 esp 组布局")

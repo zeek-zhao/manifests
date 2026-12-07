@@ -42,8 +42,9 @@ DEFAULT_SNAPSHOT = gm.DEFAULT_SNAPSHOT
 MAX_COL_WIDTH = 28          # 兼容保留（TSK-015 分级后未直接使用）
 MAX_WRAP_WIDTH = 26         # 长文本列（wrap）上限（TSK-015 D-4）
 MAX_PLAIN_WIDTH = 18        # 普通列上限（TSK-015 D-4）
-DOCS_ROW = 2                # 列说明行
-DATA_START_ROW = 3          # 与 gm.DATA_START_ROW 一致
+# B20/R15：字段说明已迁到独立的「字段说明」sheet，repos/remotes/config/readme 数据
+# 从第 2 行起（机器解析无歧义），不再有「第 2 行=列说明」的三行结构。
+DATA_START_ROW = 2          # 与 gm.DATA_START_ROW（config.yaml data_start_row）一致
 
 # 统一标签分类体系（TSK-007 #2）：统计表为单一维护点，
 # 下拉同时生成内联枚举（打开文件即生效）与命名区域（文档化引用）。
@@ -64,8 +65,7 @@ COLUMN_DOCS = {
         "branch": "分支（自有行由 excel-sync 按 API default_branch 刷新）",
         "platform": "托管平台 gitee/github/gitlab/yoctoproject（外键→remotes 表）",
         "topic": "主题（slug 用于 by-topic 维度）",
-        "language": "主语言（slug 用于 by-language 维度）",
-        "groups": "手填同步组，逗号分隔；生成时自动追加 platform/topic/visibility-public|private 派生组",
+                "groups_manual": "手填同步组（逗号分隔）；派生组（platform/topic/visibility/owner）由生成时计算，不回写 Excel（B20/R15）",
         "linkfiles": "软链 src:dest，多条分号分隔（人工维护，自动化永不覆盖）",
         "description": "仓库描述（自有行由 excel-sync 从 API 刷新）",
         "purpose": "仓库用途（人工知识列，自动化永不覆盖）",
@@ -73,13 +73,10 @@ COLUMN_DOCS = {
         "relations": "仓库间关系（人工知识列）",
         "仓库属性": "public/private（自有行由 excel-sync 按 API visibility 刷新）",
         "标签分类": "统一标签体系（下拉可选，清单维护于统计表）",
-        "仓库大小(MB)": "仓库体积 MB（§1 三级语义：measured>0；estimated=0 且 API 可达按 1MB；deferred=0 构建期 du 回填；缺失且未标注 source 中断）",
-        "suggested_action": "维护建议（保留/更新/待确认/废弃，自由文本）",
+                "suggested_action": "维护建议（保留/更新/待确认/废弃，自由文本）",
         "note": "备注（上游消失标注等）",
         "image": "机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改",
-        "size_source": "size 语义标注（§1）：measured / api-zero（微型仓）/ deferred（构建期实测回填）",
-        "size_reason": "deferred 原因（§1）：私有仓鉴权 / gitlab API 无 size / 反爬待 token；deferred 必填",
-    },
+                    },
     "remotes": {
         "platform": "平台名（repos.platform 外键）",
         "https_url": "HTTPS fetch 地址",
@@ -101,24 +98,17 @@ TITLE_FILL = PatternFill("solid", fgColor="263238")    # 标题行
 
 # 长文本列：固定上限宽 + 单元格内换行（name/path/groups/linkfiles 内容长且相邻列非空，
 # 无法溢出显示，同样依赖换行完整呈现）
-WRAP_COLUMNS = {"name", "path", "groups", "linkfiles",
-                "description", "purpose", "contents", "relations", "suggested_action", "note"}
+WRAP_COLUMNS = {"name", "path", "groups_manual", "linkfiles",
+                "description", "purpose", "note"}
 
 
 def _style_sheet(ws, header: list, band: bool = False) -> None:
-    """三行结构样式：1 表头 / 2 列说明 / 3+ 数据（双色条纹）。"""
+    """两行结构样式（B20/R15）：1 表头 / 2+ 数据（双色条纹）。
+    列说明已迁到独立的「字段说明」sheet，本函数不再写说明行。"""
     ws.freeze_panes = f"A{DATA_START_ROW}"
     for cell in ws[1]:
         cell.fill = HEADER_FILL
         cell.font = Font(bold=True, color="FFFFFF")
-    sheet_docs = COLUMN_DOCS.get(ws.title, {})
-    for cell in ws[DOCS_ROW]:
-        cell.fill = DOCS_FILL
-        cell.font = Font(italic=True, size=9, color="546E7A")
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
-        doc = sheet_docs.get(str(cell.value or ""), "")
-        if doc:
-            cell.value = doc
     if band:
         # 逐单元格双色条纹：xlsx 行级 fill 不生效（Excel/WPS 均忽略）。
         for row_idx in range(DATA_START_ROW, ws.max_row + 1):
@@ -129,7 +119,7 @@ def _style_sheet(ws, header: list, band: bool = False) -> None:
                     cell.alignment = Alignment(wrap_text=True, vertical="top")
 
 
-NARROW_COLUMNS = {"branch", "platform", "仓库属性", "标签分类", "仓库大小(MB)",
+NARROW_COLUMNS = {"branch", "platform", "仓库属性", "标签分类",
                   "suggested_action", "value", "key", "区块"}
 
 
@@ -200,13 +190,11 @@ README_ROWS = [
     ("A.流程|1", "修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。"),
     ("A.流程|2", "人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。"),
     ("A.流程|3", "合并后人工触发 excel-sync：同步自有仓库（上游消失的行将被删除、新增仓库自动追加）→刷新动态统计与图表→确定性重建 manifests→--check→有差异才提交（[skip ci]）。"),
-    ("A.流程|4", "自有行（name 以 config.self_owner 开头）由自动化维护：branch/platform/description/仓库属性/仓库大小(MB)自动刷新；人工维护 path（已有值不覆盖）与 groups/topic/知识列（永不覆盖）。"),
-    ("B.结构|1", "repos/remotes/config 三表均为三行结构：第 1 行表头（下拉自第 1 行即可点选）/第 2 行列说明/第 3 行起数据。"),
+    ("A.流程|4", "自有行（name 以 config.self_owner 开头）由自动化维护：branch/platform/description/仓库属性自动刷新；人工维护 path（已有值不覆盖）与 groups_manual/topic/知识列（永不覆盖）。B20/R15：体积列已退役，构建期由 pool_build._du_mb 实测（R08）。"),
+    ("B.结构|1", "repos/remotes/config 三表结构（B20/R15）：第 1 行表头（下拉自第 1 行即可点选）/ 第 2 行起数据；列说明已整体迁到独立的「字段说明」sheet，机器解析无歧义。"),
     ("B.结构|2", "标签分类列下拉=内联枚举（14 类）+TagCategories 命名区域双保险；统计表按 public/private 与标签自动计数（COUNTIF/COUNTA）。"),
     ("B.字典|repos.仓库属性", "public/private（GitHub API 实值，excel-sync 自动刷新）。"),
-    ("B.字典|repos.仓库大小(MB)", "GitHub API size/1024（MB，保留 1 位小数），excel-sync 自动刷新；gitee 等平台无对应 API 指标则留空。"),
     ("B.字典|repos.topic", "主题标签，驱动 by-topic 维度文件与 groups 派生属性（TSK-010）。"),
-    ("B.字典|repos.language", "语言标签，驱动 by-language 维度；excel-sync 对 github 自有行按 GitHub API 实测回填。"),
     ("B.字典|动态统计", "GitHub API 实时拉取 stars/forks/size/pushed_at，含 4 张图表（标签分布条形/平台饼/size Top15 条形/public-private 饼）；gitee/gitlab/yoctoproject 平台指标留空。"),
     ("C.指引|1", "双轨分工：groups/topic=manifest 拉取维度（技术栈/生态），标签分类=管理统计维度（业务属性）；两者由不同场景使用，不强行合并。"),
     ("C.指引|2", "文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-repo-download-sync.md。"),
@@ -224,13 +212,13 @@ def _refresh_readme(wb) -> None:
 
 
 def _collect_values(ws) -> dict:
-    """逐列收集数据全集（第 3 行起，排除第 2 行说明行），去重排序去空（TSK-013）。"""
+    """逐列收集数据全集（自 DATA_START_ROW 起），去重排序去空（TSK-013）。"""
     header = [c.value for c in ws[1]]
     out = {}
     for idx, col_name in enumerate(header, start=1):
         vals = sorted({
             str(ws.cell(row=r, column=idx).value).strip()
-            for r in range(3, ws.max_row + 1)
+            for r in range(DATA_START_ROW, ws.max_row + 1)
             if ws.cell(row=r, column=idx).value not in (None, "")
         })
         if vals:
@@ -269,12 +257,12 @@ def _apply_column_dv(ws, col_name: str, values: list, wb, dd_state: dict) -> Non
     dv = DataValidation(
         type="list", formula1=formula1, allow_blank=True, showErrorMessage=False
     )
-    dv.add(f"{letter}3:{letter}1000")
+    dv.add(f"{letter}{DATA_START_ROW}:{letter}1000")
     ws.add_data_validation(dv)
 
 
 def _rebuild_total_row(ws) -> None:
-    """TSK-015 #3：repos 表末尾「合计」行（仓库大小(MB) 列 SUM 数据区，加粗）。
+    """TSK-015 #3：repos 表末尾「合计」行（加粗标记；B20/R15 体积列已退役，无 SUM 区）。
     先删旧合计行再重建，保证幂等；数据行数以最后一个非空 name 行为准。"""
     for r in range(DATA_START_ROW, ws.max_row + 1):
         if str(ws.cell(row=r, column=1).value or "").strip() == "合计":
@@ -284,16 +272,9 @@ def _rebuild_total_row(ws) -> None:
     for r in range(DATA_START_ROW, ws.max_row + 1):
         if str(ws.cell(row=r, column=1).value or "").strip():
             last = r
-    size_col = None
-    for c in range(1, ws.max_column + 1):
-        if str(ws.cell(row=1, column=c).value or "").strip() == "仓库大小(MB)":
-            size_col = c
-            break
     total_row = last + 1
     ws.cell(row=total_row, column=1).value = "合计"
-    if size_col:
-        letter = get_column_letter(size_col)
-        ws.cell(row=total_row, column=size_col).value = f"=SUM({letter}{DATA_START_ROW}:{letter}{last})"
+    # B20/R15：体积列已退役，合计行只保留加粗标记（无 SUM 数据区）。
     for c in range(1, ws.max_column + 1):
         ws.cell(row=total_row, column=c).font = Font(bold=True)
 
@@ -335,7 +316,6 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
         repo_vals["标签分类"] = list(TAG_CATEGORIES)
         if platform_values:
             repo_vals["platform"] = platform_values
-        repo_vals["suggested_action"] = ["保留", "更新", "待确认", "废弃"]
         for col_name in header:  # 值域治理：空列补占位；自由文本/超长值域列配占位枚举
             vals = repo_vals.get(col_name)
             if not vals:
@@ -358,8 +338,8 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
             raise ValueError(f"repos 表 DV 数 {got} != 表头列数 {expect}")
         for dv in repos.data_validations.dataValidation:
             for seg in str(dv.sqref).split():
-                if re.fullmatch(r"[A-Z]+[12]", seg) or re.search(r"[A-Z]+[12]:", seg):
-                    raise ValueError(f"repos 表 sqref 覆盖了第 1/2 行: {seg}")
+                if re.fullmatch(r"[A-Z]+1", seg) or re.search(r"[A-Z]+1:", seg):
+                    raise ValueError(f"repos 表 sqref 覆盖了第 1 行: {seg}")
         for sheet_name in ("repos", "remotes", "config", "readme"):
             ref = wb[sheet_name].auto_filter.ref
             if not ref or not ref.startswith("A1:"):
@@ -441,16 +421,16 @@ def _verify_dropdowns(path: Path) -> None:
                     continue
                 for part in msq.group(1).split():
                     if (
-                        re.fullmatch(r"[A-Z]+[12]", part)
-                        or re.search(r"[A-Z]+[12]:", part)
+                        re.fullmatch(r"[A-Z]+1", part)
+                        or re.search(r"[A-Z]+1:", part)
                     ):
-                        raise ValueError(f"{name}: sqref 覆盖了第 1/2 行: {part}")
+                        raise ValueError(f"{name}: sqref 覆盖了第 1 行（表头）: {part}")
         missing = [n for n in (1, 2, 3, 4) if n not in autofilter_sheets]
         if missing:
             raise ValueError(
                 f"expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}"
             )
-        # repos sheet (sheet1.xml): every list DV must start at row 3 with a quoted
+        # repos sheet (sheet1.xml): every list DV must start at row 2 with a quoted
         # inline list (<=255 chars) or a DD<n> defined-name reference (TSK-013/014).
         workbook_xml = z.read("xl/workbook.xml").decode("utf-8")
         defined = set(re.findall(r'<definedName name="(DD\d+)"', workbook_xml))
@@ -463,12 +443,12 @@ def _verify_dropdowns(path: Path) -> None:
                 if ms:
                     raise ValueError(f"repos sheet: non-list DV at {ms.group(0)}")
                 continue
-            # TSK-014：sqref 必须为单段 X3:X1000（数据区；表头交互归 AutoFilter）。
+            # TSK-014：sqref 必须为单段 X2:X1000（数据区；表头交互归 AutoFilter）。
             if not ms or not re.fullmatch(
-                r"[A-Z]+3:[A-Z]+\d+", ms.group(1).strip()
+                r"[A-Z]+2:[A-Z]+\d+", ms.group(1).strip()
             ):
                 raise ValueError(
-                    f"repos sheet: list DV must cover data rows from row 3, got {t[:140]}"
+                    f"repos sheet: list DV must cover data rows from row 2, got {t[:140]}"
                 )
             dvs += 1
         import html as _html

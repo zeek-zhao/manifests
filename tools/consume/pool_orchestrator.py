@@ -38,10 +38,8 @@ def _origin(repo: Dict) -> str:
 
 
 def _size_mb(repo: Dict) -> float:
-    try:
-        return float(repo.get("仓库大小(MB)") or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    """B20/R15：体积列已从 Excel/快照退役，此处恒返回 0（构建期实测在 pool_build 侧）。"""
+    return 0.0
 
 
 def _is_private(repo: Dict) -> bool:

@@ -112,7 +112,7 @@ credentials:                        # 只写环境变量名，不写任何密钥
 manifest_gen:
   # self_owner / use_proxy_https / quickstart_remote 的实际值来自 Excel snapshot 的 config 表，
   # 不在本 YAML 重复声明（避免死配置误导）；仅 data_start_row 由本模块消费。
-  data_start_row: 3
+  data_start_row: 2   # B20/R15：字段说明已迁到独立「字段说明」sheet，数据从第 2 行起
 
 kit:
   # P1：kit 打包清单唯一权威源。consumer-kit.yml 从本清单生成 cp / checksums / Dockerfile COPY，

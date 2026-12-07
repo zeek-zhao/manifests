@@ -1,4 +1,4 @@
-name: smoke-check
+name: pool-drill
 # 消费侧巡检（审计 M 轮新增，SC-M22-03）：每周日自动拉 kit 还原抽验，演练常态化。
 # 私钥经 secrets.GH_PAT 拉取 private 层；还原对账失败即红。
 on:
@@ -44,6 +44,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-check-report
+          name: pool-drill-report
           path: /tmp/drill/
           if-no-files-found: ignore

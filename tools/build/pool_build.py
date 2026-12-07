@@ -142,17 +142,14 @@ def load_group(snapshot_path, group):
             groups = ",".join(str(x) for x in groups)
         if group not in [g.strip() for g in str(groups).split(",") if g.strip()]:
             continue
-        size = r.get("仓库大小(MB)")
-        try:
-            size = float(size)
-        except (TypeError, ValueError):
-            size = 0.0
+        # B20/R15：仓库大小(MB) 列已从快照退役；size_mb 由 stage_fetch 的
+        # _du_mb 实测覆写（R08），此处占位 0.0。
         item = {
             "name": pure_name(r),
             "origin": str(r.get("name") or "").strip(),
             "platform": r.get("platform", "github"),
             "encrypted": str(r.get("仓库属性", "")).strip() == "private",
-            "size_mb": size,
+            "size_mb": 0.0,
             "purpose": str(r.get("purpose") or "").strip(),  # M23：用途随 manifest 分发
             # 审计 P0-2：语义检出路径/分支/组/linkfiles 随池分发（还原侧 XML 与主仓语义一致）
             "path": str(r.get("path") or "").strip(),
@@ -181,18 +178,15 @@ def load_group(snapshot_path, group):
 
 def _entry_from_row(r, image):
     """快照行 → 池条目（origin 为主键；name 用纯名作 tar 内文件名）。"""
-    size = r.get("仓库大小(MB)")
-    try:
-        size = float(size)
-    except (TypeError, ValueError):
-        size = 0.0
+    # B20/R15：仓库大小(MB) 列已从快照退役；size_mb 由 stage_fetch 的
+    # _du_mb 实测覆写（R08），此处占位 0.0。
     return {
         "name": pure_name(r),
         "origin": str(r.get("name") or "").strip(),  # 全链主键（B0）
         "image": image,
         "platform": r.get("platform", "github"),
         "encrypted": str(r.get("仓库属性", "")).strip() == "private",
-        "size_mb": size,
+        "size_mb": 0.0,  # B20/R15：体积列已退役，stage_fetch 的 _du_mb 实测覆写（R08）
         "purpose": str(r.get("purpose") or "").strip(),
         "path": str(r.get("path") or "").strip(),
         "branch": str(r.get("branch") or "").strip(),

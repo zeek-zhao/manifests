@@ -133,7 +133,7 @@ if __name__ == "__main__":
 
 
 class WritebackMachineColumnsTest(unittest.TestCase):
-    """B7-1：Excel image 机器列回写 + 缺列容忍 + size 实测覆盖。"""
+    """B7-1 + B20/R15：Excel image 机器列回写 + 缺列容忍（体积列已退役）。"""
 
     def _make_xlsx(self, path):
         from openpyxl import Workbook
@@ -144,8 +144,8 @@ class WritebackMachineColumnsTest(unittest.TestCase):
         cols = [c for c in REPO_COLUMNS if c != "image"]  # 模拟旧表：无 image 列
         ws.append(cols)  # row 1 表头
         ws.append(["列说明"] * len(cols))  # row 2 说明
-        row = ["owner/repo.git", "code/repo", "main", "github", "public", "", "",
-               "robot", "", "", "", "", "", "", "", "", ""]
+        row = ["owner/repo.git", "code/repo", "main", "github", "public", "",
+               "robot", "", "", "", "", ""]
         ws.append(row)  # row 3 数据
         # 其余 sheet（load_from_excel 要求四个 sheet 存在）
         r = wb.create_sheet("remotes"); r.append(["platform", "https", "git", "proxy_https"])
@@ -156,7 +156,7 @@ class WritebackMachineColumnsTest(unittest.TestCase):
         wb.save(path)
         wb.close()
 
-    def test_writeback_adds_image_col_and_skips_zero_size(self):
+    def test_writeback_adds_image_col(self):
         import tempfile
         from openpyxl import load_workbook
         from generate_manifests import (load_from_excel, writeback_machine_columns,
@@ -169,7 +169,7 @@ class WritebackMachineColumnsTest(unittest.TestCase):
             for r in merged["repositories"]:
                 r["image"] = derive_image(r, "zeek-zhao")
                 r["groups"] = derive_groups(r, "zeek-zhao")
-            # 回写：image 列 + size 实测（0 值应被跳过）
+            # 回写：image 列（B20/R15：size_overrides 参数已退役，传了也不写）
             touched = writeback_machine_columns(xlsx, merged, {"owner/repo.git": 12.5})
             self.assertEqual(1, len(touched))
             wb = load_workbook(xlsx)
@@ -177,14 +177,14 @@ class WritebackMachineColumnsTest(unittest.TestCase):
             self.assertEqual("image", h[-1])  # 表头纯 image（重读可精确匹配）
             img = [c.value for c in wb["repos"][3]][-1]
             self.assertTrue(img)  # image 有派生值
-            size_idx = h.index("仓库大小(MB)")
-            self.assertEqual(12.5, [c.value for c in wb["repos"][3]][size_idx])
+            self.assertNotIn("仓库大小(MB)", h)  # B20/R15：体积列已退役
             wb.close()
             # 重读：不再报缺列
             merged2 = load_from_excel(xlsx, skip_gate=True)
             self.assertIn("image", merged2["repositories"][0])
 
-    def test_writeback_skips_zero_size_override(self):
+    def test_writeback_size_override_is_noop(self):
+        """B20/R15：size_overrides 参数保留兼容，但体积列已不存在，不做任何写入。"""
         import tempfile
         from openpyxl import load_workbook
         from generate_manifests import load_from_excel, writeback_machine_columns
@@ -192,9 +192,10 @@ class WritebackMachineColumnsTest(unittest.TestCase):
             xlsx = Path(td) / "m.xlsx"
             self._make_xlsx(xlsx)
             merged = load_from_excel(xlsx, allow_missing_machine_cols=True, skip_gate=True)
-            writeback_machine_columns(xlsx, merged, {"owner/repo.git": 0.0})
+            writeback_machine_columns(xlsx, merged, {"owner/repo.git": 12.5})
             wb = load_workbook(xlsx)
             h = [c.value for c in wb["repos"][1]]
-            size_idx = h.index("仓库大小(MB)")
-            self.assertNotEqual(0.0, [c.value for c in wb["repos"][3]][size_idx])  # 0 不覆盖
+            self.assertNotIn("仓库大小(MB)", h)  # 无体积列可写
+            self.assertEqual(len(h), len([c for c in __import__("generate_manifests").REPO_COLUMNS]),
+                             "回写后列数应等于 13（含 image）")
             wb.close()

@@ -55,16 +55,14 @@ QUICKSTART_EXAMPLES = {
     },
 }
 REPO_COLUMNS = [
-    "name", "path", "branch", "platform", "仓库属性", "topic", "language",
-    "groups", "linkfiles", "description", "purpose", "contents", "relations",
-    "标签分类", "仓库大小(MB)", "suggested_action", "note",
-    "image",  # B7-1/D2：机器列（纯生成、禁止人工修改），生成器每次重算覆盖
-    # §1/B9：size 三级语义（measured/estimated/deferred）——size_source 与 size_reason 为人工/测量列
-    "size_source", "size_reason",
+    "name", "path", "branch", "platform", "仓库属性", "topic",
+    "groups_manual", "linkfiles", "description", "purpose", "标签分类", "note",
+    "image",  # B7-1/D2：机器列（生成覆盖；人工 big-<仓名> 例外桶保留不覆盖，B20/R08）
 ]
-# B7-1 + §1：机器列/新增可缺列集合（--writeback 前允许缺失，由 writeback 补齐）
-# size_source/size_reason 为 §1 新增列，旧工作簿可能尚无，读入时按空串处理。
-MACHINE_COLUMNS = {"image", "size_source", "size_reason"}
+# B7-1：机器列集合（--writeback 前允许缺失，由 writeback 补齐）。
+# B20/R15：size 三级语义列（仓库大小(MB)/size_source/size_reason）与 language /
+# contents / relations / suggested_action 已从 Excel 退役，不再作为列存在。
+MACHINE_COLUMNS = {"image"}
 # 三行结构（TSK-009 D-2）：第 1 行表头、第 2 行列说明、第 3 行起数据。
 # DATA_START_ROW 已由 config.yaml 经 pool_config 注入（C-1）。
 REMOTE_COLUMNS = ["platform", "https_url", "git_url", "proxy_https_url"]
@@ -141,14 +139,9 @@ def derive_groups(repo: Dict, self_owner: str) -> List[str]:
 def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
     """B0.4 / B7-1 / §1 数据门禁。返回 (errors, warnings)。
 
-    size 三级语义（§1，替代 B7-1 一刀切 error）：
-      - measured：size>0，真实数值（API 或 clone 实测），直接使用；
-      - estimated：size=0 且 size_source=api-zero（仓库可达但 API 返回 0，不足 1MB），按 1MB 计；
-      - deferred：size=0 且 size_source=deferred 且 size_reason 非空（私有/反爬/超时/不存在复核），
-        构建期 fetch 完用 du -sm 回填，拆分决策以构建期实测为准。
-    红线：size 缺失且 size_source 缺失 → error；deferred 但无 size_reason → error；
-      私有仓 image!=private / 公开仓 image==private → error；每仓至少 1 组 / path 重复 /
-      origin 重复且 branch 相同 → error；微型仓 size=0 → 不再 error。
+    B20/R15：体积列已从 Excel 退役，构建期由 pool_build._du_mb 实测（R08）。
+    红线：私有仓 image!=private / 公开仓 image==private → error；每仓至少 1 组 / path 重复 /
+      origin 重复且 branch 相同 → error。
     """
     errors: List[str] = []
     warnings: List[str] = []
@@ -183,46 +176,23 @@ def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[s
         # 每仓至少 1 组（derive_groups 保证 all-empty → other，此处防人工清空）
         if not groups:
             errors.append("row %d: 每仓至少 1 组（groups 为空）：%s" % (i + 1, origin))
-        # §1：size 三级语义门禁
-        size_raw = r.get("仓库大小(MB)")
-        try:
-            size = float(size_raw)
-        except (TypeError, ValueError):
-            size = 0.0
-        source = str(r.get("size_source") or "").strip()
-        reason = str(r.get("size_reason") or "").strip()
-        if size > 0:
-            pass  # measured（或已回填的 deferred）——直接用
-        elif source == "api-zero":
-            pass  # estimated：微型仓 API 返回 0，按 1MB 计（放行）
-        elif source == "deferred":
-            if not reason:
-                errors.append("row %d: size_source=deferred 但缺 size_reason（防无限期挂起）：%s"
-                              % (i + 1, origin))
-            else:
-                warnings.append("size deferred（构建期实测回填）：%s（%s）" % (origin, reason))
-        else:
-            errors.append("row %d: size 缺失/≤0 且 size_source 未标注（§1 中断）：%s（平台 %s）"
-                          % (i + 1, origin, r.get("platform", "")))
+        # B20/R15：体积列已从 Excel 退役（构建期 pool_build._du_mb 实测，R08）。
     return errors, warnings
 
 
 def image_bucket_report(repositories: List[Dict], split_threshold_gb: float = 5.0) -> Dict:
-    """B0/B1 验收：image 分桶报告（桶数、每桶仓数/体积、超限桶）。"""
-    mb: Dict[str, float] = defaultdict(float)
+    """B0/B1 验收：image 分桶报告（桶数、每桶仓数）。
+
+    B20/R15：体积列已从 Excel 退役，桶体积由构建期 pool_build._du_mb 实测，
+    此处只报桶/仓计数（超限判定移至构建侧 R08，rc=10）。
+    """
     cnt: Dict[str, int] = defaultdict(int)
     for r in repositories:
         im = str(r.get("image") or "")
         cnt[im] += 1
-        try:
-            mb[im] += float(r.get("仓库大小(MB)") or 0)
-        except (TypeError, ValueError):
-            pass
-    over = {im: round(v, 1) for im, v in mb.items() if v > split_threshold_gb * 1024}
     return {
         "buckets": dict(sorted(cnt.items())),
-        "mb": {k: round(v, 1) for k, v in sorted(mb.items())},
-        "over_threshold": over,
+        "over_threshold": {},
     }
 
 
@@ -309,9 +279,8 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
 
         ws = wb["repos"]
         header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
-        # §1：size_source/size_reason 为可选列（旧表可无，缺省视为未标注 -> data_gate 判定）。
-        OPTIONAL_COLUMNS = {"size_source", "size_reason"}
-        missing = [c for c in REPO_COLUMNS if c not in header and c not in OPTIONAL_COLUMNS]
+        # B20/R15：13 列全为必留列（无可选列；旧表缺列直接报错）。
+        missing = [c for c in REPO_COLUMNS if c not in header]
         if missing:
             if allow_missing_machine_cols and all(c in MACHINE_COLUMNS for c in missing):
                 # B7-1：仅允许缺 image 机器列（writeback 前首次读入），人工列缺失仍报错
@@ -321,7 +290,7 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
         idx = {name: header.index(name) for name in REPO_COLUMNS if name in header}
         repositories: List[Dict] = []
         seen_paths: Dict[str, int] = {}
-        slug_seen: Dict[str, Dict[str, str]] = {"topic": {}, "language": {}}
+        slug_seen: Dict[str, Dict[str, str]] = {"topic": {}}
         row_no = DATA_START_ROW - 1
         for row in ws.iter_rows(min_row=DATA_START_ROW, values_only=True):
             row_no += 1
@@ -352,44 +321,30 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                 seen_paths[path] = row_no
             if cells["platform"] not in remotes:
                 errors.append(f"repos row {row_no}: platform 不在 remotes 表：{cells['platform']}")
-            size_raw = cells["仓库大小(MB)"]
-            if size_raw:
-                try:
-                    size_val = float(size_raw)
-                    if size_val < 0:
-                        raise ValueError
-                except ValueError:
-                    errors.append(f"repos row {row_no}: 仓库大小(MB) 应为非负数（MB，保留 1 位小数）或留空：{size_raw}")
-            for field in ("topic", "language"):
-                raw = cells[field]
-                slug = slugify(raw) if raw else ""
-                if raw and slug:
-                    bucket = slug_seen[field]
-                    if slug in bucket and bucket[slug] != raw:
-                        errors.append(
-                            f"repos row {row_no}: {field} slug 冲突：{raw} 与 {bucket[slug]} 同为 {slug}"
-                        )
-                    bucket[slug] = raw
+            topic_raw = cells["topic"]
+            topic_slug = slugify(topic_raw) if topic_raw else ""
+            if topic_raw and topic_slug:
+                bucket = slug_seen["topic"]
+                if topic_slug in bucket and bucket[topic_slug] != topic_raw:
+                    errors.append(
+                        f"repos row {row_no}: topic slug 冲突：{topic_raw} 与 {bucket[topic_slug]} 同为 {topic_slug}"
+                    )
+                bucket[topic_slug] = topic_raw
             repositories.append({
                 "name": name,
                 "path": path,
                 "branch": cells["branch"],
                 "platform": cells["platform"],
                 "topic": cells["topic"],
-                "language": cells["language"],
-                "groups": _split_groups(cells["groups"]),
+                "groups": _split_groups(cells["groups_manual"]),
                 "linkfiles": _split_linkfiles(cells["linkfiles"], row_no, errors),
+                # B20/R15：contents/relations/suggested_action 已并入 description/note；
+                # Excel 只保留合并后的两列（唯一人工源）。
                 "description": cells["description"],
                 "purpose": cells["purpose"],
-                "contents": cells["contents"],
-                "relations": cells["relations"],
                 "仓库属性": cells["仓库属性"],
                 "标签分类": cells["标签分类"],
-                "仓库大小(MB)": cells["仓库大小(MB)"],
-                "suggested_action": cells["suggested_action"],
                 "note": cells["note"],
-                "size_source": cells.get("size_source", ""),  # §1：measured/estimated/deferred
-                "size_reason": cells.get("size_reason", ""),  # §1：deferred 原因
                 "_row": row_no,
             })
         if errors:
@@ -568,7 +523,6 @@ def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
 def build_render_plan(config: Dict) -> Dict[str, str]:
     plan: Dict[str, str] = {}
     by_platform: Dict[str, List[Dict]] = defaultdict(list)
-    by_language: Dict[str, List[Dict]] = defaultdict(list)
     by_topic: Dict[str, List[Dict]] = defaultdict(list)
     by_owner: Dict[str, List[Dict]] = defaultdict(list)
     by_group: Dict[str, List[Dict]] = defaultdict(list)  # B0.6/D12：选择单位=组
@@ -578,9 +532,6 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         owner = get_owner(repo["name"])
         if repo["platform"]:
             by_platform[repo["platform"]].append(project)
-        language_slug = slugify(repo["language"])
-        if language_slug:
-            by_language[language_slug].append(project)
         topic_slug = slugify(repo["topic"])
         if topic_slug:
             by_topic[topic_slug].append(project)
@@ -603,8 +554,6 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
 
     for platform, projects in sorted(by_platform.items()):
         plan[f"manifests/generated/by-platform/{platform}.xml"] = render_xml_manifest(projects)
-    for language, projects in sorted(by_language.items()):
-        plan[f"manifests/generated/by-language/{language}.xml"] = render_xml_manifest(projects)
     for topic, projects in sorted(by_topic.items()):
         plan[f"manifests/generated/by-topic/{topic}.xml"] = render_xml_manifest(projects)
     for owner, projects in sorted(by_owner.items()):
@@ -634,10 +583,10 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
 
 
 SNAPSHOT_REPO_ORDER = [
-    "name", "path", "branch", "platform", "仓库属性", "topic", "language",
-    "groups", "linkfiles", "description", "purpose", "contents", "relations",
-    "标签分类", "仓库大小(MB)", "suggested_action", "note", "image",
-    "size_source", "size_reason",  # §1：size 三级语义（measured/estimated/deferred）
+    "name", "path", "branch", "platform", "仓库属性", "topic",
+    "groups", "linkfiles", "description", "purpose", "标签分类", "note", "image",
+    # B20/R15：language / contents / relations / suggested_action / 仓库大小(MB) /
+    # size_source / size_reason 已随 Excel 列退役，不再进入快照。
 ]
 
 
@@ -687,12 +636,13 @@ def export_snapshot(merged: Dict, out_path: Path) -> None:
 
 def writeback_machine_columns(xlsx_path: Path, merged: Dict,
                               size_overrides: Dict[str, float] = None) -> List[str]:
-    """B7-1：把派生 image 列（+ 可选 size 实测值）回写进 xlsx 的 repos 表。
+    """B7-1：把派生 image 列回写进 xlsx 的 repos 表。
 
     - image 列：机器生成，值=derive_image 结果；表头保持纯 'image'，
-      「机器生成，请勿修改」说明写在第 2 行列说明行（避免破坏列名精确匹配）。
-    - size_overrides：{origin(name): 实测 MB}，仅当键存在且值>0 时覆盖仓库大小(MB)列；
-      用于把缺 size 仓的真实测量值写入唯一人工源（D1），绝不编造。
+      「机器生成，请勿修改」说明写在第 2 行列说明行（避免破坏列名精确匹配）；
+      人工填 big-<仓名> 的例外桶保留不覆盖（B20/R08）。
+    - size_overrides：B20/R15 已退役（体积列不再存在于 Excel），参数保留仅用于
+      兼容旧调用方，实际不做任何写入。
     返回被写入的仓库名列表（供日志/校验）。写回后需重新 export_snapshot 以刷新 digest。
     """
     if _load_xlsx is None:
@@ -712,7 +662,6 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict,
         # B7-1：表头保持纯 'image'（load_from_excel 精确匹配列名）；
         # "机器生成"说明写到第 2 行列说明，不改表头（否则重读报缺列）
         ws.cell(row=1, column=img_col).value = "image"
-        size_col = header.index("仓库大小(MB)") + 1 if "仓库大小(MB)" in header else None
         name_col = header.index("name") + 1 if "name" in header else 1
         # 第 2 行列说明
         ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = (
@@ -733,8 +682,7 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict,
                 touched.append(nm)
                 continue
             ws.cell(row=row, column=img_col).value = repo.get("image", "")
-            if nm in size_overrides and float(size_overrides[nm]) > 0 and size_col:
-                ws.cell(row=row, column=size_col).value = float(size_overrides[nm])
+            # B20/R15：size_overrides 已退役（无体积列可写），此处忽略。
             touched.append(nm)
         wb.save(xlsx_path)
         return touched

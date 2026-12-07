@@ -101,3 +101,52 @@ MS-1（B1）大仓口径与 rc 契约 → MS-2（B2）桶级事务 → MS-3（B3
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-07 | 初版：口径变更、R 映射、六批计划、风险与待确认项 |
+
+---
+
+## 10. 批次执行记录（B1–B5，2026-12-07）
+
+| 批 | 内容 | 出口判据 | 结果 |
+|---|---|---|---|
+| B1 | R08 大仓口径 + R07 rc 契约 | SC-R08-1~4、SC-R07-1~4 绿；grep 500MB/4.0/split_oversized_bucket 为 0 | ✅ a42bbed |
+| B2 | R09 桶级事务与续跑 | SC-R09-1~4 绿；tools+zeek 实测 rc=0 | ✅ 598bc6f + e6fd1d8（F-82 桶回执键归一） |
+| B3 | R13 L2 假 registry + accept_restore | SC-R13-1 绿；G0–G4 自动断言可跑 | ✅ 5531bdc |
+| B4 | R10/R11 检出闭环与幂等 | SC-R10-1~4、SC-R11-1~3 绿 | ✅ 03e1737 |
+| B5 | R14 清理 + R15 Excel 精简 | SC-R14-1~4、SC-R15-1~4 绿；pyflakes CLEAN；grep 退役列为 0 | ✅ 本轮（见下） |
+
+### B5 落地明细（R14 清理 / R15 Excel 20→13 列）
+
+**R15 Excel 精简（一次性迁移脚本，跑完即删）**
+- repos 表 20 列 → **13 列**：`name / path / branch / platform / 仓库属性 / topic / groups_manual / linkfiles / description / purpose / 标签分类 / note / image`
+- 删 7 列：`language`、`仓库大小(MB)`、`size_source`、`size_reason`、`contents`、`relations`、`suggested_action`
+- 合并：`suggested_action` → `note`；`contents` + `relations` → `description`（用「；」分隔，保留原语义）
+- `groups` → `groups_manual`（人工列）；派生组（platform/topic/visibility）在生成时计算，不再回写 Excel（§8.2.5）
+- 新增独立 sheet「字段说明」：原第 2 行列说明整体搬入（表/列/说明三列，四表共 37 行）；**数据从第 2 行起**（`config.yaml data_start_row: 3→2`）
+- 重建「统计」sheet：公式随新列字母重算（COUNTA 减表头、COUNTIF 仓库属性/platform/标签分类）；合计行只保留加粗标记（体积列退役后无 SUM 区）
+- 130 数据行「仓库属性」空值 0（§8.2.3 缺值校验可安全启用）
+
+**R14 代码/文档清理**
+- `tools/sync/measure_repo_sizes.py` 删除（§7 退役；grep 无其他引用）
+- `tools/sync/autofill_repos.py`：DATA_START_ROW 3→2；FILL 列表删 `仓库大小(MB)`/`language`；删两处体积回填分支
+- `tools/sync/sync_self_repos.py`：docstring 删第 5 步体积；新增行 defaults 不再写 `仓库大小(MB)`
+- `tools/generate/generate_manifests.py`：REPO_COLUMNS→13 列；MACHINE_COLUMNS={"image"}；data_gate 删 size 三级语义块；image_bucket_report 只报 buckets/over_threshold={}；load_from_excel 删 OPTIONAL_COLUMNS/slug_seen language/size 校验；build_render_plan 删 by_language 维度；SNAPSHOT_REPO_ORDER→13 键；writeback_machine_columns 删 size_col/size_overrides 写入（参数保留兼容）
+- `tools/generate/catalog_to_markdown.py`：HEADER/DETAIL_COLUMNS/CLASSIFY_COLUMNS 删 language/仓库大小(MB)/suggested_action
+- `tools/generate/validate_manifests_xlsx.py`：DOCS_ROW 常量删除；DATA_START_ROW=3→2；_style_sheet 删列说明写入块；DV sqref 自检 `[A-Z]+[12]`→`[A-Z]+1`；DV 正则 `[A-Z]+3:`→`[A-Z]+2:`；COLUMN_DOCS/WRAP_COLUMNS/NARROW_COLUMNS/README_ROWS 同步
+- `tools/consume/pool_orchestrator.py`：`_size_mb` 恒返回 0.0（体积列已退役）
+- `tools/common/pool_installer.py`：`:286` size 累加改为 `item["size_mb"]=0.0`
+- `tools/build/pool_build.py`：`_pool_entries`（:145）与 `_entry_from_row`（:184）size_mb 占位 0.0（由 stage_fetch 的 `_du_mb` 实测覆写，R08）
+- `tools/tests/test_generate_manifests.py`：数据行 17→12 项；两处体积写回断言改为「无体积列、列数==13」
+- `tools/tests/e2e_plan.py`：`total_mb` 不再从快照读体积（恒 0.0）
+- 工作流改名：`smoke-check.yml`→**pool-drill.yml**、`e2e-smoke.yml`→**pool-e2e-quick.yml**（BDD 引用同步更新）
+- 归档 TSK 全删：`docs/90-archive/10-task/` 11 份历史 TSK + `archive/` 3 份 GUIDE 全部删除，**仅保留本任务书 TSK-038**（§7.1 只留最新 1 份）
+
+**回归**
+- BDD `test_bdd_features.py`：**224 tests OK**
+- `test_generate_manifests.py`：OK
+- `check_snapshot_sync.py`：OK 快照 source_digest 一致（sha256:68498fa9cad4fadc2e04760323a826afa53b9bb99b5c97f0ae1dde060351840c，130 条）
+- `pyflakes tools/`：CLEAN
+- `generate_manifests.py --excel --export-json config/data/manifests-excel-snapshot.json`：rc=0，快照 130 仓 × 13 键
+- `validate_manifests_xlsx.py`：OK 130 repositories, 4 platforms
+- `catalog_to_markdown.py`：wrote catalog.md (274 lines)
+
+**遗留（B6/B7）**：R06 私有桶端到端（SC-R06-3）；§9 验收命令逐条贴输出；推分支→CI→PR→合 main。

@@ -43,7 +43,7 @@ if str(REPO_ROOT / "tools") not in sys.path:
 from pool_config import cred_api_token  # noqa: E402  (§4 凭证单点收口)
 
 DEFAULT_XLSX = REPO_ROOT / "catalogs" / "manifests.xlsx"
-DATA_START_ROW = 3
+DATA_START_ROW = 2   # B20/R15：字段说明已迁到独立 sheet，数据从第 2 行起
 API = "https://api.github.com/repos/{}"
 LANG_MAP = {"c++": "c/c++", "javascript": "nodejs", "typescript": "nodejs"}
 
@@ -80,7 +80,7 @@ def main() -> int:
     ws = wb["repos"]
     header = {str(ws.cell(row=1, column=c).value or "").strip(): c
               for c in range(1, ws.max_column + 1)}
-    FILL = ["branch", "platform", "description", "仓库属性", "仓库大小(MB)", "language"]
+    FILL = ["branch", "platform", "description", "仓库属性"]
     actions: list[tuple[int, str, str, object]] = []
     cache: dict[str, dict | None] = {}
 
@@ -115,12 +115,7 @@ def main() -> int:
         if "仓库属性" in empties:
             vis = "private" if (m.get("visibility") == "private" or m.get("private")) else "public"
             actions.append((r, name, "仓库属性", vis))
-        if "仓库大小(MB)" in empties and m.get("size") is not None:
-            actions.append((r, name, "仓库大小(MB)", round(m["size"] / 1024, 1)))
-        if "language" in empties:
-            lang = (m.get("language") or "").strip()
-            mapped = LANG_MAP.get(lang.lower(), lang.lower()) if lang else "mixed"
-            actions.append((r, name, "language", mapped))
+        # B20/R15：仓库大小(MB) / language 列已从 Excel 退役，此处不再回填。
 
     if not actions:
         print("无需填充：目标行无空字段（或 API 全部不可达）")
