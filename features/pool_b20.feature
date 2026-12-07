@@ -73,3 +73,10 @@
     假如 桶引用 "ghcr.io/zeek-zhao/manifests:tools" 与 "manifests:zeek" 与 ""
     当 归一回执桶名
     那么 归一结果为 "tools" 与 "zeek" 与 "pool"
+
+  @SC-R13-1
+  场景: SC-R13-1 L2 假 registry 验收闸门 G0/G1/G4（无需真镜像与密钥）
+    假如 L2 假 registry 已发布单仓池镜像
+    当 运行还原验收闸门 跳过 G2 与 G3
+    那么 闸门 G0 G1 G4 全通过
+    而且 幂等重跑命中 SKIP_RESTORE

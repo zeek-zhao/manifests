@@ -4614,3 +4614,60 @@ def when_r09_refs(ctx):
 @step("then", r'归一结果为 "([^"]+)" 与 "([^"]+)" 与 "([^"]+)"')
 def then_r09_refs(ctx, a, b, c):
     assert ctx["r09_names"] == [a, b, c], "回执桶名归一错误: %s" % (ctx["r09_names"],)
+
+
+# ---------- B20/R13 L2 假 registry 验收闸门 ----------
+
+@step("given", r"L2 假 registry 已发布单仓池镜像")
+def given_r13_fake_registry(ctx):
+    import sys as _s
+    import tempfile as _tf
+    _s.path.insert(0, str(_HERE.parent / "tools" / "sync"))
+    import fake_registry as _fr
+    bare = Path(_tf.mkdtemp(prefix="bdd-r13-bare-")) / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    wt = Path(_tf.mkdtemp(prefix="bdd-r13-wt-"))
+    subprocess.run(["git", "-C", str(wt), "init", "-q"], check=True)
+    (wt / "a.txt").write_text("r13\n", encoding="utf-8")
+    for cmd in (["git", "-C", str(wt), "add", "-A"],
+                ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
+                ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
+        subprocess.run(cmd, check=True)
+    root = Path(_tf.mkdtemp(prefix="bdd-r13-reg-"))
+    _fr.publish(str(root), "h/manifests:sample", str(bare), "o/x.git")
+    srv, _th, base = _fr.serve(root, 0)
+    ctx["r13_srv"], ctx["r13_base"] = srv, base
+
+
+@step("when", r"运行还原验收闸门 跳过 G2 与 G3")
+def when_r13_gates(ctx):
+    import accept_restore as _ar
+    import pool_restore as _pr
+    _orig = _pr.GHCR_BASE
+    _pr.GHCR_BASE = ctx["r13_base"]
+    try:
+        ctx["r13_gates"] = _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x",
+                                   tempfile.mkdtemp(prefix="bdd-r13-land-"),
+                                   skip_g2=True, skip_g3=True)
+    finally:
+        _pr.GHCR_BASE = _orig
+
+
+@step("then", r"闸门 G0 G1 G4 全通过")
+def then_r13_gates(ctx):
+    try:
+        res = {g["gate"].split()[0]: g for g in ctx["r13_gates"]}
+        for k in ("G0", "G1", "G4"):
+            assert res.get(k), "缺少闸门 %s" % k
+            assert res[k]["ok"], "闸门 %s 未通过：%s" % (k, res[k]["detail"])
+    finally:
+        srv = ctx.pop("r13_srv", None)
+        if srv is not None:
+            srv.shutdown()
+
+
+@step("then", r"幂等重跑命中 SKIP_RESTORE")
+def then_r13_skip(ctx):
+    g4 = [g for g in ctx["r13_gates"] if g["gate"].startswith("G4")][0]
+    assert "SKIP_RESTORE=True" in g4["detail"], "G4 未命中增量跳过：%s" % g4["detail"]
