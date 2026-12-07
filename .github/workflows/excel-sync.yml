@@ -31,7 +31,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install openpyxl
-        run: python -m pip install "openpyxl==3.1.5"
+        run: python -m pip install -r requirements.txt  # F-85：含 PyYAML，config.yaml 权威值（data_start_row=2）才生效
 
       # sync_self_repos.py reads private repos via /user/repos, which needs a
       # classic PAT with repo scope (zeek-zhao). GITHUB_TOKEN alone cannot list

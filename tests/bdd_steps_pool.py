@@ -823,12 +823,17 @@ def then_cross_fail(ctx, expected):
 @step("when", r"审视 CI 依赖配置")
 def when_check_ci(ctx):
     ctx["ci"] = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    ctx["reqs"] = (_ROOT / "requirements.txt").read_text(encoding="utf-8")  # F-85 单一钉版源
 
 
 @step("then", r"CI 依赖含 (.+) 与 (.+)")
 def then_ci_pinned(ctx, a, b):
     a, b = a.strip('"\''), b.strip('"\'')
-    assert a in ctx["ci"] and b in ctx["ci"], (a, b)
+    assert a in ctx["reqs"] and b in ctx["ci"], (a, b)  # F-85：第三方钉版以 requirements.txt 为准
+    assert "-r requirements.txt" in ctx["ci"], "ci.yml 未统一走 requirements.txt（F-85）"
+    wf_dir = _ROOT / ".github" / "workflows"
+    for wf in ("excel-sync.yml", "excel-autofill.yml", "excel-validate.yml"):
+        assert "-r requirements.txt" in (wf_dir / wf).read_text(encoding="utf-8"), wf + " 未走 requirements.txt（F-85）"
 
 
 @step("given", r"扫描命中 清单 (\[.*\])")
@@ -5052,6 +5057,8 @@ def then_b21_paths(ctx):
     assert "工作簿不存在" in src_s and "工作簿不存在" in src_a, "缺文件领域错误缺失"
     # B21/F-84：config 表 self_owner 必须从 row2 起可读（min_row=3 曾跳过致 CI rc=2）
     assert "min_row=2" in src_s, "sync_self_repos 未按 row2 起读 config 表（F-84）"
+    pc_src = (_B21_TOOLS / "common" / "pool_config.py").read_text(encoding="utf-8")
+    assert '_g("manifest_gen", "data_start_row", 2)' in pc_src, "pool_config 回退默认应为 2（F-85）"
     import openpyxl
     cfg = openpyxl.load_workbook(wb, read_only=True)["config"]
     owner = ""

@@ -106,7 +106,9 @@ def cred_api_token():
 # --- 清单生成参数（snapshot config 默认值的集中出处）---
 # 注：self_owner / use_proxy_https / quickstart_remote 的实际值来自 Excel snapshot 的
 # config 表（generate_manifests.py 读 snapshot），不经本模块，故不在 YAML 重复声明。
-DATA_START_ROW = int(_g("manifest_gen", "data_start_row", 3))
+# F-85：默认 2 与现行两段结构（row1 表头/row2 起数据）一致——PyYAML 缺失或离线
+# kit 无 config.yaml 时回退到该默认，避免静默错读 row3 起（曾致 excel-sync CI 校验失败）。
+DATA_START_ROW = int(_g("manifest_gen", "data_start_row", 2))
 
 
 # --- 清单访问（C-1/C-2：4 txt 并入 YAML；函数与 txt 兼容副本同源）---

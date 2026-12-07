@@ -27,7 +27,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install openpyxl
-        run: pip install "openpyxl==3.1.5"
+        run: python3 -m pip install -r requirements.txt  # F-85
 
       - name: Autofill empty fields from GitHub API
         env:
