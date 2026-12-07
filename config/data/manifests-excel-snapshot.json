@@ -1,6 +1,6 @@
 {
   "source_digest": "sha256:7043d6d3aa6409c8fd8d55cfc3d104233036ea19dbb1392476d1c4a53df85f16",
-  "generated_at": "2026-12-06T03:17:10Z",
+  "generated_at": "2026-12-06T14:54:18Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -3203,6 +3203,13 @@
     "self_owner": "zeek-zhao",
     "use_proxy_https": "FALSE",
     "quickstart_https_repo": "bazelbuild/examples.git",
-    "quickstart_self_repo": "zeek-zhao/docker-sample.git"
+    "quickstart_self_repo": "zeek-zhao/docker-sample.git",
+    "retired_images": [
+      "smoke",
+      "ai",
+      "app",
+      "blog",
+      "devops"
+    ]
   }
 }

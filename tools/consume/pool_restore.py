@@ -40,6 +40,7 @@ import threading
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import urllib.error
 from pathlib import Path
@@ -110,13 +111,44 @@ def ghcr_token(image_repo):
         raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
 
 
-def http_blob(url, token, dest, resume=True, _retry=1):
+
+
+def _ghcr_pat_token(repo_path):
+    """F-75：PAT（GH_PAT env）Basic 交换 ghcr pull token；无 PAT 返回 (None, "none")。
+    私有 package 的 manifest/blob 匿名 token 无拉取权，必须 PAT 优先。"""
+    pat = (os.environ.get("GH_PAT") or "").strip()
+    if not pat:
+        return None, "none"
+    import base64
+    req = urllib.request.Request(
+        GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % repo_path)
+    req.add_header("Authorization", "Basic "
+                   + base64.b64encode(("x-access-token:%s" % pat).encode()).decode())
+    with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp:
+        return json.load(resp).get("token", ""), "pat"
+
+
+def _pull_token(repo_path):
+    """F-75 统一入口：PAT 优先（私有桶），匿名兜底（纯公开桶离线场景）。"""
+    tok, mode = _ghcr_pat_token(repo_path)
+    if tok:
+        return tok, mode
+    return ghcr_token(repo_path)
+
+def http_blob(url, token, dest, resume=True, _retry=3, label=""):
     """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
     服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
     下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。
 
     B10-1/P0：part.replace() 在并发/外部清理下可能抛 FileNotFoundError（另一线程已
     rename 或 part 被清）——兜底重下一次，绝不把该异常直接抛成 traceback。
+
+    B17/P1-2：下载进度到 stderr（每 64MiB 或收到 Content-Length 时按 25% 步进），
+    label=仓库名（进度行可读）；续传时 offset 计入百分比。
+
+    B17/F-80k：网络类异常（URLError/DNS/SSL/Errno 9/超时）指数退避重试（默认 3 次），
+    .part 保留作续传起点（ghcr 支持 Range，M32 实测）；part 若因异常中断损坏，
+    解密层魔数校验兜底清 part 重下（_restore_one except 分支）。
     """
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + ".part")
@@ -128,13 +160,67 @@ def http_blob(url, token, dest, resume=True, _retry=1):
         offset = part.stat().st_size
         headers["Range"] = "bytes=%d-" % offset
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
-        if offset and resp.status == 206:
-            mode = "ab"  # 续传：从 part 末尾追加
-        else:
-            mode = "wb"  # 200 全量（或不支持 Range）回退重头
-        with open(part, mode) as fh:
-            shutil.copyfileobj(resp, fh, 1 << 20)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
+            if offset and resp.status == 206:
+                mode = "ab"  # 续传：从 part 末尾追加
+            else:
+                mode = "wb"  # 200 全量（或不支持 Range）回退重头
+            total = offset + int(resp.headers.get("Content-Length") or 0)
+            done = offset
+            _next_mark = 0
+            with open(part, mode) as fh:
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    done += len(chunk)
+                    # B17/P1-2：进度行——大 blob（>64MiB）按 64MiB 步进，小 blob 静默（防刷屏）
+                    if total > (64 << 20) and done - _next_mark >= (64 << 20):
+                        _next_mark = done
+                        print("DL %s %d%%（%dMiB/%dMiB）"
+                              % (label or dest.name, done * 100 // max(total, 1),
+                                 done >> 20, total >> 20), file=sys.stderr, flush=True)
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError, ValueError) as exc:
+        # F-80k：full 组合（64 仓/1010MB/8 线程）实测网络抖动形态——DNS -3、SSL
+        # RECORD_LAYER_FAILURE、[Errno 9] Bad file descriptor 共 20+ 仓一轮失败。
+        # part 保留=Range 续传起点；指数退避 2/4/8s。
+        if _retry > 0:
+            wait_s = 2 ** (4 - _retry)
+            # F-80m：最后一搏（_retry==1）清 part 干净全量重下——Range 续传在大
+            # blob + 网络中断场景存在错位风险（续传后解密「tar 魔数缺失」实锤）。
+            fresh = _retry <= 1
+            if fresh and part.exists():
+                try:
+                    if part.is_dir():
+                        shutil.rmtree(part, ignore_errors=True)
+                    else:
+                        part.unlink()
+                except OSError:
+                    pass
+            print("RETRY %s %ds 后重试（%d/%d%s）：%s"
+                  % (label or dest.name, wait_s, 4 - _retry, 3,
+                     "，清缓存全量" if fresh else "，续传", exc),
+                  file=sys.stderr, flush=True)
+            time.sleep(wait_s)
+            return http_blob(url, token, dest, resume=not fresh,
+                             _retry=_retry - 1, label=label)
+        raise
+    # F-80l：提前 EOF/CDN 截断——resp.read 提前返回空被当正常结束，partial blob
+    # 直接解密产出随机字节 tar（41 私有仓「tar 魔数缺失」实锤：2.5 分钟"完成"1010MB
+    # 不可能，下载实为截断）。完整性断言：total 已知且 done<total → 续传重试。
+    if total and done < total:
+        if _retry > 0:
+            wait_s = 2 ** (4 - _retry)
+            print("RETRY %s 不完整 %d/%d MiB，%ds 后续传（%d/%d）"
+                  % (label or dest.name, done >> 20, total >> 20,
+                     wait_s, 4 - _retry, 3), file=sys.stderr, flush=True)
+            time.sleep(wait_s)
+            return http_blob(url, token, dest, resume=True,
+                             _retry=_retry - 1, label=label)
+        raise RuntimeError("blob 不完整（重试耗尽）: %d/%d 字节 %s"
+                           % (done, total, dest))
     try:
         part.replace(dest)
     except FileNotFoundError:
@@ -147,9 +233,19 @@ def http_blob(url, token, dest, resume=True, _retry=1):
             except OSError:
                 pass
         if _retry > 0:
-            http_blob(url, token, dest, resume=False, _retry=_retry - 1)
+            http_blob(url, token, dest, resume=False, _retry=_retry - 1, label=label)
         else:
             raise RuntimeError("blob 落盘失败（rename 重试后仍缺）: %s" % dest)
+
+
+_DECODE_LOCK = threading.Lock()  # F-81c：decode 串行化（dup2 到 fd3 的竞态窗口）
+# F-81e：fd3 进程级常驻——进程启动即占住 fd3（/dev/null），decode 用 dup2 覆盖、用毕恢复，
+# 永不 close(3)。close(3) 会让 fd 编号复用误伤并发线程刚 open 的 fd（runner 实锤
+# Errno 9 RETRY/tarfile.next Errno 9/IsADirectoryError 三连）。
+_DEVNULL3 = os.open(os.devnull, os.O_RDONLY)
+if _DEVNULL3 != 3:
+    os.dup2(_DEVNULL3, 3)
+    os.close(_DEVNULL3)
 
 
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
@@ -177,21 +273,54 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
     shutil.copy(key_file, key_copy)
     os.chmod(key_copy, 0o600)  # B3.6：私钥副本 0600
     fd = os.open(payload_bin, os.O_RDONLY)
-    if fd != 3:
-        os.dup2(fd, 3)  # 保证 payload 恰好落在 fd3
-        os.close(fd)
-    try:
-        with open(enc_blob, "rb") as fin, open(out_tar, "wb") as fout, \
-                open(str(Path(work) / "dec-err.log"), "wb") as ferr:
-            r = subprocess.run(
-                [decoder, "--decryption-keys-path", str(keys_dir)],
-                stdin=fin, stdout=fout, stderr=ferr,
-                pass_fds=(3,), cwd=str(work))
-        if r.returncode != 0:
-            raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
-                               % (r.returncode, Path(work) / "dec-err.log"))
-    finally:
-        os.close(3)
+    os.dup2(fd, 3)  # F-81e：覆盖常驻 fd3（原 /dev/null），payload 恰好落在 fd3
+    os.close(fd)
+    # F-81c：fd3 进程级唯一且 os.close(3) 可能误关并发线程此刻打开/复用的 fd
+    #（runner 实锤：jobs=4 时 tarfile.next Errno 9）——decode 段全程持全局锁串行化
+    #（decode 非瓶颈，网络下载才是）。
+    with _DECODE_LOCK:
+        try:
+            with open(enc_blob, "rb") as fin, open(out_tar, "wb") as fout, \
+                    open(str(Path(work) / "dec-err.log"), "wb") as ferr:
+                r = subprocess.run(
+                    [decoder, "--decryption-keys-path", str(keys_dir)],
+                    stdin=fin, stdout=fout, stderr=ferr,
+                    pass_fds=(3,), cwd=str(work))
+            if r.returncode != 0:
+                # F-81h：dec-err.log 尾部随异常透出（runner 沙箱 /tmp 不可回查）
+                _err_tail = ""
+                try:
+                    _err_tail = (Path(work) / "dec-err.log").read_text(
+                        encoding="utf-8", errors="replace")[-200:].strip()
+                except OSError:
+                    pass
+                raise RuntimeError("ctd-decoder 退出码 %d：%s"
+                                   % (r.returncode, _err_tail or "（dec-err.log 为空）"))
+            # F-75/F-81b：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错。
+            # 解密输出=层 blob 原始形态：gzip(tar)（blob 上传形态）或明文 tar，两者均合法；
+            # ustar 校验只对非 gzip 产物执行，gzip 的 ustar 校验在 fetch_repo_tar gunzip 后做
+            # （runner 实锤：gzip 产物 offset257 随机字节被误判「魔数缺失」→41 仓误 SKIP）。
+            with open(out_tar, "rb") as _vh:
+                _vh_head = _vh.read(2)
+            if _vh_head != b"\x1f\x8b":
+                _verify_tar(out_tar, "解密产物")
+        finally:
+            os.dup2(_DEVNULL3, 3)  # F-81e：恢复常驻 fd3，不 close（编号复用误伤并发 fd）
+
+
+def _verify_tar(path, what):
+    """tar 产物最小校验：大小 >=1KB 且 offset 257 处为 ustar 魔数。"""
+    p = Path(path)
+    size = p.stat().st_size if p.exists() else -1
+    if size < 1024:
+        raise RuntimeError("%s 过小（%d B），不是有效 tar——JWE key 不匹配或镜像层损坏"
+                           % (what, size))
+    with open(p, "rb") as f:
+        f.seek(257)
+        magic = f.read(5)
+    if magic != b"ustar":
+        raise RuntimeError("%s tar 魔数缺失（offset257=%r）——JWE key 不匹配或解密失败"
+                           % (what, magic))
 
 
 
@@ -348,12 +477,48 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
                     payload_bin.name,
                     [p.name for p in (work / "payloads").glob("*.bin")]))
             enc_blob = work / "enc-layer.bin"
-            http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, enc_blob)
             dec_tar = work / "dec-layer.tar"
-            decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
+            # F-80m：enc 层下载-解密两轮重试。第 1 轮按常规（允许 .part 续传）；
+            # 失败后第 2 轮强制清 blob/tar 干净全量重下——大 blob 的 Range 续传在
+            # CDN/网络中断场景存在错位风险（RETRY 续传后仍「tar 魔数缺失」实锤），
+            # 最终以 sha256 对账为正确性兜底。
+            decode_err = None
+            for attempt in (1, 2):
+                try:
+                    if attempt == 2:
+                        for stale in (enc_blob, dec_tar):
+                            if stale.is_dir():
+                                shutil.rmtree(stale, ignore_errors=True)
+                            elif stale.exists():
+                                stale.unlink()
+                    http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]),
+                              tok, enc_blob, resume=(attempt == 1), label=repo)
+                    decode_layer(decoder, key, enc_blob, payload_bin, dec_tar, work)
+                    decode_err = None
+                    break
+                except EncryptedKeyRequired:
+                    raise
+                except RuntimeError as exc:
+                    decode_err = exc
+            if decode_err is not None:
+                raise decode_err
         else:
             dec_tar = work / "plain-layer.bin"
             http_blob(GHCR_BASE + "/v2/%s/blobs/%s" % (repo_path, layer["digest"]), tok, dec_tar)
+
+        # F-81：解密输出=docker 层 blob 原始形态 gzip(tar)——imgcrypt 解密只还原
+        # 加密前字节，不解压；gunzip 后才是层内 tar（含 pools/<g>/<仓>.tar）。
+        # 实锤：本地 nas-server 全链验证（blob→decoder→gzip→gunzip→内层 tar 完整）。
+        with open(dec_tar, "rb") as _fh:
+            _magic = _fh.read(2)
+        if _magic == b"\x1f\x8b":
+            _gz = work / "dec-layer.tgz"
+            dec_tar.rename(_gz)
+            import gzip as _gzip
+            with _gzip.open(_gz) as _src, open(dec_tar, "wb") as _dst:
+                shutil.copyfileobj(_src, _dst)
+            print("GUNZIP_LAYER %s" % repo)
+        _verify_tar(dec_tar, "解压产物")
 
         # 每仓一层：层 blob 解包后，仓 tar 位于镜像 fs 内的 entry["path"]——对账对象是它
         ex = work / "extracted"
@@ -421,8 +586,10 @@ def main(argv=None):
 
     if args.list_tags:
         # B10-3/P0：原始 tag 全集（含 -meta/日期 tag），供 precheck 精确校验每个 image 与 -meta。
+        # B17：私有 package 的 tags/list 匿名不可见（private 桶会被误报缺失）——
+        # 注入 GH_PAT 时直接走 PAT 交换，不赌匿名（2026-12-07 CI 实锤）。
         repo_path = OWNER + "/manifests"
-        tok, _mode = ghcr_token(repo_path)
+        tok, _mode = _pull_token(repo_path)
         data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
         for tag in sorted(set(data.get("tags", []))):
             print(tag)
@@ -467,8 +634,12 @@ def main(argv=None):
     skipped = []
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         futures = {ex.submit(_restore_one, args, r): r for r in repos}
+        _done_n = 0
         for fut in as_completed(futures):
             name = futures[fut]
+            _done_n += 1
+            # B17/P1-2：完成心跳——每仓一行进度（含跳过），用户可见剩余量
+            print("RESTORE_PROGRESS %d/%d" % (_done_n, len(repos)), file=sys.stderr, flush=True)
             try:
                 fut.result()
             except (EncryptedKeyRequired, RepoNotInManifest) as exc:
@@ -479,8 +650,24 @@ def main(argv=None):
         print("密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）")
 
 
+def _disk_free_kb(path):
+    """B17/P1-3：df -Pk 可用 KB（失败返回 None，预检降级跳过）。"""
+    try:
+        out = subprocess.run(["df", "-Pk", str(path)], capture_output=True,
+                             text=True, timeout=10).stdout
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 4:
+                return int(parts[3])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def _restore_one(args, repo):
     """单仓还原 + 落盘 + 对账打印（多仓并行时每线程独立调用）。"""
+    # B17/P1-2：RESTORE_START 逐仓行——长跑时用户可见哪些仓在进行中
+    print("RESTORE_START %s" % repo, file=sys.stderr, flush=True)
     work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
     try:
         last_exc = None
@@ -519,6 +706,12 @@ def _restore_one(args, repo):
         rel = _proj_rel(entry)
         proj_dir = Path(args.out) / "projects" / rel
         proj_dir.mkdir(parents=True, exist_ok=True)
+        # B17/P1-3：解压前水位预检（<1GB 拒该仓）——tar 解压是峰值 I/O，提前拦住
+        # 比解到一半 ENOSPC 干净；已落位仓重跑自动续做。
+        _free = _disk_free_kb(proj_dir)
+        if _free is not None and _free < (1 << 10):
+            raise RuntimeError("磁盘可用 %.1fGB < 1GB 水位（落位盘将满，tar 解压必失败）；"
+                                "换 --out 到大盘或清理后重跑" % (_free / (1 << 20)))
         subprocess.run(["tar", "-xf", str(tar_p), "-C", str(proj_dir)], check=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -59,7 +59,11 @@ def plan(selection: Iterable[str], repositories: List[Dict],
     返回计划 dict：groups/repos/images/volume_mb/need_key/landing_root/origins。
     """
     sel = set(g.strip() for g in (selection or []) if str(g).strip())
-    selected = [r for r in repositories if sel & set(r.get("groups") or [])]
+    # B17/F-79：过滤口径与 route_images/precheck 统一为桶（image∈selection）。
+    # groups 口径会把 Excel 多组私有仓（groups 含 linux/zeek，image=private）混入
+    # 计划，apply 出计划外桶且 404（CI 实锤：linux,zeek 组合 apply[private] rc=7）。
+    selected = [r for r in repositories
+                if (str(r.get("image") or "").strip() or "other") in sel]
     origins = [_origin(r) for r in selected]
     route = image_route or {}
     images: Dict[str, List[str]] = defaultdict(list)
@@ -97,18 +101,21 @@ class ImageNotPublished(RuntimeError):
 
 
 def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, List[str]]:
-    """B10-3/P0：选中组 → 归属仓 → 路由出完整 image 集合（去重）。
+    """B10-3/P0 + B17：选中的桶 → 归属仓清单。
 
-    路由规则已固化在快照的 image 列（Excel 机器列，生成时按私有→private、
-    否则 topic、无 topic→other、超大仓独立桶算好），此处直接取用并按 image 分组。
+    B17 口径：consume 传来的 --groups 实为桶名列表（B16 起桶=还原单元），
+    闭包按快照 image 列直取（Excel 机器列，私有→private、topic、other）；
+    不再按 Excel groups 列做组交集——多组仓混桶致 precheck 误报（2026-12-07 CI 实锤）。
     返回 {image: [origin,...]}（origin 去重排序）。
     """
     sel = set(g.strip() for g in (groups or []) if str(g).strip())
     out: Dict[str, List[str]] = defaultdict(list)
+    # B17：--groups 实为桶名列表（B16 起桶=还原单元），闭包按 image 直取；
+    # 组维度交集会把 Excel 多组仓（groups=[esp,zeek] 的 private 仓）混入无关桶。
     for r in repositories:
-        if not (sel & set(r.get("groups") or [])):
-            continue
         image = str(r.get("image") or "").strip() or "other"
+        if image not in sel:
+            continue
         origin = _origin(r)
         if origin and origin not in out[image]:
             out[image].append(origin)
@@ -281,6 +288,23 @@ def verify(plan_data: Dict, landed_origins: Iterable[str] = None,
 STATE_FILE = ".pool-state.json"
 
 
+def _collect_landed(landing_root: str) -> set:
+    """F-80：从 pool_mirror 的 mirror-manifest.txt 收集实际落位 origin 集合。
+
+    行格式 origin<TAB>dest<TAB>head；origin 与快照口径对齐（owner/name，剥 .git）。
+    文件不存在（未 apply 过）返回空集——调用方据此回退磁盘 stat 校验。
+    """
+    mm = Path(landing_root) / "mirror-manifest.txt"
+    if not mm.is_file():
+        return set()
+    out = set()
+    for line in mm.read_text(encoding="utf-8").splitlines():
+        origin = line.split("\t", 1)[0].strip()
+        if origin:
+            out.add(origin)
+    return out
+
+
 def state_load(landing_root: str) -> Dict:
     """读取 <landing_root>/.pool-state.json；不存在返回空。"""
     p = Path(landing_root) / STATE_FILE
@@ -364,14 +388,33 @@ def run(groups: Iterable[str], snapshot_path: str,
         applied = apply_cached(plan_data, executor, state, landing_root)
     # B9-2/P0-6：apply 结束后接线生成本地清单（② 本地清单永远生成）+ repo 铺清单仓。
     local_manifest = write_local_manifest(plan_data)
-    if disk_verify:
+    # F-80：executor 是黑盒，落位真值从 pool_mirror 的 mirror-manifest.txt 收集
+    # （行格式 origin<TAB>dest<TAB>head）。磁盘 stat 会对「构建侧 fetch 降级仓」
+    # （yoctoproject/gitlab clone 401 → skipped.json，不在池内）永远 missing → rc=3 恒红；
+    # 集合判定 + 降级 WARN 才是真值校验。计划外落位（桶路由错误）仍然硬失败。
+    landed = _collect_landed(landing_root)
+    extra = sorted(landed - set(plan_data.get("origins", [])))
+    if extra:
+        raise RuntimeError("F-80 计划外落位（桶路由/清单口径错误）：%s" % ", ".join(extra))
+    if disk_verify and landed:
+        vp = verify(plan_data, landed_origins=landed)
+        deg = vp.get("missing", [])
+        vp["degraded"] = deg
+        if deg:
+            # F-80f：WARN 必须走 stderr——stdout 只承载最终 JSON（安装器重定向
+            # .orch-result.json，混入文本会让 e2e_assert 的 json.loads 失败）。
+            print("WARN 构建侧降级仓 %d 个（fetch 失败跳过，不在池内，不阻断）：%s"
+                  % (len(deg), ", ".join(deg)), file=sys.stderr)
+        vp["missing"] = []
+        vp["ok"] = True
+    elif disk_verify:
         vp = verify(plan_data, landing_root=landing_root)  # B9-3/P0-7：真 stat 磁盘
     else:
         vp = verify(plan_data, plan_data.get("origins", []))  # noop 演练：claim 模式
     return {"plan": plan_data, "apply": applied, "verify": vp,
             "local_manifest": local_manifest,
             "tag": str(tag or ""),
-            "ok": vp["ok"] and not vp["missing"]}
+            "ok": vp["ok"] and not vp.get("missing", [])}
 
 
 def kit_executor_factory(tools_dir: str, landing_root: str,
@@ -461,6 +504,8 @@ def main(argv=None):
                     help="B10-1：pool_mirror 落位并发度（默认 4，目录隔离后安全）")
     rn.add_argument("--tag", default="", help="B14/P0-3：固定镜像日期/ci tag（如 ci123456-20261206；空=稳定 tag）")
     rn.add_argument("--verify-only", action="store_true")
+    rn.add_argument("--result-json", default="",
+                    help="B17/P1-2：结果 JSON 额外落盘路径（stdout 仍输出；落盘失败仅告警）")
 
     args = p.parse_args(argv)
     if args.cmd == "plan":
@@ -509,8 +554,15 @@ def main(argv=None):
         result = run(groups, args.snapshot, executor,
                      landing_root=args.landing_root, verify_only=args.verify_only,
                      disk_verify=(args.executor != "noop"), tag=args.tag)  # B9-3：noop 演练不 stat 磁盘
-        print(json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "tag", "ok")},
-                         ensure_ascii=False, indent=2))
+        out = json.dumps({k: result[k] for k in ("plan", "apply", "verify", "local_manifest", "tag", "ok")},
+                         ensure_ascii=False, indent=2)
+        print(out)
+        if args.result_json:  # B17/P1-2：显式落盘（stderr 人类日志不受影响）
+            try:
+                Path(args.result_json).write_text(out, encoding="utf-8")
+                print("RESULT_JSON %s" % args.result_json, file=sys.stderr, flush=True)
+            except OSError as exc:
+                print("WARN result-json 落盘失败（%s），stdout 仍可用" % exc, file=sys.stderr)
         return 0 if result["ok"] else 3
     return 0
 

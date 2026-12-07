@@ -193,12 +193,12 @@ def _get_pools_man(image):
     layers[-1]=清单层（会 IndexError/读不到）。复用 pool_restore._layers_backward
     这一唯一正确实现，首个含 pools-manifest.json 的层即清单层（B9-6 尾层夹具回归）。
     """
-    from pool_restore import ghcr_token, http_json, http_blob, _layers_backward
+    from pool_restore import _pull_token, http_json, http_blob, _layers_backward
     _host = GHCR_BASE.split("://", 1)[1]
     full = image if "://" in image or image.count("/") >= 2 else _host + "/" + OWNER + "/" + image
     repo_path = full.rsplit(":", 1)[0].replace("https://", "").split("/", 1)[1]
     ref = full.rsplit(":", 1)[1]
-    tok, mode = ghcr_token(repo_path)
+    tok, mode = _pull_token(repo_path)   # F-75：PAT 优先（私有桶匿名 token 无拉取权）
     print("token: %s" % mode)
     man = http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
     work = Path(tempfile.mkdtemp(prefix="pool-mirror-man-"))
@@ -215,6 +215,12 @@ def _get_pools_man(image):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _verify_ustar(path):
+    """F-81d：tar 最小校验（>=1KB 且 offset257=ustar），给解包失败一个清晰报错锚点。"""
+    from pool_restore import _verify_tar as _vt  # 单一实现复用
+    _vt(path, "待解包 mirror tar")
+
+
 def _materialize(dec_tar, dest, head):
     """解压 mirror tar 到 dest（bare 仓库目录），临时目录+原子 rename；已存在则重建（幂等）。"""
     dest = Path(dest)
@@ -223,6 +229,10 @@ def _materialize(dec_tar, dest, head):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="pool-mirror-", dir=str(dest.parent)))
     try:
+        # F-81d：失败重下后 dec_tar 体积相同但内容损坏（tar 头部截断/错位）时，
+        # extractall 中途 IsADirectoryError——旧 tar 残留会被误判成 bare 结构，抛出无上下文。
+        # 先做最小校验（ustar 魔数）给 fail-fast 一个清晰锚点。
+        _verify_ustar(dec_tar)
         with tarfile.open(dec_tar) as tf:
             tf.extractall(tmp, filter="data")
         # tar 顶层是 bare 内容（./HEAD ./objects ...）；处理一层包装目录的容错
@@ -282,6 +292,38 @@ def _write_xml(rows, fetch_base, xml_out, group):
         encoding="utf-8")
 
 
+def _disk_free_kb(path):
+    """B17/P1-3：df -Pk 读取路径所在文件系统可用 KB；读取失败返回 None（预检降级跳过）。"""
+    import subprocess
+    try:
+        out = subprocess.run(["df", "-Pk", str(path)], capture_output=True,
+                             text=True, timeout=10).stdout
+        for line in out.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 4:
+                return int(parts[3])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def disk_precheck(path, min_free_mb, what):
+    """B17/P1-3：落位磁盘水位预检。不足抛 PoolError（消息含 rc=9 语义与处置指引）。
+    min_free_mb<=0 关闭；df 不可用时静默放行（预检是尽力而为，不阻塞离线环境）。"""
+    if min_free_mb <= 0:
+        return
+    free_kb = _disk_free_kb(path)
+    if free_kb is None:
+        return
+    need_kb = min_free_mb << 10
+    if free_kb < need_kb:
+        raise PoolError(
+            "MIRROR_ENOSPC_PRE %s：磁盘可用 %.1fGB，低于水位 %.1fGB（落位解压峰值约为"
+            " 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑"
+            "（已落位仓 PoolState 命中自动续做）。退出码 rc=9。" %
+            (what, free_kb / (1 << 20), min_free_mb / 1024.0))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None,
@@ -301,6 +343,8 @@ def main(argv=None):
     p.add_argument("--fresh", action="store_true", help="强制重建（忽略 PoolState/HEAD 命中）")
     p.add_argument("--jobs", type=int, default=MIRROR_JOBS,
                    help="并行落位线程数（默认 %d，config.yaml）" % MIRROR_JOBS)
+    p.add_argument("--min-free-mb", type=int, default=2048,
+                   help="B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）")
     # B7-5：--repos / --flat 已删除（子集按下游 orchestrator 计划传入；落位固定 project-objects）。
     args = p.parse_args(argv)
 
@@ -312,6 +356,8 @@ def main(argv=None):
 
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    # B17/P1-3：启动磁盘预检（默认 2GB 水位，--min-free-mb 覆盖）——不足提前阻断，
+    # 不下载完才发现盘满；ENOSPC 单仓级识别已有（B13/P1-2）。
     # D10/B7-4：fetch 用绝对路径指向 mirror 真身；默认由 root 派生。
     fetch_base = args.fetch_base or ("file://%s" % project_objects_path(root, "x.git").rsplit("/x.git", 1)[0])
     xml_out = args.xml_out or str(root / "default-local.xml")
@@ -406,6 +452,8 @@ def main(argv=None):
             return "done", {"origin": origin, "dest": str(dest), "head": head}, (
                 "SKIP_MIRROR %s（已落位同 HEAD）" % origin)
         # B10-1/P0：独立子目录，sha1(origin)[:12] 稳定且按仓唯一（重跑命中同一目录）。
+        # B17/P1-3：每仓落位前水位（512MB）——中途盘满提前拦截该仓，已落位仓不回滚
+        disk_precheck(root, 512, origin)
         repo_work = Path(work) / hashlib.sha1(origin.encode("utf-8")).hexdigest()[:12]
         try:
             repo_work.mkdir(parents=True, exist_ok=True)
@@ -449,8 +497,14 @@ def main(argv=None):
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=jobs) as _ex:
                 results = list(_ex.map(lambda o: _place_one(o, by_origin[o]), origins))
+        _enospc_failed = 0  # B17/P1-3：磁盘类失败计数（rc=9 依据）
+        _decode_fails = []  # B17/F-81h：解码失败仓（诊断明细用）
         for _kind, _row, _note in results:
             print(_note, flush=True)
+            if _kind == "failed" and _note and "ENOSPC" in _note:
+                _enospc_failed += 1
+            if _kind == "failed" and _note and "ctd-decoder" in _note:
+                _decode_fails.append(_note)
             if _kind == "done":
                 done.append(_row)
                 if _row:
@@ -484,7 +538,11 @@ def main(argv=None):
         if Path(xml_out).resolve() != Path(pm_xml).resolve():
             Path(xml_out).write_text(Path(pm_xml).read_text(encoding="utf-8"), encoding="utf-8")
         mm = root / "mirror-manifest.txt"
-        with open(mm, "w", encoding="utf-8") as fh:
+        # F-80c：追加写——多桶共用一个 landing_root，逐桶覆盖会只剩最后桶的清单
+        # （e2e linux,zeek 实锤：期望 20 vs 实际 27）。消费方（orchestrator/e2e_assert）
+        # 均 set 化读取，重跑同仓重复行幂等无害。
+        # F-81i：清单 = 分片权威修订源（mirror-manifest.txt 的 head 列与清单 revision 对齐）。
+        with open(mm, "a", encoding="utf-8") as fh:
             for r in done + reused:
                 if r:
                     fh.write("%s\t%s\t%s\n" % (r["origin"], r.get("dest", ""), r.get("head") or "-"))
@@ -493,9 +551,28 @@ def main(argv=None):
         print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
               % (xml_out, fetch_base))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
+        # B17/F-81h：解码类失败独立明细——dec-err.log 尾部随 MIRROR_SKIP 打出
+        #（runner 沙箱 /tmp 不可回查，错误必须进 stdout 才可诊断）
+        if _decode_fails:
+            print("MIRROR_DEC_FAIL_SUMMARY 解码失败 %d 个（明细见上方 MIRROR_SKIP 行）"
+                  % _decode_fails, file=sys.stderr)
+        # B17/P1-3：磁盘类失败（预检/水位/ENOSPC）独立 rc=9；其余失败 rc=1
+        if _enospc_failed:
+            print("MIRROR_ENOSPC_SUMMARY %d 个仓因磁盘不足失败（rc=9）；已落位仓重跑自动续做"
+                  % _enospc_failed, file=sys.stderr)
+            raise SystemExit(9)
+        if failed:
+            raise SystemExit(1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except PoolError as exc:
+        msg = str(exc)
+        print("error: %s" % msg, file=sys.stderr)
+        # B17/P1-3：磁盘水位类失败独立 rc=9（区别于网络/数据/密钥失败），
+        # installer/e2e 可据此给出专项处置指引。
+        raise SystemExit(9 if "ENOSPC" in msg else 1)

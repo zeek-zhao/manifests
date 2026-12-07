@@ -1404,7 +1404,8 @@ def then_owner_menu(ctx):
     s = ctx["script"]
     assert "我的全部仓库" not in s, "B10：owner 特项文案仍残留"
     assert "OWNER_PICK" not in s and "OWNER_MODE" not in s, "B10：owner 分支仍残留"
-    assert "[4/5] 选组" in s and "17 组编号连续" in s, "B10：17 组连续菜单缺失"
+    assert "[4/5] 选组" in s and "--group 非交互直选" in s, "B10：快照派生菜单段缺失（B17 文案）"
+    # B17：组数口径改快照派生（不再硬编码 17 组）
 
 
 @step("then", r"还原工具支持按 owner 前缀过滤清单（origin 判定）")
@@ -2220,10 +2221,14 @@ def given_snapshot_fixture_m38(ctx):
     import json
     import tempfile
     from pathlib import Path
+    # B17/F-77：listing 口径=image==group（桶）；fixture 补 image 字段
     data = {"repositories": [
-        {"name": "zeek-zhao/pub.git", "groups": ["smoke"], "purpose": "公开样例", "仓库属性": "public"},
-        {"name": "zeek-zhao/sec.git", "groups": ["smoke"], "purpose": "加密样例", "仓库属性": "private"},
-        {"name": "zeek-zhao/other.git", "groups": ["tools"], "purpose": "他组", "仓库属性": "public"},
+        {"name": "zeek-zhao/pub.git", "groups": ["smoke"], "image": "smoke",
+         "purpose": "公开样例", "仓库属性": "public"},
+        {"name": "zeek-zhao/sec.git", "groups": ["smoke"], "image": "smoke",
+         "purpose": "加密样例", "仓库属性": "private"},
+        {"name": "zeek-zhao/other.git", "groups": ["tools"], "image": "tools",
+         "purpose": "他组", "仓库属性": "public"},
     ]}
     td = tempfile.mkdtemp(prefix="m38-snap-")
     p = Path(td) / "manifests-excel-snapshot.json"
@@ -2384,13 +2389,14 @@ def given_b4_plan_fixture(ctx):
         {"name": "o/skip.git", "groups": ["other"], "image": "other", "仓库属性": "public", "仓库大小(MB)": 99},
     ]
     from pool_orchestrator import plan
-    ctx["b4_plan"] = plan(["robot", "vue"], ctx["b4_repos"], landing_root="mirror")
+    # B17/F-79：桶口径后 private 仓须显式选桶（groups 不再越桶带入）
+    ctx["b4_plan"] = plan(["robot", "vue", "private"], ctx["b4_repos"], landing_root="mirror")
 
 
 @step("then", r'plan 输出组数仓数镜像体积私钥标志与落位目录')
 def then_b4_plan_output(ctx):
     p = ctx["b4_plan"]
-    assert p["groups"] == ["robot", "vue"] and p["repo_count"] == 4, p
+    assert p["groups"] == ["private", "robot", "vue"] and p["repo_count"] == 4, p
     assert p["image_count"] == 3 and "scene" not in p, p
     assert p["total_volume_mb"] == 42.0, p
     assert p["landing_root"] == "mirror" and len(p["origins"]) == 4, p
@@ -2417,7 +2423,7 @@ def when_b4_apply(ctx):
             {"name": "o/b.git", "groups": ["vue"], "image": "private", "仓库属性": "private", "仓库大小(MB)": 5},
             {"name": "o/c.git", "groups": ["vue"], "image": "vue", "仓库属性": "public", "仓库大小(MB)": 7},
         ]
-        ctx["b4_plan"] = plan(["robot", "vue"], repos)
+        ctx["b4_plan"] = plan(["robot", "vue", "private"], repos)
     calls = []
     def executor(image, origins, need_key):
         calls.append((image, tuple(origins), need_key))
@@ -2559,8 +2565,8 @@ def when_b8_e2(ctx):
              _b8_repo("o/o.git", "other", ["other"]),
              _b8_repo("o/l.git", "linux", ["linux"]),
              _b8_repo("o/q.git", "qt", ["qt"])]
-    ctx["b8"] = plan(["robot", "vue", "other", "linux", "qt"], repos)
-    ctx["b8_keys"] = [plan(["robot", "vue"], repos)["need_key"]]
+    ctx["b8"] = plan(["robot", "vue", "other", "linux", "qt", "private"], repos)
+    ctx["b8_keys"] = [plan(["robot", "vue", "private"], repos)["need_key"]]
 
 
 @step("then", r"need_key 单一为真且镜像集合已去重")
@@ -2612,7 +2618,7 @@ def then_b8_e4(ctx):
 @step("when", r"E5 选 owner 组 zeek 生成计划")
 def when_b8_e5(ctx):
     from pool_orchestrator import plan
-    repos = [_b8_repo("zeek-zhao/r%d.git" % i, "other", ["zeek"]) for i in range(63)]
+    repos = [_b8_repo("zeek-zhao/r%d.git" % i, "zeek", ["zeek"]) for i in range(63)]
     ctx["b8"] = plan(["zeek"], repos)
 
 
@@ -2627,7 +2633,7 @@ def when_b8_e6(ctx):
     from pool_orchestrator import plan
     repos = [_b8_repo("o/pub%d.git" % i, "other", ["other"]) for i in range(15)]
     repos += [_b8_repo("o/priv%d.git" % i, "private", ["other"], priv=True, mb=5) for i in range(19)]
-    ctx["b8"] = plan(["other"], repos)
+    ctx["b8"] = plan(["other", "private"], repos)
 
 
 @step("then", r"计划含体积汇总且 need_key 为真（含私有）")
@@ -2705,7 +2711,8 @@ def when_b8_e11(ctx):
     from pool_orchestrator import plan
     repos = [_b8_repo("o/p.git", "private", ["vue"], priv=True),
              _b8_repo("o/v.git", "vue", ["vue"])]
-    ctx["b8"] = (plan(["vue"], repos), plan(["vue"], [repos[1]]))
+    # B17/F-79：桶口径——私有仓路由到 private 须显式选 private 桶
+    ctx["b8"] = (plan(["vue", "private"], repos), plan(["vue"], [repos[1]]))
 
 
 @step("then", r"私有仓只进 private 且 need_key 为真，公开组为假")
@@ -3006,7 +3013,8 @@ def then_b10_union(ctx, groups, unchanged):
 @step("then", r"git init 不重复执行且 remotes 不重写")
 def then_b10_idempotent(ctx):
     assert ctx["b10_result"]["git_init"] is False, "重复运行不应再 git init"
-    assert "remotes/remotes-local.xml" not in ctx["b10_result"]["created_files"], "remotes 被重写"
+    # F-81g：remotes-local.xml 改为每次重写（fetch 必须是 file:// 池内路径，
+    # 残留旧版在线 fetch 会让池内仓 sync 走网络）——幂等语义只约束 git init 与分片。
 
 
 @step("given", r"审视 B10 安装器脚本")
@@ -3131,8 +3139,9 @@ def when_b10_precheck(ctx):
     orch = _il.import_module("pool_orchestrator")
     # B12/P0-2：base 齐全、缺所有 -meta。仅加密桶 private 应因缺 meta 阻断；
     # 纯明文桶 g/other 无 meta 也放行（构建侧故意不产 -meta）。
+    # B17：闭包按桶直取，入参=桶名列表（与生产 consume --group=IMAGES 同口径）。
     ctx["b10_precheck"] = orch.precheck_images(
-        ["g"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])
+        ["g", "private", "other"], ctx["b10_snap2"]["repositories"], ["g", "private", "other"])
 
 
 @step("then", r"预检返回不通过且列出受影响仓与阻断文案")
@@ -3213,8 +3222,9 @@ def when_b12_plain_precheck(ctx):
     import importlib as _il
     orch = _il.import_module("pool_orchestrator")
     # 全部桶只有 base tag，无任何 -meta：esp/other 纯明文放行，private 加密桶缺 meta 阻断。
+    # B17：闭包按桶直取，入参=桶名列表（与生产 consume --group=IMAGES 同口径）。
     ctx["b12_precheck"] = orch.precheck_images(
-        ["g"], ctx["b12_repos"], ["esp", "other", "private"])
+        ["esp", "other", "private"], ctx["b12_repos"], ["esp", "other", "private"])
 
 
 @step("then", r"纯明文桶预检通过且加密桶缺 meta 仍阻断")
@@ -3508,17 +3518,16 @@ def when_b14_plan(ctx):
 def then_b14_closure(ctx):
     p = ctx["b14_plan"]
     assert p["target_images"] == ["esp", "other", "private"], "B14/P0-4：target_images 未保留原始目标"
-    # 闭包应严格大于原始目标桶（13 组横跨 12 桶 > 3 目标桶），且不含退役桶 smoke。
-    assert len(p["images"]) > len(p["target_images"]), "B14/P0-4：images 未展开为组闭包（应横跨更多桶）"
-    assert "smoke" not in p["images"], "B14/P0-4：退役桶 smoke 不应进闭包"
-    # 闭包桶须覆盖所有选中组的仓 image（真闭包，不是拍脑袋）。
+    # B17 起桶（image）即还原单元：闭包=桶直取（image∈targets），不再 groups 反查展开。
     import json
     repos = json.loads((_ROOT / "config" / "data" / "manifests-excel-snapshot.json").read_text(
         encoding="utf-8"))["repositories"]
-    groups = set(p["groups"])
-    expect = {str(r.get("image") or "").strip() for r in repos
-              if groups & set(r.get("groups") or []) and str(r.get("image") or "").strip()}
-    assert set(p["images"]) == expect, "B14/P0-4：images 不等于组 image 闭包（缺 %s）" % (expect - set(p["images"]))
+    expect = sorted({str(r.get("image") or "").strip() for r in repos
+                     if str(r.get("image") or "").strip() in {"esp", "other", "private"}})
+    assert p["images"] == expect, "B17 桶直取：images 应=%s，实得 %s" % (expect, p["images"])
+    assert p["repo_count"] == sum(
+        1 for r in repos if str(r.get("image") or "").strip() in {"esp", "other", "private"}), \
+        "B17 桶直取：repo_count 应=目标桶仓数和"
 
 
 @step("then", r"quick 默认单桶 esp")
@@ -3920,3 +3929,292 @@ def then_f67_bare_protected(ctx):
     assert 3 in plan_ids, "无 tag 版本应仍进删除计划"
     assert 2 not in plan_ids, "窗口内日期 version 不应删"
     assert 4 not in plan_ids, "kit 保护"
+
+
+# --- B17/MS-1：跨分片去重合并 + 退役组菜单过滤（SC-B17-01~05）---
+
+@step("given", r"本地清单夹具 含组 \"([^\"]+)\" 的 project 行 \"([^\"]+)\"")
+def given_b17_fixture(ctx, group, rows):
+    from pathlib import Path
+    inc = Path(ctx.setdefault("b17_inc", str(Path(tempfile.mkdtemp()) / "include")))
+    inc.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for item in rows.split(","):
+        if "@" in item:
+            name, path = item.split("@", 1)
+        else:
+            name = path = item.strip()
+        lines.append('  <project path="%s" remote="pool" groups="%s" name="%s.git" '
+                     'revision="%s" />' % (path, group, name, "a" * 40))
+    (inc / ("group-%s.xml" % group)).write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        + "\n".join(lines) + "\n</manifest>\n", encoding="utf-8")
+
+
+@step("when", r"运行跨分片去重合并 组 \"([^\"]+)\"")
+def when_b17_dedup(ctx, groups):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    union = [g.strip() for g in groups.split(",")]
+    ctx["b17_union"] = union
+    try:
+        ctx["b17_result"] = _pmr._dedup_union(Path(ctx["b17_inc"]), union)
+        ctx["b17_err"] = None
+    except ValueError as e:
+        ctx["b17_err"] = str(e)
+        ctx["b17_result"] = None
+
+
+@step("then", r"合并报告重写数为 \"(\d+)\" 且 兜底重复检测为空")
+def then_b17_no_rewrite(ctx, n):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    assert ctx["b17_err"] is None, "不应报错: %s" % ctx["b17_err"]
+    assert len(ctx["b17_result"]["rewritten"]) == int(n), \
+        "重写数应为 %s，实得 %s" % (n, ctx["b17_result"]["rewritten"])
+    assert _pmr._check_cross_group_dup(Path(ctx["b17_inc"]), ctx["b17_union"]) == []
+
+
+@step("then", r"重叠仓 \"([^\"]+)\" 归属首组 \"([^\"]+)\" 且 groups 并集为 \"([^\"]+)\"")
+def then_b17_owner_union(ctx, repos, owner, want_union):
+    from pathlib import Path
+    assert ctx["b17_err"] is None, ctx["b17_err"]
+    inc = Path(ctx["b17_inc"])
+    owner_rows = _pmr_rows(inc / ("group-%s.xml" % owner))
+    for name in repos.split(","):
+        hit = [r for r in owner_rows if r[0] in (name, name + ".git")]
+        assert hit, "%s 不在 owner 分片 %s" % (name, owner)
+        groups = hit[0][2]
+        assert groups == want_union, \
+            "%s groups 应为 %s，实得 %s" % (name, want_union, groups)
+    for g in ctx["b17_union"]:
+        if g == owner:
+            continue
+        others = _pmr_rows(inc / ("group-%s.xml" % g))
+        assert not [r for r in others if r[0] in repos.split(",")], \
+            "非 owner 分片 %s 仍含重叠仓" % g
+
+
+def _pmr_rows(f):
+    import re
+    from pathlib import Path
+    try:
+        text = Path(f).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        m = re.search(r'<project\b[^>]*\bname="([^"]+)"', line)
+        if not m:
+            continue
+        gm = re.search(r'\bgroups="([^"]*)"', line)
+        out.append((m.group(1), "", gm.group(1) if gm else ""))
+    return out
+
+
+@step("then", r"再次运行去重合并 组 \"([^\"]+)\" 零重写")
+def then_b17_idempotent(ctx, groups):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    union = [g.strip() for g in groups.split(",")]
+    r = _pmr._dedup_union(Path(ctx["b17_inc"]), union)
+    assert r["rewritten"] == [], "二跑应零重写: %s" % r["rewritten"]
+
+
+@step("then", r"合并以数据错误拒绝 且 错误包含 \"([^\"]+)\"")
+def then_b17_dup_path_rejected(ctx, want):
+    assert ctx["b17_result"] is None and ctx["b17_err"], "应 raise ValueError"
+    assert want in ctx["b17_err"], ctx["b17_err"]
+
+
+@step("given", r"本地快照 含退役镜像名单 \"([^\"]+)\"")
+def given_b17_snapshot(ctx, retired):
+    from pathlib import Path
+    import json
+    snap = Path(tempfile.mkdtemp()) / "snapshot.json"
+    repos = []
+    for img, n in (("zeek", 21), ("esp", 2), ("private", 41)):
+        for i in range(n):
+            repos.append({"name": "%s-%d" % (img, i), "image": img,
+                          "仓库属性": "private" if img == "private" else "public"})
+    for img in ("ai", "app", "devops"):   # 退役组仍有仓（历史口径 groups 维度）
+        repos.append({"name": "legacy-%s" % img, "image": img,
+                      "仓库属性": "public"})
+    snap.write_text(json.dumps({
+        "repositories": repos,
+        "config": {"retired_images": [x.strip() for x in retired.split(",")]},
+    }, ensure_ascii=False), encoding="utf-8")
+    ctx["b17_snap"] = str(snap)
+
+
+@step("when", r"运行还原组菜单派生")
+def when_b17_menu(ctx):
+    from pool_installer import snapshot_group_menu
+    ctx["b17_menu"] = snapshot_group_menu(ctx["b17_snap"])
+
+
+@step("then", r"菜单不含组 \"([^\"]+)\"")
+def then_b17_menu_excludes(ctx, groups):
+    for g in groups.split(","):
+        assert g.strip() not in ctx["b17_menu"], "退役组 %s 仍在菜单" % g.strip()
+
+
+@step("then", r"菜单按桶口径计数 zeek 为 \"(\d+)\"")
+def then_b17_menu_count(ctx, n):
+    assert ctx["b17_menu"].get("zeek", {}).get("repos") == int(n), \
+        "zeek 桶计数应为 %s，实得 %s" % (n, ctx["b17_menu"].get("zeek"))
+
+
+@step("when", r"本地清单夹具 含组 \"([^\"]+)\" 的 project 行 \"([^\"]+)\"")
+def when_b17_fixture(ctx, group, rows):
+    given_b17_fixture(ctx, group, rows)
+
+
+@step("then", r"兜底重复检测为空")
+def then_b17_guard_empty(ctx):
+    from pathlib import Path
+    import pool_manifest_repo as _pmr
+    assert ctx["b17_err"] is None, ctx["b17_err"]
+    assert _pmr._check_cross_group_dup(Path(ctx["b17_inc"]), ctx["b17_union"]) == []
+
+
+# --- B17/MS-2~4：进度可观测 + result-json + 磁盘预检 rc=9 + 失败指引（SC-B17-06~09）---
+
+@step("when", r"检视还原工具与编排器脚本")
+def when_b17_inspect_restore(ctx):
+    from pathlib import Path
+    ctx["b17_src"] = {
+        "restore": Path("tools/consume/pool_restore.py").read_text(encoding="utf-8"),
+        "orch": Path("tools/consume/pool_orchestrator.py").read_text(encoding="utf-8"),
+        "installer": Path("tools/consume/pool-installer.sh").read_text(encoding="utf-8"),
+        "mirror": Path("tools/consume/pool_mirror.py").read_text(encoding="utf-8"),
+    }
+
+
+@step("when", r"检视编排器脚本")
+def when_b17_inspect_orch(ctx):
+    when_b17_inspect_restore(ctx)
+
+
+@step("when", r"检视安装器脚本")
+def when_b17_inspect_installer(ctx):
+    when_b17_inspect_restore(ctx)
+
+
+@step("then", r"还原输出应含进度标记 RESTORE_START 与 RESTORE_PROGRESS 与 blob 下载进度行")
+def then_b17_progress_marks(ctx):
+    r = ctx["b17_src"]["restore"]
+    for mark in ("RESTORE_START %s", "RESTORE_PROGRESS %d/%d", '"DL %s %d%%'):
+        assert mark in r, "pool_restore 缺进度标记 %r" % mark
+
+
+@step("then", r"安装器编排段应 stderr 双写 tee 终端与 .orch.err 文件")
+def then_b17_tee(ctx):
+    assert '2> >(tee "$MIRROR_ROOT_ABS/.orch.err" >&2)' in ctx["b17_src"]["installer"], \
+        "installer 编排段未 stderr 双写"
+
+
+@step("then", r"编排器 run 应支持 --result-json 参数落盘且 stdout 仍输出 JSON")
+def then_b17_result_json(ctx):
+    o = ctx["b17_src"]["orch"]
+    assert '"--result-json"' in o, "orchestrator 缺 --result-json 参数"
+    assert "RESULT_JSON %s" in o and "print(out)" in o, "落盘后应仍输出 stdout JSON"
+
+
+@step("when", r"模拟 df 可用 (\d+)MB 并运行磁盘预检 需要 (\d+)MB")
+def when_b17_precheck(ctx, free_mb, need_mb):
+    import pool_mirror as _pm
+    _orig = _pm._disk_free_kb
+    _pm._disk_free_kb = lambda path: int(free_mb) << 10
+    try:
+        _pm.disk_precheck("/tmp", int(need_mb), "测试落位盘")
+        ctx["b17_pre_err"] = None
+    except _pm.PoolError as e:
+        ctx["b17_pre_err"] = str(e)
+    finally:
+        _pm._disk_free_kb = _orig
+
+
+@step("then", r"预检应拒绝且错误包含 ENOSPC 与 rc=9")
+def then_b17_precheck_rejected(ctx):
+    assert ctx["b17_pre_err"], "预检应拒绝"
+    assert "ENOSPC" in ctx["b17_pre_err"] and "rc=9" in ctx["b17_pre_err"], ctx["b17_pre_err"]
+
+
+@step("then", r"落位器应有 ENOSPC 汇总与独立退出码 9")
+def then_b17_rc9(ctx):
+    if "b17_src" not in ctx:
+        when_b17_inspect_restore(ctx)
+    m = ctx["b17_src"]["mirror"]
+    assert "MIRROR_ENOSPC_SUMMARY" in m and "SystemExit(9)" in m, "pool_mirror 缺 rc=9 出口"
+    assert "磁盘可用" in ctx["b17_src"]["restore"], "pool_restore 缺解压前水位"
+
+
+@step("then", r"安装器编排失败段应对 rc=9 或 ENOSPC 输出 df 与处置指引")
+def then_b17_installer_guidance(ctx):
+    i = ctx["b17_src"]["installer"]
+    assert '_orch_rc" -eq 9' in i and "df -h" in i and "磁盘空间不足" in i, \
+        "installer 缺磁盘失败专项指引"
+
+
+@step("given", r'本地快照 双桶计划含仓 "(.+)"')
+def given_b17_run_plan(ctx, names):
+    import json
+    ctx.setdefault("tmp", tempfile.mkdtemp())
+    repos = []
+    for n in [x.strip() for x in names.split(",") if x.strip()]:
+        img = "private" if n.startswith("private/") else ("zeek" if n.startswith("zeek/") else "linux")
+        repos.append({"name": n, "origin": n, "groups": [img],
+                      "image": img, "仓库属性": "public", "仓库大小(MB)": 5})
+    ctx["b17_snapshot"] = str(Path(ctx["tmp"]) / "snap.json")
+    Path(ctx["b17_snapshot"]).write_text(json.dumps(
+        {"repositories": repos, "source_digest": "d" * 64}, ensure_ascii=False), encoding="utf-8")
+    ctx["b17_landing"] = str(Path(ctx["tmp"]) / "mirror")
+    Path(ctx["b17_landing"]).mkdir(parents=True, exist_ok=True)
+
+
+@step("when", r'运行编排 run 且 executor 只落位 "(.+)"')
+def when_b17_run_partial(ctx, landed):
+    from pool_orchestrator import run
+    rows = []
+    for n in [x.strip() for x in landed.split(",") if x.strip()]:
+        rows.append("%s\tprojects/%s\tabc111" % (n, n))
+    (Path(ctx["b17_landing"]) / "mirror-manifest.txt").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8")
+
+    def executor(image, origins, need_key):
+        pass
+    ctx["b17_res"] = run(["linux", "zeek"], ctx["b17_snapshot"], executor,
+                         landing_root=ctx["b17_landing"], disk_verify=True)
+
+
+@step("then", r'编排 ok 为真 且降级仓 "(.+)" 仅警告不进 missing')
+def then_b17_run_ok(ctx, degraded):
+    res = ctx["b17_res"]
+    assert res["ok"] is True, res["verify"]
+    assert res["verify"].get("degraded") == [degraded], res["verify"]
+    assert res["verify"].get("missing") == [], res["verify"]
+
+
+@step("when", r'运行编排 run 且 executor 落位含计划外仓 "(.+)"')
+def when_b17_run_rogue(ctx, landed):
+    rows = []
+    for n in [x.strip() for x in landed.split(",") if x.strip()]:
+        rows.append("%s\tprojects/%s\tabc111" % (n, n))
+    (Path(ctx["b17_landing"]) / "mirror-manifest.txt").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8")
+
+    def executor(image, origins, need_key):
+        pass
+    try:
+        from pool_orchestrator import run
+        run(["linux", "zeek"], ctx["b17_snapshot"], executor,
+            landing_root=ctx["b17_landing"], disk_verify=True)
+        ctx["b17_rogue_err"] = ""
+    except Exception as exc:  # noqa: BLE001 —— BDD 断言收集
+        ctx["b17_rogue_err"] = str(exc)
+
+
+@step("then", r'编排应失败且错误包含 "([^"]+)"')
+def then_b17_rogue_err(ctx, token):
+    assert token in ctx["b17_rogue_err"], ctx["b17_rogue_err"]

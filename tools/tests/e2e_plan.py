@@ -33,21 +33,19 @@ DEFAULT_IMAGES = ["esp"]  # B14/P0-4：quick 默认单桶 esp（旧默认 esp,ot
 
 
 def build_plan(images, snapshot=None, max_mb=MAX_MB):
-    """images: 目标桶名列表；返回计划 dict（images=闭包桶，target_images=原始目标）。"""
+    """images: 目标桶名列表；返回计划 dict（images=闭包桶，target_images=原始目标）。
+
+    B16 起桶（image）即还原单元：闭包=桶直取（image∈targets 的仓），
+    不再按 groups 反查组闭包（否则 private/zeek 等跨组桶会把预算拖成全仓）。"""
     snap = Path(snapshot) if snapshot else DEFAULT_SNAPSHOT
     data = json.loads(Path(snap).read_text(encoding="utf-8"))
     repos = data.get("repositories", [])
     targets = set(i.strip() for i in images if i and i.strip()) or set(DEFAULT_IMAGES)
 
-    # 1) 目标桶 → 反查覆盖它们的最小组集合（仓 image ∈ targets 的仓所属组并集）。
-    groups = sorted({g for r in repos
-                     if str(r.get("image") or "").strip() in targets
-                     for g in (r.get("groups") or [])})
-
-    # 2) 由这些组展开闭包仓 + 闭包桶（组内所有仓，不再只统计目标桶）。
-    closure = [r for r in repos if any(g in (r.get("groups") or []) for g in groups)]
-    closure_images = sorted({str(r.get("image") or "").strip() for r in closure
-                             if str(r.get("image") or "").strip()})
+    # 桶直取：仓 image ∈ 目标桶（B16 后 image 就是还原口径）。
+    closure = [r for r in repos if str(r.get("image") or "").strip() in targets]
+    groups = sorted({g for r in closure for g in (r.get("groups") or [])})
+    closure_images = sorted({str(r.get("image") or "").strip() for r in closure})
 
     total_mb = 0.0
     for r in closure:
