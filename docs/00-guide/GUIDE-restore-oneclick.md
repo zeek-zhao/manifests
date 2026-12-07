@@ -52,11 +52,13 @@ bash pool-installer.sh --dry-run --group esp     # 先看计划：组数/仓库�
 （smoke/ai/app/blog/devops）手输将被领域错误拦截（rc=2，提示可选桶），不会走到缺桶阻断。
 
 **进度与失败（B17）**：落位过程实时打印 RESTORE_START / MIRROR_OK / MIRROR_SKIP（含原因）/ DISK_PRECHECK；
-`--no-progress` 关闭单层进度行；编排结果落 `<landing>/.orch-result.json`，失败时自动透出 `.orch.err` 末 8 行。
+`--no-progress` 关闭单层进度行；编排结果落 `<landing>/.orch-result.json`，失败时自动透出 `.orch.err` 失败摘要（含 MIRROR_* 明细与续跑提示，R09 桶级事务口径：桶内全部成功才写清单）。
 
-**磁盘不足（B18/P0-2）**：下载前预检按 4.0 倍膨胀估算（未知体积仓按 500MB/仓保守计入），
-不足直接 rc=9 阻断并提示「换 --landing-root 到大盘或清理空间」；落位中途水位低于剩余预估量会提前中止该仓，
-重跑自动续做（已落位仓按 HEAD 对账跳过）。
+**磁盘不足（B18/P0-2 → B20/R08 新口径）**：**不做总体积估算**；只有硬闸——下载前 `--min-free-mb`
+最低可用空间预检（默认 2048MB，不足 rc=9 阻断并提示「换 --landing-root 到大盘或清理空间」），
+落位中途每仓 512MB 水位不足即中止该仓，写满报 DiskError（rc=9）。已落位仓按 HEAD 对账跳过、
+重跑自动续做；单仓超 `repo_max_gb`（默认 8GB）在构建侧即报错（rc=10），需在 Excel `image` 列
+人工填 `big-<仓名>` 例外桶。
 
 ### 示例 B：多组（分发包去重、私钥只问一次）
 

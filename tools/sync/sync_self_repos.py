@@ -15,8 +15,8 @@ obsidian multi-branch checkout are never touched):
     authenticated /user/repos listing is the single source of truth; gitee/
     gitlab/yoctoproject rows are outside this comparison), new upstream
     repos are appended as rows with empty knowledge columns.
-Knowledge columns (purpose/contents/relations/linkfiles/note/category/...)
-are never overwritten. Requires GH_TOKEN or GITHUB_TOKEN.
+Knowledge columns (purpose/标签分类/note/groups_manual/linkfiles)
+are never overwritten (B20/R15 现行 13 列口径). Requires GH_TOKEN or GITHUB_TOKEN.
 """
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
@@ -44,9 +44,9 @@ PROJECT_ROOT = _ROOT
 import sys as _sys
 if str(PROJECT_ROOT / "tools") not in _sys.path:
     _sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-from pool_config import cred_api_token, cred_api_env_name  # noqa: E402  (§4 凭证单点收口)
+from pool_config import cred_api_token, cred_api_env_name, WORKBOOK  # noqa: E402  (§4 凭证单点收口 / D2 路径权威源)
 
-DEFAULT_XLSX = PROJECT_ROOT / "catalogs" / "manifests.xlsx"
+DEFAULT_XLSX = Path(WORKBOOK)  # B21/R14：路径以 config.yaml 为权威源（原 catalogs/ 硬编码致 Issue #19 连败）
 API = "https://api.github.com"
 
 
@@ -95,6 +95,10 @@ def main() -> int:
     token = cred_api_token()
     if not token:
         print("%s not set" % cred_api_env_name())
+        return 2
+
+    if not args.xlsx.exists():
+        print(f"错误：工作簿不存在：{args.xlsx}（权威路径来自 config.yaml paths.workbook）", file=_sys.stderr)
         return 2
 
     wb = load_workbook(args.xlsx)

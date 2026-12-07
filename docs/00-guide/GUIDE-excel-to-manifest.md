@@ -14,18 +14,18 @@ config/data/manifests.xlsx（人工维护）
    → 门禁：generate --check / check_snapshot_sync / check_md_links / validate
 ```
 
-**红线**：不要手改生成物（`manifests/*.xml`、快照 JSON、`docs/90-archive/catalog.md`）——下次生成会覆盖且校验报错。Excel 的知识列（purpose/contents/relations/标签分类等）由人工维护，自动生成永不覆盖。
+**红线**：不要手改生成物（`manifests/*.xml`、快照 JSON、`docs/90-archive/catalog.md`）——下次生成会覆盖且校验报错。Excel 的知识列（purpose/标签分类/note/groups_manual/linkfiles 等）由人工维护，自动生成永不覆盖。
 
 ## 2. 关键列与派生规则
 
-主表关键列：`name`（`owner/repo.git`，仓库主键）、`path`、`branch`、`platform`、`仓库属性`（`public`/`private`）、`groups`（所属分组，逗号分隔）、`topic`、`language`、`仓库大小(MB)`。
+主表关键列（B20/R15 后共 13 列）：`name`（`owner/repo.git`，仓库主键）、`path`、`branch`、`platform`、`仓库属性`（`public`/`private`）、`topic`、`groups_manual`（手工分组，逗号分隔）、`linkfiles`、`description`、`purpose`、`标签分类`、`note`、`image`。
 
 派生规则（生成器自动注入，勿手填）：
 
 | 派生列 | 规则 |
 |---|---|
 | `image` | **机器列**：`仓库属性=private` → `private`；否则取 `topic`（无 topic → `other`）。决定仓库进入哪个分发包。 |
-| `groups` | 在填充分组基础上补入 `zeek`（自有仓）与 `other`（无明确分组）等归属；`zeek` 组覆盖全部自有仓。 |
+| `groups_manual` | 仅人工手工分组；派生组（platform/topic/visibility）生成时计算，不回写 Excel（B20/R15 拆分）。 |
 
 `image` 与分组**解耦**：同一分组的仓库可落在多个分发包，同一分发包也可服务多个分组。分发时按 `image` 分桶，选择分组时只取所需分发包并去重。
 
@@ -34,7 +34,7 @@ config/data/manifests.xlsx（人工维护）
 1. **改仓库属性**（public↔private）：改 Excel「仓库属性」列 → 推送后 CI 自动重建快照与分发包。注意 `private→public` 不自动解密既有加密层，保守处理。
 2. **新增仓库**：主表加行，`name`/`仓库属性` 必填，`groups` 标注分组，`image` 留空由生成器派生。
 3. **新增分发维度**：分组清单在 `config/config.yaml` 的 `lists.groups`（唯一出处）；`image` 维度由 Excel 的 `topic`/`仓库属性` 决定，不单独维护清单。
-4. **超大分发包**：单桶超过 `thresholds.image_split_gb`（默认 5GB）时，构建侧摘出体积最大的仓库独立成分发包；单仓本身超限则全量独立（允许超过阈值），不使用浅克隆。
+4. **超大仓库（B20/R08）**：单仓超过 `thresholds.repo_max_gb`（默认 8GB）时构建侧直接报错（rc=10）；需在 Excel `image` 列人工填 `big-<仓名>` 归入大仓例外桶（仅豁免上限，一桶一仓）。桶整体超 8GB 仅告警不自动拆分；不使用浅克隆。
 
 ## 4. 生成与门禁命令
 

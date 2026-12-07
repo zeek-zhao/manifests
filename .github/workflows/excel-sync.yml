@@ -47,7 +47,7 @@ jobs:
             python3 tools/sync/sync_self_repos.py
           fi
 
-      # stats_report.py refreshes the 动态统计 sheet (stars/forks/size/pushed_at)
+      # stats_report.py refreshes the 动态统计 sheet (stars/forks/pushed_at; B21/R14 size 口径退役)
       # from the GitHub API and rebuilds its charts. Uses the same PAT as the
       # sync step; without it private repos are simply missing metrics.
       - name: Refresh dynamic stats sheet & charts

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render catalogs/manifests.xlsx into a Markdown document of tables.
+"""Render config/data/manifests.xlsx into a Markdown document of tables.
 
 Single source of truth is the Excel workbook (see
 docs/DSN-20261128-001-excel-manifest-design.md). Two tables are rendered:

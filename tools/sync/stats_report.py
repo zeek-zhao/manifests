@@ -2,10 +2,10 @@
 # -*- coding: utf-8 -*-
 """stats_report.py - TSK-20261128-010 D-7/D-8.
 
-Dynamically pull GitHub API repository metrics (stars/forks/size/pushed_at), write them into
-the new sheet "动态统计" in manifests.xlsx, and generate 4 native charts (openpyxl):
-  1. 标签分类分布条形图   2. 平台分布饼图
-  3. size Top15 条形图    4. public/private 饼图
+Dynamically pull GitHub API repository metrics (stars/forks/pushed_at), write them into
+the new sheet "动态统计" in manifests.xlsx, and generate 3 native charts (openpyxl)
+(B21/R14：体积统计列与图表随 R08 口径退役):
+  1. 标签分类分布条形图   2. 平台分布饼图   3. public/private 饼图
 
 Table structure follows the repository convention: row 1 = header, row 2 = explanation row,
 row 3+ = data (131 rows all listed; metrics for non-github platforms left empty).
@@ -47,7 +47,7 @@ from pool_config import cred_api_token, WORKBOOK  # noqa: E402  (§4 凭证单�
 DEFAULT_XLSX = Path(WORKBOOK)  # D2：路径以 config.yaml 为权威源（原 catalogs/manifests.xlsx）
 SHEET = "动态统计"
 DATA_START = 3
-HEADERS = ["name", "platform", "标签分类", "仓库属性", "stars", "forks", "size_MB", "pushed_at"]
+HEADERS = ["name", "platform", "标签分类", "仓库属性", "stars", "forks", "pushed_at"]
 DOCS = {
     "name": "仓库全名 owner/repo.git（与 repos 表一致）",
     "platform": "托管平台（github 行才有 API 指标，其余平台留空）",
@@ -55,14 +55,12 @@ DOCS = {
     "仓库属性": "public/private（引自 repos 表）",
     "stars": "GitHub API stargazers_count（实时拉取）",
     "forks": "GitHub API forks_count（实时拉取）",
-    "size_MB": "GitHub API size/1024（MB，实时拉取）",
     "pushed_at": "GitHub API pushed_at（UTC 日期部分）",
 }
 # 辅助区（图表数据源，避免图表跨 sheet 引用的兼容性问题）
 AUX_TAG_HEAD = 2      # J2:J15 标签计数，I2:I15 标签名
 AUX_PLAT_HEAD = 19    # J19:J22 平台计数
 AUX_VIS_ROW = 26      # I26/J26 public、I27/J27 private
-AUX_TOP_HEAD = 30     # J31:J45 Top15 size，I31:I45 仓库名
 HDR_FILL = PatternFill("solid", fgColor="37474F")
 DOCS_FILL = PatternFill("solid", fgColor="E3E9F0")
 BAND_FILL = PatternFill("solid", fgColor="D6DEE7")
@@ -76,7 +74,7 @@ def _gh_headers(token: str) -> dict:
 
 
 def fetch_metrics(names: list[str], token: str, sleep: float = 0.15) -> dict:
-    """Return {full_name_without_.git: {stars, forks, size, pushed_at}}; missing → absent."""
+    """Return {full_name_without_.git: {stars, forks, pushed_at}}; missing → absent."""
     out: dict = {}
     for full in names:
         url = f"https://api.github.com/repos/{full}"
@@ -87,7 +85,6 @@ def fetch_metrics(names: list[str], token: str, sleep: float = 0.15) -> dict:
             out[full] = {
                 "stars": int(d.get("stargazers_count") or 0),
                 "forks": int(d.get("forks_count") or 0),
-                "size": int(d.get("size") or 0),
                 "pushed_at": (d.get("pushed_at") or "")[:10],
             }
         except Exception as exc:  # noqa: BLE001  (404 private/deleted → leave empty)
@@ -124,7 +121,6 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
             r.get("仓库属性") or "",
             m.get("stars"),
             m.get("forks"),
-            round((m.get("size") or 0) / 1024, 1),
             m.get("pushed_at"),
         ]
         for c, v in enumerate(vals, 1):
@@ -165,22 +161,11 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
         ws.cell(AUX_VIS_ROW + i, 9).value = v
         ws.cell(AUX_VIS_ROW + i, 10).value = f"=COUNTIF($D${DATA_START}:$D${gh_rows},I{AUX_VIS_ROW + i})"
 
-    # size Top15（Python 侧排序写入静态值；API 刷新时随数据区重算）
-    sized = sorted(
-        ((r["name"],
-          (metrics.get(r["name"][:-4] if r["name"].endswith(".git") else r["name"]) or {}).get("size") or 0)
-         for r in repos),
-        key=lambda x: -x[1])[:15]
-    ws.cell(AUX_TOP_HEAD, 10).value = "size Top15（MB，图表数据源）"
-    for i, (n, s) in enumerate(sized):
-        ws.cell(AUX_TOP_HEAD + 1 + i, 9).value = n.split("/")[-1]
-        ws.cell(AUX_TOP_HEAD + 1 + i, 10).value = round(s / 1024, 1)
-
-    _add_charts(ws, len(labels), len(platforms), len(sized))
+    _add_charts(ws, len(labels), len(platforms))
     _auto_width(ws)
 
 
-def _add_charts(ws, n_labels: int, n_plats: int, n_top: int) -> None:
+def _add_charts(ws, n_labels: int, n_plats: int) -> None:
     bar = BarChart()
     bar.type, bar.style, bar.title = "col", 10, "标签分类分布"
     bar.add_data(Reference(ws, min_col=10, min_row=AUX_TAG_HEAD, max_row=AUX_TAG_HEAD + n_labels - 1), titles_from_data=False)
@@ -195,19 +180,12 @@ def _add_charts(ws, n_labels: int, n_plats: int, n_top: int) -> None:
     pie.height, pie.width = 8, 12
     ws.add_chart(pie, "M20")
 
-    top = BarChart()
-    top.type, top.style, top.title = "bar", 10, "仓库大小 Top15（MB）"
-    top.add_data(Reference(ws, min_col=10, min_row=AUX_TOP_HEAD + 1, max_row=AUX_TOP_HEAD + n_top), titles_from_data=False)
-    top.set_categories(Reference(ws, min_col=9, min_row=AUX_TOP_HEAD + 1, max_row=AUX_TOP_HEAD + n_top))
-    top.height, top.width, top.legend = 10, 18, None
-    ws.add_chart(top, "M38")
-
     vis = PieChart()
     vis.title = "public / private"
     vis.add_data(Reference(ws, min_col=10, min_row=AUX_VIS_ROW, max_row=AUX_VIS_ROW + 1), titles_from_data=False)
     vis.set_categories(Reference(ws, min_col=9, min_row=AUX_VIS_ROW, max_row=AUX_VIS_ROW + 1))
     vis.height, vis.width = 8, 12
-    ws.add_chart(vis, "M60")
+    ws.add_chart(vis, "M38")
 
 
 def _auto_width(ws) -> None:

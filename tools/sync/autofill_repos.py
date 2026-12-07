@@ -4,9 +4,9 @@
 对 manifests.xlsx repos 表 github 平台的行，扫描空字段并用 GitHub API 自动填充：
   branch <- default_branch; platform <- github（空才补）;
   description <- API description（空才补，自有行照 API、外部行同样可填）;
-  仓库属性 <- private/public; 仓库大小(MB) <- round(size/1024, 1);
-  language <- API 主语言映射（c/c++、nodejs 等既有 slug 体系，空 -> mixed）。
-知识列（purpose/contents/relations/标签分类/suggested_action/note）**永不自动填写**，
+  仓库属性 <- private/public。
+（B20/R15：仓库大小(MB)/language 列已退役，不再回填。）
+知识列（purpose/标签分类/note/groups_manual/linkfiles）**永不自动填写**，
 留人工/AI 辅助（当前无 LLM 凭证，规则推断不落盘）。
 
 用法：
@@ -40,12 +40,11 @@ from openpyxl import load_workbook
 REPO_ROOT = _ROOT
 if str(REPO_ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools"))
-from pool_config import cred_api_token  # noqa: E402  (§4 凭证单点收口)
+from pool_config import cred_api_token, WORKBOOK  # noqa: E402  (§4 凭证单点收口 / D2 路径权威源)
 
-DEFAULT_XLSX = REPO_ROOT / "catalogs" / "manifests.xlsx"
+DEFAULT_XLSX = Path(WORKBOOK)  # B21/R14：路径以 config.yaml 为权威源（原 catalogs/ 硬编码致 Issue #19 连败）
 DATA_START_ROW = 2   # B20/R15：字段说明已迁到独立 sheet，数据从第 2 行起
 API = "https://api.github.com/repos/{}"
-LANG_MAP = {"c++": "c/c++", "javascript": "nodejs", "typescript": "nodejs"}
 
 
 def _token() -> str:
@@ -76,6 +75,10 @@ def main() -> int:
     token = _token()
     if not token:
         print("WARN: 无 GH_TOKEN/GITHUB_TOKEN，匿名限额（60/h）大概率不足")
+    if not args.xlsx.exists():
+        print(f"错误：工作簿不存在：{args.xlsx}（权威路径来自 config.yaml paths.workbook）", file=sys.stderr)
+        return 2
+
     wb = load_workbook(args.xlsx)
     ws = wb["repos"]
     header = {str(ws.cell(row=1, column=c).value or "").strip(): c

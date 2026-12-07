@@ -5014,3 +5014,84 @@ def then_r06_gates(ctx):
         srv = ctx.pop("r06_srv", None)
         if srv is not None:
             srv.shutdown()
+
+
+# ---------- B21/R14：Issue #19 路径修复与文档口径收口 ----------
+
+_B21_TOOLS = Path(__file__).resolve().parent.parent / "tools"
+
+
+def _b21_load(name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        name, str(_B21_TOOLS / "sync" / (name + ".py")))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@step("when", r"加载 sync_self_repos 与 autofill_repos")
+def when_b21_load_scripts(ctx):
+    from pool_config import WORKBOOK
+    ctx["b21_scripts"] = (_b21_load("sync_self_repos"), _b21_load("autofill_repos"), Path(WORKBOOK))
+
+
+@step("then", r"DEFAULT_XLSX 指向 pool_config.WORKBOOK 且文件存在 且不含 catalogs 且缺文件时报领域错误 rc=2")
+def then_b21_paths(ctx):
+    s, a, wb = ctx["b21_scripts"]
+    assert str(s.DEFAULT_XLSX) == str(wb), (s.DEFAULT_XLSX, wb)
+    assert str(a.DEFAULT_XLSX) == str(wb), (a.DEFAULT_XLSX, wb)
+    assert wb.exists(), "WORKBOOK 不存在: %s" % wb
+    assert "catalogs" not in str(s.DEFAULT_XLSX)
+    assert "catalogs" not in str(a.DEFAULT_XLSX)
+    src_a = (_B21_TOOLS / "sync" / "autofill_repos.py").read_text(encoding="utf-8")
+    src_s = (_B21_TOOLS / "sync" / "sync_self_repos.py").read_text(encoding="utf-8")
+    assert "工作簿不存在" in src_s and "工作簿不存在" in src_a, "缺文件领域错误缺失"
+
+
+@step("when", r"读取仓库工作簿 repos 表头")
+def when_b21_header(ctx):
+    import openpyxl
+    from pool_config import WORKBOOK
+    ws = openpyxl.load_workbook(WORKBOOK, read_only=True)["repos"]
+    ctx["b21_header"] = [str(c.value or "").strip() for c in next(ws.iter_rows(min_row=1, max_row=1))]
+
+
+@step("then", r"表头恰为现行 13 列 且无退役列")
+def then_b21_header(ctx):
+    h = ctx["b21_header"]
+    assert h == ["name", "path", "branch", "platform", "仓库属性", "topic",
+                 "groups_manual", "linkfiles", "description", "purpose",
+                 "标签分类", "note", "image"], h
+
+
+@step("when", r"扫描 restore 与 excel 手册")
+def when_b21_guides(ctx):
+    root = _B21_TOOLS.parent
+    ctx["b21_restore"] = (root / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
+    ctx["b21_excel"] = (root / "docs" / "00-guide" / "GUIDE-excel-to-manifest.md").read_text(encoding="utf-8")
+
+
+@step("then", r"restore 手册无体积估算表述 且含最低水位闸门与 rc 契约 且 excel 手册关键列为现行 13 列")
+def then_b21_guides(ctx):
+    r, e = ctx["b21_restore"], ctx["b21_excel"]
+    assert "4.0 倍" not in r and "500MB/仓" not in r, "手册仍含估算旧口径"
+    assert "--min-free-mb" in r and "rc=9" in r and "big-<仓名>" in r and "rc=10" in r
+    line = next(l for l in e.splitlines() if l.startswith("主表关键列"))
+    assert "仓库大小(MB)" not in line and "language" not in line
+    assert "groups_manual" in line and "image" in line
+
+
+@step("when", r"审视 stats_report 实现")
+def when_b21_stats(ctx):
+    ctx["b21_stats"] = ((_B21_TOOLS / "sync" / "stats_report.py").read_text(encoding="utf-8"),
+                        _b21_load("stats_report"))
+
+
+@step("then", r"HEADERS 无 size_MB 且无 Top15 图表 且文档串为 3 图")
+def then_b21_stats(ctx):
+    src, st = ctx["b21_stats"]
+    assert "size_MB" not in st.HEADERS
+    assert all("size_MB" not in h for h in st.DOCS)
+    assert "AUX_TOP_HEAD" not in src and "Top15" not in src
+    assert "generate 3 native charts" in src
