@@ -498,10 +498,13 @@ def main(argv=None):
             with ThreadPoolExecutor(max_workers=jobs) as _ex:
                 results = list(_ex.map(lambda o: _place_one(o, by_origin[o]), origins))
         _enospc_failed = 0  # B17/P1-3：磁盘类失败计数（rc=9 依据）
+        _decode_fails = []  # B17/F-81h：解码失败仓（诊断明细用）
         for _kind, _row, _note in results:
             print(_note, flush=True)
             if _kind == "failed" and _note and "ENOSPC" in _note:
                 _enospc_failed += 1
+            if _kind == "failed" and _note and "ctd-decoder" in _note:
+                _decode_fails.append(_note)
             if _kind == "done":
                 done.append(_row)
                 if _row:
@@ -547,6 +550,11 @@ def main(argv=None):
         print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
               % (xml_out, fetch_base))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
+        # B17/F-81h：解码类失败独立明细——dec-err.log 尾部随 MIRROR_SKIP 打出
+        #（runner 沙箱 /tmp 不可回查，错误必须进 stdout 才可诊断）
+        if _decode_fails:
+            print("MIRROR_DEC_FAIL_SUMMARY 解码失败 %d 个（明细见上方 MIRROR_SKIP 行）"
+                  % _decode_fails, file=sys.stderr)
         # B17/P1-3：磁盘类失败（预检/水位/ENOSPC）独立 rc=9；其余失败 rc=1
         if _enospc_failed:
             print("MIRROR_ENOSPC_SUMMARY %d 个仓因磁盘不足失败（rc=9）；已落位仓重跑自动续做"

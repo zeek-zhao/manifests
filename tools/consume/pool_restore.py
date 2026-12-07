@@ -287,8 +287,15 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
                     stdin=fin, stdout=fout, stderr=ferr,
                     pass_fds=(3,), cwd=str(work))
             if r.returncode != 0:
-                raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
-                                   % (r.returncode, Path(work) / "dec-err.log"))
+                # F-81h：dec-err.log 尾部随异常透出（runner 沙箱 /tmp 不可回查）
+                _err_tail = ""
+                try:
+                    _err_tail = (Path(work) / "dec-err.log").read_text(
+                        encoding="utf-8", errors="replace")[-200:].strip()
+                except OSError:
+                    pass
+                raise RuntimeError("ctd-decoder 退出码 %d：%s"
+                                   % (r.returncode, _err_tail or "（dec-err.log 为空）"))
             # F-75/F-81b：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错。
             # 解密输出=层 blob 原始形态：gzip(tar)（blob 上传形态）或明文 tar，两者均合法；
             # ustar 校验只对非 gzip 产物执行，gzip 的 ustar 校验在 fetch_repo_tar gunzip 后做
