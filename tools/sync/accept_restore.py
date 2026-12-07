@@ -247,6 +247,15 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
     return gates
 
 
+def _default_decoder():
+    """B21/C3：解密器就近解析——cwd/pool-tools 与仓库根 pool-tools（installer 同款布局）。"""
+    for base in (Path.cwd(), Path(__file__).resolve().parents[2]):
+        cand = base / "pool-tools" / "ctd-decoder"
+        if cand.is_file():
+            return str(cand)
+    return "ctd-decoder"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--image", required=True, help="镜像引用，如 manifests:sample")
@@ -256,17 +265,22 @@ def main(argv=None):
     ap.add_argument("--skip-g2", action="store_true")
     ap.add_argument("--skip-g3", action="store_true")
     ap.add_argument("--key", default="", help="JWE 私钥路径（加密层解密；明文层可省）")
-    ap.add_argument("--decoder", default="ctd-decoder")
+    ap.add_argument("--decoder", default="", help="解密器路径（默认就近找 pool-tools/ctd-decoder）")
     ap.add_argument("--manifest-url", default="")
     ap.add_argument("--manifest-xml", default="default.xml")
     ap.add_argument("--json", default="")
     args = ap.parse_args(argv)
     landing = args.landing or tempfile.mkdtemp(prefix="accept-restore-")
-    meta = args.meta or (args.image.rsplit(":", 1)[0] + "-meta"
-                         + (":" + args.image.rsplit(":", 1)[1] if ":" in args.image else ""))
+    # B21/C3 修复：meta 与桶同包不同 tag（manifests:<桶>-meta），不是独立 manifests-meta 包——
+    # 首版推成 ghcr.io/<owner>/manifests-meta:... 导致 ghcr_token 403 DENIED（该包不存在/私有）。
+    if args.meta:
+        meta = args.meta
+    else:
+        head, _, tag = args.image.rpartition(":")
+        meta = ("%s:%s-meta" % (head, tag)) if tag else (args.image + "-meta")
     gates = run(args.image, meta, args.repo, landing, args.skip_g2, args.skip_g3,
                 args.manifest_url, args.manifest_xml,
-                args.key or None, args.decoder)
+                args.key or None, args.decoder or _default_decoder())
     failed = [g["gate"] for g in gates if not g["ok"]]
     result = {"image": args.image, "repo": args.repo, "landing": str(landing),
               "gates": gates, "failed": failed}
