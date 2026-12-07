@@ -284,7 +284,8 @@ jobs:
               # F-87：只 sync 落位仓（mirror-manifest.txt 第 2 列=path）。整表 sync 会把
               # 9 个池外降级仓也排队，其 fetch 因 reference 缺仓报 SyncError，可致正常
               # 落位仓（如 robot/autoware2020-course）中途被跳过（run 47856857572 实证）。
-              LAND_PATHS=$(awk -F'\t' '$2!="" {print $2}' /pool-run/mirror/mirror-manifest.txt | sort -u)
+              # cut 默认分隔符即 TAB——容器脚本是单引号包裹的 bash -c，内层禁用单引号（F-87 实证）
+              LAND_PATHS=$(cut -f2 /pool-run/mirror/mirror-manifest.txt | grep -v ^$ | sort -u)
               repo sync -j4 $LAND_PATHS || repo sync -j1 $LAND_PATHS \
                 || echo "WARN: repo sync 未全检出（e2e 断言会拦截）"
               # F-86：cwd 已切到 /pool-run/ws，断言脚本必须用 /ws 绝对路径（首跑实证相对路径找不到）
