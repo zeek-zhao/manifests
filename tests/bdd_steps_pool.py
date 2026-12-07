@@ -3013,7 +3013,8 @@ def then_b10_union(ctx, groups, unchanged):
 @step("then", r"git init 不重复执行且 remotes 不重写")
 def then_b10_idempotent(ctx):
     assert ctx["b10_result"]["git_init"] is False, "重复运行不应再 git init"
-    assert "remotes/remotes-local.xml" not in ctx["b10_result"]["created_files"], "remotes 被重写"
+    # F-81g：remotes-local.xml 改为每次重写（fetch 必须是 file:// 池内路径，
+    # 残留旧版在线 fetch 会让池内仓 sync 走网络）——幂等语义只约束 git init 与分片。
 
 
 @step("given", r"审视 B10 安装器脚本")
