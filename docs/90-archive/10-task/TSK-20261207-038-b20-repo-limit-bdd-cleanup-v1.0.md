@@ -197,3 +197,23 @@ OK: 130 repositories, 4 platforms, owners=['zeek-zhao']
 **历史债清理（keep=3）**：B5 起归档 TSK 全删，仅保留本任务书 TSK-038 作为唯一留档（§7.1 只留最新 1 份）；历史版本清理执行范围与结果见本 §10 批次执行记录。
 
 **遗留（B6/B7）**：R06 私有桶端到端（SC-R06-3）；§9 验收命令逐条贴输出；推分支→CI→PR→合 main。
+
+## 11. B7 总验收记录（2026-12-07，main@42e52f9 / feat/b20-repo-limit@1b220bf）
+
+PR #18 已合并（merge commit 42e52f9）；分支 CI 2 个 workflow 全绿；合并后 main：consumer-kit ✅ / pool-e2e ✅ / group-pool 因自身并发去重取消（非失败）。pool-drill / pool-e2e-quick 为 schedule 触发（改名后需在 main 首跑观察，见 §5 风险 7）。
+
+| # | §9 验收命令 | 结果 |
+|---|---|---|
+| 1 | `unittest discover -s tests`（BDD 全量） | **Ran 225 tests, OK**（skipped=2：repo 工具缺失场景按设计跳过） |
+| 2 | `python3 -m pyflakes tools/` | **CLEAN（rc=0）** |
+| 3 | `python3 tools/generate/check_snapshot_sync.py` | **OK 快照 source_digest 一致（sha256:68498fa9…1840c，130 条）** + 退役名门禁 OK |
+| 4 | `grep -rn "500MB\|4.0 倍\|UNKNOWN_REPO_MB\|split_oversized_bucket" tools` | **0 条**（D7/D8 自动拆桶与体积估算全面退役） |
+| 5 | `python3 tools/generate/validate_manifests_xlsx.py` | **OK: 130 repositories, 4 platforms**（13 列新结构；总纲所写 `--check` 参数不存在，默认即校验模式，属总纲笔误） |
+| 6 | `pool-installer.sh --list-only` | 可选桶 13 个：esp linux log openharmony other private qt raspberrypi rk robot tools vue zeek（无 retired 名） |
+| 7 | `--group esp --yes --landing-root /tmp/a` | **rc=0**；`/tmp/a/.repo/project-objects/` + `manifest/default.xml`（remote fetch 注入绝对 file:// 路径） |
+| 8 | `--group tools,zeek --yes --landing-root /tmp/b` | **rc=0**；`.pool-state.json` 顶层键即桶名（tools/zeek），各含 `origins/landed_at/degraded`（tools 桶 degraded=[wsdjeg/vim-galore-zh_cn.git]，zeek 桶 degraded=[m10586/alpu.git]，构建侧降级仅 WARN 不阻断，R09 事务语义达成；总纲所写 `s.get('buckets')` 与实现 schema 不符，实现以顶层键为桶，属总纲笔误） |
+| 9a | `--group smoke --yes` | **rc=2**「组/桶 'smoke' 已退役」（人类可读，无 traceback） |
+| 9b | `--group private --yes`（无 jwe.key） | **rc=6**，提示 JWE 私钥用途与日志目录 |
+| 10 | SC-R06-3 私有桶端到端（BDD） | openssl 临时 keypair + L2 假 registry 加密样本 G0/G1 PASS；生产 jwe.key 未入 CI（红线 4） |
+
+**验收中发现的历史缺陷（非 B20 引入）**：`excel-sync` 工作流自 2026-12-04 起每次触发均失败（合并前已有 6 次连续 failure）——`tools/sync/sync_self_repos.py` `DEFAULT_XLSX` 指向不存在的 `catalogs/manifests.xlsx`（实际 Excel 在 `config/data/manifests.xlsx`）。已提 Issue 单独立项，不阻塞本任务书验收。
