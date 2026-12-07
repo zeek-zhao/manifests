@@ -318,11 +318,13 @@ def ensure_manifest_repo(landing_root: str, groups: list,
                 _atomic_write(dest, _render_group_from_snapshot(g, snap))
             created_files.append("include/group-%s.xml" % g)
 
-    # remotes-local.xml：四个原名 remote；已存在则不重写（幂等）。
+    # remotes-local.xml：四个原名 remote，fetch=本地池 project-objects（file://）。
+    # F-81g：每次调用都重写（原"已存在则不重写"是 M22 时代在线 fetch 版的残留——
+    # 旧文件 fetch=https://github.com/... 会让池内仓在 sync 时走在线网络，
+    # runner 网络抖动即 Failing repos (network) 实锤；file:// 池内秒出、池外自然失败容错）。
     remotes_xml = rem / "remotes-local.xml"
-    if not remotes_xml.exists():
-        _atomic_write(remotes_xml, _render_remotes_xml(fetch))
-        created_files.append("remotes/remotes-local.xml")
+    _atomic_write(remotes_xml, _render_remotes_xml(fetch))
+    created_files.append("remotes/remotes-local.xml")
 
     # default.xml：按并集重写 include 行（排序保证幂等；分片不动）。
     # B13/P0-2：内容无变化时不重写（保留 mtime），避免无谓的 commit 漂移。
