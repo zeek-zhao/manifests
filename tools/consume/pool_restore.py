@@ -276,9 +276,14 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
         if r.returncode != 0:
             raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
                                % (r.returncode, Path(work) / "dec-err.log"))
-        # F-75：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错，
-        # 下游 tarfile 以 Bad file descriptor 爆栈——这里直接验 tar 魔数 fail-fast。
-        _verify_tar(out_tar, "解密产物")
+        # F-75/F-81b：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错。
+        # 解密输出=层 blob 原始形态：gzip(tar)（blob 上传形态）或明文 tar，两者均合法；
+        # ustar 校验只对非 gzip 产物执行，gzip 的 ustar 校验在 fetch_repo_tar gunzip 后做
+        # （runner 实锤：gzip 产物 offset257 随机字节被误判「魔数缺失」→6 仓误 SKIP）。
+        with open(out_tar, "rb") as _vh:
+            _vh_head = _vh.read(2)
+        if _vh_head != b"\x1f\x8b":
+            _verify_tar(out_tar, "解密产物")
     finally:
         os.close(3)
 
@@ -493,6 +498,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             with _gzip.open(_gz) as _src, open(dec_tar, "wb") as _dst:
                 shutil.copyfileobj(_src, _dst)
             print("GUNZIP_LAYER %s" % repo)
+        _verify_tar(dec_tar, "解压产物")
 
         # 每仓一层：层 blob 解包后，仓 tar 位于镜像 fs 内的 entry["path"]——对账对象是它
         ex = work / "extracted"
