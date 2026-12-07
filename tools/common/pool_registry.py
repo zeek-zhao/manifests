@@ -28,6 +28,45 @@ class PoolError(RuntimeError):
     """pool 工具族领域异常基类（P2-8 统一领域异常；消息=用户可读文案）。"""
 
 
+class DiskError(PoolError):
+    """B20/R07：磁盘类领域异常（水位不足/ENOSPC）——映射退出码 rc=9。"""
+
+
+class RepoLimitError(PoolError):
+    """B20/R08：仓库/桶尺寸约束违规（单仓超上限、big-* 桶多仓）——映射退出码 rc=10。"""
+
+
+BIG_PREFIX = "big-"
+
+
+def is_big_image(image):
+    """B20/R08：是否人工例外桶（big-<仓名>）——豁免单仓上限，且只允许 1 仓。"""
+    return str(image or "").strip().startswith(BIG_PREFIX)
+
+
+def assert_repo_within_limit(name, size_mb, max_gb):
+    """B20/R08：单仓实测体积硬上限——超限即报错（不静默跳过、不自动拆桶）。
+
+    人工处置：把该仓在 Excel image 列写 big-<仓名>（唯一例外桶），重新生成快照后单桶发布。
+    """
+    if float(size_mb or 0) <= float(max_gb) * 1024:
+        return
+    raise RepoLimitError(
+        "仓库 %s 实测 %.2fGB 超过单仓上限 %.0fGB（rc=10）。处置：在 Excel image 列写 "
+        "big-%s（唯一例外桶，仅 1 仓）后重新生成快照并单桶发布；或从池中移出该仓。"
+        % (name, float(size_mb) / 1024.0, float(max_gb), pure_name({"name": name})))
+
+
+def assert_big_bucket(image, entries):
+    """B20/R08：big-* 例外桶只允许 1 仓（超限仓人工隔离，不允许当普通多仓桶用）。"""
+    if not is_big_image(image):
+        return
+    if len(entries) != 1:
+        raise RepoLimitError(
+            "big-* 桶 %s 只能承载 1 仓，实际 %d 仓（rc=10）。处置：big-* 仅用于单仓超上限例外，"
+            "其余仓请回到按规则派生的桶。" % (image, len(entries)))
+
+
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _REQUIRED_TOP = ("group", "image", "format", "repos")
 _ENTRY_REQUIRED = ("name", "path")

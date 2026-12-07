@@ -39,6 +39,7 @@ MANIFEST_ROOT = PROJECT_ROOT / _CFG_MANIFEST_ROOT
 DEFAULT_XLSX = PROJECT_ROOT / _CFG_WORKBOOK
 DEFAULT_SNAPSHOT = PROJECT_ROOT / _CFG_SNAPSHOT
 DATA_START_ROW = _CFG_DATA_ROW
+from pool_registry import BIG_PREFIX as _BIG_PREFIX  # noqa: E402  (B20/R08：big-* 人工例外桶)
 from pool_manifest import render_manifest as _shared_render_manifest  # noqa: E402
 from pool_manifest import render_project as _render_project  # noqa: E402  (B9-1：别名中转，下行显式导出)
 render_project = _render_project  # B9-1：显式 re-export 供 BDD/既有调用方；pyflakes 不再告警
@@ -714,7 +715,9 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict,
         size_col = header.index("仓库大小(MB)") + 1 if "仓库大小(MB)" in header else None
         name_col = header.index("name") + 1 if "name" in header else 1
         # 第 2 行列说明
-        ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = "机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改"
+        ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = (
+            "机器生成列：private/topic/other，每次生成自动覆盖；"
+            "人工填 big-<仓名> 表示大仓例外桶，生成时保留不覆盖（B20/R08）")
         by_name = {str(r.get("name") or "").strip(): r for r in merged.get("repositories", [])}
         touched: List[str] = []
         for row in range(DATA_START_ROW, ws.max_row + 1):
@@ -723,6 +726,11 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict,
                 continue
             repo = by_name.get(nm)
             if not repo:
+                continue
+            current = str(ws.cell(row=row, column=img_col).value or "").strip()
+            if current.startswith(_BIG_PREFIX):
+                # B20/R08：人工指定的 big-<仓名> 例外桶保留，生成不覆盖（不新增列）。
+                touched.append(nm)
                 continue
             ws.cell(row=row, column=img_col).value = repo.get("image", "")
             if nm in size_overrides and float(size_overrides[nm]) > 0 and size_col:

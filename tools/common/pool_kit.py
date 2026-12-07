@@ -74,8 +74,9 @@ def render_readme(groups, date_tag=""):
     lines.append("")
     lines.append("")
     lines.append("  共 %d 个镜像桶（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
-    lines.append("  每组/每仓镜像均为全量 mirror（D8 不浅克隆）；桶 >%dGB 时摘最大仓独立镜像（D7）。"
-                 % int(pool_config.IMAGE_SPLIT_GB))
+    lines.append("  每组/每仓镜像均为全量 mirror（D8 不浅克隆）；单仓 >%dGB 构建即报错 rc=10，"
+                 "需在 Excel image 列人工指定 big-<仓名> 例外桶（B20/R08）。"
+                 % int(pool_config.REPO_MAX_GB))
     lines.append("  各组内包含哪些仓库：还原或落位后见 pools-manifest.json；")
     lines.append("  或离线查询 mirror-manifest.txt（pool_mirror 落位时生成）。")
     return HEADER.format(manifest_section="\n".join(lines), image_repo=pool_config.IMAGE_REPO)

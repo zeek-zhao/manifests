@@ -29,6 +29,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 import json
 import os
 import sys  # B9-1/P0-1：kit_executor_factory 用 sys.executable；此前仅 import sys as _bootstrap_sys 导致 NameError
+from pool_registry import PoolError, DiskError, RepoLimitError  # B20/R07+R08：领域异常透传
 
 
 def _origin(repo: Dict) -> str:
@@ -470,7 +471,18 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
         print("apply[%s]: meta=%s tag=%s → %s" % (image, meta_required, suffix or "stable", " ".join(cmd)), flush=True, file=sys.stderr)
         # F-75：stdout 纪律——run 模式的 stdout 只承载最终 JSON（installer 重定向为
         # .orch-result.json，e2e 断言按 JSON 解析）；人类日志与子进程输出一律走 stderr。
-        subprocess.run(cmd, check=True, cwd=tools_abs, stdout=sys.stderr, stderr=sys.stderr)
+        # B20/R07+R08：子进程 rc 透传为领域异常，供 installer 给出专项处置指引——
+        # rc=9 磁盘不足（DiskError）/ rc=10 尺寸约束（RepoLimitError）/ 其余 PoolError。
+        _r = subprocess.run(cmd, cwd=tools_abs, stdout=sys.stderr, stderr=sys.stderr)
+        if _r.returncode:
+            if _r.returncode == 9:
+                raise DiskError("apply[%s] 磁盘空间不足（rc=9）：换大盘落位目录或清理空间后重跑，"
+                                "已落位仓自动续做" % image)
+            if _r.returncode == 10:
+                raise RepoLimitError("apply[%s] 尺寸约束违规（rc=10）：单仓超过上限或 big-* 桶多仓，"
+                                     "见上方 FATAL 明细" % image)
+            raise PoolError("apply[%s] 落位失败（rc=%d，见上方 MIRROR_* 明细）"
+                            % (image, _r.returncode))
 
     return _exec
 
@@ -577,4 +589,11 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except DiskError as exc:  # B20/R07：磁盘类 → rc=9
+        print("error: %s" % exc, file=sys.stderr)
+        raise SystemExit(9)
+    except RepoLimitError as exc:  # B20/R08：尺寸约束 → rc=10
+        print("error: %s" % exc, file=sys.stderr)
+        raise SystemExit(10)

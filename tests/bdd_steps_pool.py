@@ -2324,13 +2324,14 @@ def then_b1_load_image(ctx, image):
         assert enc.get("c") is False, enc
 
 
-@step("then", r'桶体积超限摘最大仓独立且内容 key 稳定可 SKIP')
+@step("then", r'桶超限不自动拆分且内容 key 稳定可 SKIP')
 def then_b1_split_skip(ctx):
+    # B20/R08：D7/D8 自动拆桶退役——桶体积超阈值只告警，仓全部保留。
+    assert not hasattr(pool_build, "split_oversized_bucket"), "自动拆桶函数应已删除（B20/R08）"
     entries, _ = pool_build.load_image(ctx["_b1_snap"], "robot")
-    rest, split_out = pool_build.split_oversized_bucket(entries, 5)
-    assert [e["name"] for e in rest] == ["a"], [e["name"] for e in rest]
-    assert split_out and split_out[0]["entry"]["name"] == "b" and split_out[0]["standalone"], split_out
-    assert "D8" in split_out[0]["reason"]
+    assert sorted(e["name"] for e in entries) == ["a", "b"], [e["name"] for e in entries]
+    src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert "警告[B20/R08]" in src, "缺桶体积超阈值告警"
     k1, k2 = pool_build.bucket_content_key(entries), pool_build.bucket_content_key(entries)
     assert k1 == k2 and pool_build.should_skip_bucket(k1, k2)
 
@@ -2651,32 +2652,36 @@ def then_b8_e6(ctx):
     assert "private" in p["images"] and "other" in p["images"], p["images"]
 
 
-@step("when", r"E7 超限桶拆分")
+@step("when", r"E7 超限桶不自动拆分")
 def when_b8_e7(ctx):
-    from pool_build import split_oversized_bucket
-    entries = [{"origin": "o/big.git", "name": "big", "size_mb": 6000},
-               {"origin": "o/s.git", "name": "s", "size_mb": 100}]
-    ctx["b8"] = split_oversized_bucket(entries, 5)
+    # B20/R08：桶体积超阈值仅告警，不做自动拆分。
+    ctx["b8"] = [{"origin": "o/big.git", "name": "big", "size_mb": 6000},
+                 {"origin": "o/s.git", "name": "s", "size_mb": 100}]
 
 
-@step("then", r"拆分后剩余桶 ≤ 阈值且最大仓独立镜像")
+@step("then", r"桶内仓全部保留且无自动拆桶函数")
 def then_b8_e7(ctx):
-    rest, split = ctx["b8"]
-    assert split and split[0]["entry"]["name"] == "big", ctx["b8"]
-    assert sum(e["size_mb"] for e in rest) <= 5 * 1024, rest
+    import pool_build as _pb
+    assert not hasattr(_pb, "split_oversized_bucket"), "自动拆桶函数应已删除（B20/R08）"
+    assert [e["name"] for e in ctx["b8"]] == ["big", "s"], ctx["b8"]
+    src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    assert "警告[B20/R08]" in src and "仅告警" in src, "缺超阈值告警实现"
 
 
-@step("when", r"E8 单仓超阈值独立镜像")
+@step("when", r"E8 单仓超上限")
 def when_b8_e8(ctx):
-    from pool_build import split_oversized_bucket
-    entries = [{"origin": "o/huge.git", "name": "huge", "size_mb": 9000}]
-    ctx["b8"] = split_oversized_bucket(entries, 5)
+    ctx["b8"] = {"name": "o/huge.git", "size_mb": 9000}
 
 
-@step("then", r"独立镜像为全量克隆且重复运行 SKIP 命中")
+@step("then", r"构建报错 rc=10 且 big 例外桶豁免")
 def then_b8_e8(ctx):
-    rest, split = ctx["b8"]
-    assert not rest and split[0]["standalone"] is True, ctx["b8"]
+    from pool_registry import assert_repo_within_limit, RepoLimitError, is_big_image
+    try:
+        assert_repo_within_limit(ctx["b8"]["name"], ctx["b8"]["size_mb"], 8)
+        raise AssertionError("单仓超上限应报错（B20/R08）")
+    except RepoLimitError as e:
+        assert "rc=10" in str(e) and "big-" in str(e), str(e)
+    assert is_big_image("big-huge") and not is_big_image("zeek"), "big-* 例外桶判定错误"
     src = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
     assert '"--depth", "1"' not in src, "单仓独立镜像必须全量（D8）"
     from pool_mirror import PoolState
@@ -3401,11 +3406,15 @@ def then_b13_repo(ctx):
 def then_b13_disk(ctx):
     import importlib as _il
     m = _il.import_module("pool_mirror")
-    ok, need, avail, d = m.precheck_disk_space("/tmp", [{"origin": "o/a.git"}])
-    assert ok is True, "无 size 不应误阻断"
-    ok2, _, _, _ = m.precheck_disk_space("/tmp", [{"仓库大小(MB)": 99999999}])
-    assert ok2 is False, "超大 size 应阻断"
-    assert "4.0" in d, "水位门禁应含 4.0 倍余量（B18 预检口径）"
+    from pool_registry import DiskError
+    # B20/R01+R07：不做体积估算——最低可用空间闸门（不足抛 DiskError → rc=9）。
+    assert not hasattr(m, "precheck_disk_space"), "体积估算预检应已删除（B20/R01）"
+    m.disk_precheck("/tmp", 0, "关闭态")  # min_free<=0 不阻断
+    try:
+        m.disk_precheck("/tmp", 10 ** 9, "超大水位")
+        raise AssertionError("水位不足应抛 DiskError（B20/R07）")
+    except DiskError as e:
+        assert "ENOSPC" in str(e) and "rc=9" in str(e), str(e)
     sh = (__import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./") /
           "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
     assert "errno" in sh and "ENOSPC" in sh, "缺 ENOSPC(errno=28) 专门识别"
@@ -4282,18 +4291,24 @@ def given_b18_precheck(ctx, n_known, n_unknown):
 
 @step("when", r"运行落位磁盘预检")
 def when_b18_precheck(ctx):
-    from pool_mirror import precheck_disk_space
+    import pool_mirror as _m
     td = tempfile.mkdtemp(prefix="bdd-b18-disk-")
-    ctx["b18_precheck"] = precheck_disk_space(td, ctx["b18_entries"])
+    ctx["b18_precheck"] = (_m, td)
 
 
-@step("then", r"需求体积含未知仓保守计入 且 明细含 (.+)")
-def then_b18_precheck(ctx, factor):
-    ok, need, avail, detail = ctx["b18_precheck"]
-    # 2×100MB 显式 + 1×500MB 未知 = 700MB，×4.0 = 2800MB 需求
-    assert need >= 700 * 1024 * 1024 * 4.0, "需求体积未按未知仓 500MB×4.0 计入: %s" % need
-    assert str(factor) in detail, "预检明细缺 %s 倍膨胀说明: %s" % (factor, detail)
-    assert ok, "充足磁盘应放行"
+@step("then", r"预检不做体积估算且磁盘类异常映射 rc=9")
+def then_b18_precheck(ctx):
+    _m, td = ctx["b18_precheck"]
+    from pool_registry import DiskError
+    # B20/R01：Excel 三体积列已删——不做体积估算（不读 entry 体积、不乘膨胀系数）。
+    assert not hasattr(_m, "precheck_disk_space"), "体积估算预检应已删除"
+    assert not hasattr(_m, "UNKNOWN_REPO_MB"), "未知仓 500MB 兜底应已删除"
+    _m.disk_precheck(td, 0, "关闭态")  # 关闭即放行
+    try:
+        _m.disk_precheck(td, 10 ** 9, "水位不足")
+        raise AssertionError("水位不足应抛 DiskError")
+    except DiskError as e:
+        assert "ENOSPC" in str(e) and "rc=9" in str(e), str(e)
 
 
 @step("given", r"B18 门禁快照干净")
@@ -4322,3 +4337,158 @@ def then_b18_gate_bad(ctx, name):
     res = ctx["b18_gate_res"]
     assert res, "retired 门禁应拦截退役桶"
     assert any(name in str(x) for x in res), "违规清单缺 %s: %s" % (name, res)
+
+
+# ---------- B20 需求重列与逐条验收（TSK-20261207-038：R08 单仓上限 / R07 rc 契约） ----------
+
+@step("when", r"B20 以默认阈值校验单仓体积")
+def when_b20_limit(ctx):
+    from pool_config import REPO_MAX_GB
+    from pool_registry import assert_repo_within_limit, RepoLimitError
+    ctx["b20_max"] = REPO_MAX_GB
+    assert_repo_within_limit("o/ok.git", REPO_MAX_GB * 1024 - 1, REPO_MAX_GB)  # 8GB 内放行
+    try:
+        assert_repo_within_limit("o/huge.git", REPO_MAX_GB * 1024 + 1, REPO_MAX_GB)
+        raise AssertionError("超限应抛 RepoLimitError")
+    except RepoLimitError as e:
+        ctx["b20_err"] = str(e)
+
+
+@step("then", r"8GB 内放行 且 超限抛 RepoLimitError 并提示 rc=10 与 big 桶")
+def then_b20_limit(ctx):
+    assert ctx["b20_max"] == 8.0, "默认阈值应为 8GB（B20/R08），实为 %s" % ctx["b20_max"]
+    assert "rc=10" in ctx["b20_err"] and "big-" in ctx["b20_err"], ctx["b20_err"]
+
+
+@step("given", r"B20 big 桶夹具含 (\d+) 仓")
+def given_b20_big(ctx, n):
+    ctx["b20_big"] = [{"name": "o/h%d.git" % i, "size_mb": 100} for i in range(int(n))]
+
+
+@step("when", r"B20 校验 big 桶仓数")
+def when_b20_big(ctx):
+    from pool_registry import assert_big_bucket, RepoLimitError
+    try:
+        assert_big_bucket("big-huge", ctx["b20_big"])
+        ctx["b20_big_err"] = ""
+    except RepoLimitError as e:
+        ctx["b20_big_err"] = str(e)
+
+
+@step("then", r"校验抛 RepoLimitError 且文案提示仅允许单仓")
+def then_b20_big(ctx):
+    assert ctx["b20_big_err"], "big 桶多仓应报错（B20/R08）"
+    assert "单仓" in ctx["b20_big_err"] or "仅允许 1" in ctx["b20_big_err"], ctx["b20_big_err"]
+
+
+@step("when", r"B20 审视构建侧拆桶实现")
+def when_b20_split(ctx):
+    import pool_build as _pb
+    ctx["b20_pb"] = _pb
+    ctx["b20_pb_src"] = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+
+
+@step("then", r"无自动拆桶函数 且 桶超阈值告警存在")
+def then_b20_split(ctx):
+    assert not hasattr(ctx["b20_pb"], "split_oversized_bucket"), "自动拆桶函数应已删除（B20/R08）"
+    src = ctx["b20_pb_src"]
+    assert "警告[B20/R08]" in src and "仅告警" in src, "缺桶超阈值告警实现"
+
+
+@step("given", r"B20 Excel 夹具 image 列含 (.+)")
+def given_b20_xlsx(ctx, big_name):
+    import shutil as _sh
+    from openpyxl import Workbook
+    td = Path(tempfile.mkdtemp(prefix="bdd-b20-xlsx-"))
+    xlsx = td / "mini.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "repos"
+    ws.append(["name", "仓库属性", "image"])
+    ws.append(["说明", "说明", "说明"])          # 第 2 行列说明行
+    ws.append(["o/huge.git", "public", big_name])  # 人工 big- 覆盖
+    ws.append(["o/plain.git", "public", "ai"])     # 陈旧派生值，应被覆盖
+    wb.save(xlsx)
+    wb.close()
+    ctx["b20_xlsx"] = str(xlsx)
+    ctx["b20_big_name"] = big_name
+    ctx["_b20_shutil"] = _sh
+
+
+@step("when", r"B20 生成分桶列")
+def when_b20_xlsx(ctx):
+    from generate_manifests import writeback_machine_columns
+    merged = {"repositories": [
+        {"name": "o/huge.git", "image": "zeek", "仓库属性": "public"},
+        {"name": "o/plain.git", "image": "zeek", "仓库属性": "public"},
+    ]}
+    ctx["b20_touched"] = writeback_machine_columns(Path(ctx["b20_xlsx"]), merged)
+
+
+@step("then", r"big 前缀单元格被保留 且 其余按派生规则覆盖")
+def then_b20_xlsx(ctx):
+    from openpyxl import load_workbook
+    wb = load_workbook(ctx["b20_xlsx"])
+    try:
+        ws = wb["repos"]
+        vals = {str(ws.cell(row=r, column=1).value): str(ws.cell(row=r, column=3).value)
+                for r in range(3, ws.max_row + 1)}
+    finally:
+        wb.close()
+    assert vals["o/huge.git"] == ctx["b20_big_name"], "big- 人工覆盖被生成覆盖: %s" % vals
+    assert vals["o/plain.git"] == "zeek", "其余仓应按派生规则覆盖: %s" % vals
+
+
+@step("when", r"B20 校验磁盘异常类型")
+def when_b20_disk(ctx):
+    from pool_registry import DiskError, PoolError
+    ctx["b20_disk"] = (DiskError, PoolError)
+
+
+@step("then", r"DiskError 是 PoolError 子类 且 还原入口 rc=9")
+def then_b20_disk(ctx):
+    DiskError, PoolError = ctx["b20_disk"]
+    assert issubclass(DiskError, PoolError), "DiskError 应继承 PoolError（rc 族统一）"
+    # 还原入口自 B7 起为 orchestrator（restore 由编排统一 exit code）；mirror 亦直挂 9。
+    for _f in ("pool_orchestrator.py", "pool_mirror.py"):
+        src = (_ROOT / "tools" / "consume" / _f).read_text(encoding="utf-8")
+        assert "SystemExit(9)" in src, "%s 缺 rc=9 映射" % _f
+
+
+@step("when", r"B20 校验构建入口退出码")
+def when_b20_build_rc(ctx):
+    ctx["b20_build_src"] = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+
+
+@step("then", r"RepoLimitError 映射 rc=10 且 RuntimeError 仍为 rc=2")
+def then_b20_build_rc(ctx):
+    src = ctx["b20_build_src"]
+    assert "RepoLimitError" in src and "sys.exit(10)" in src, "构建入口缺 rc=10 映射"
+    assert "sys.exit(2)" in src, "RuntimeError 应仍映射 rc=2"
+
+
+@step("when", r"B20 审视安装器失败分支")
+def when_b20_installer(ctx):
+    ctx["b20_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"含 rc=10 分支 且 提示 big 桶与 repo_max_gb")
+def then_b20_installer(ctx):
+    sh = ctx["b20_sh"]
+    assert '-eq 10' in sh, "安装器缺 rc=10 分支"
+    assert "big-" in sh and "repo_max_gb" in sh, "安装器缺 big 桶/repo_max_gb 提示"
+
+
+@step("when", r"B20 审视落位预检实现")
+def when_b20_precheck(ctx):
+    import pool_mirror as _m
+    ctx["b20_mirror"] = _m
+    ctx["b20_mirror_src"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+
+
+@step("then", r"无体积估算函数 且 无 500MB 兜底常量")
+def then_b20_precheck(ctx):
+    m, src = ctx["b20_mirror"], ctx["b20_mirror_src"]
+    assert not hasattr(m, "precheck_disk_space"), "体积估算预检应已删除（B20/R01）"
+    assert not hasattr(m, "UNKNOWN_REPO_MB"), "500MB 兜底应已删除"
+    assert "500" not in src.replace("500MB/仓", ""), "源码仍残留 500MB 兜底语义"
