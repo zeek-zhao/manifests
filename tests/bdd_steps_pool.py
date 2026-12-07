@@ -5110,3 +5110,27 @@ def then_b21_refs(ctx):
     assert ci["pool_stable"] is None and ci["meta_stable"] is None
     assert prod["pool_stable"] and prod["meta_stable"]
     assert prod["pool_stable"].endswith(":private")
+
+
+# ---------------------------------------------------------------- B21（TSK-038-C3/C4）
+
+@step("given", r"审视 pool-e2e 工作流")
+def given_b21_l4(ctx):
+    ctx["b21_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e.yml").read_text(encoding="utf-8")
+
+
+@step("when", r"检查 L4 容器链布线")
+def when_b21_l4(ctx):
+    ctx["b21_l4"] = ctx["b21_e2e"]
+
+
+@step("then", r"l4 输入存在且隐含 full 且 consume-l4 作业挂 testenv 全链且 cleanup 依赖它")
+def then_b21_l4(ctx):
+    e2e = ctx["b21_l4"]
+    assert re.search(r"[ \t]+l4:[ \t]*$", e2e, re.M) and "type: boolean" in e2e, "缺 l4 dispatch 输入"
+    assert 'inputs.l4 }}' + '" = "true"' in e2e or '${{ inputs.l4 }}" = "true"' in e2e, "l4 未联动 MODE=full"
+    assert "consume-l4:" in e2e, "缺 consume-l4 作业"
+    assert "testenv" in e2e and "docker run" in e2e, "L4 未跑 testenv 容器"
+    assert "L4_CONTAINER_PASS" in e2e, "L4 无通过标记"
+    assert "--check-checkout" in e2e and "--check-encryption" in e2e, "L4 缺加密/检出断言"
+    assert "needs: [prepare, consume, consume-l4]" in e2e, "cleanup 未依赖 consume-l4（ci tag 可能提前清理）"

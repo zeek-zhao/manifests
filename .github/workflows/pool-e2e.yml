@@ -15,6 +15,11 @@ on:
         default: "quick"
         type: choice
         options: [quick, full]
+      l4:
+        description: "L4：在 testenv 容器内跑消费链全验（隐含 full，含 private 临时密钥解密）"
+        required: false
+        default: false
+        type: boolean
   workflow_run:
     workflows: ["group-pool"]
     types: [completed]
@@ -39,6 +44,7 @@ jobs:
       ci_tag: ${{ steps.tag.outputs.ci_tag }}
       mode: ${{ steps.tag.outputs.mode }}
       jwe_pub_b64: ${{ steps.jwe.outputs.pub_b64 }}
+      l4: ${{ inputs.l4 || false }}
     steps:
       - uses: actions/checkout@v4
       - name: 确定模式与一次性 ci tag
@@ -48,6 +54,8 @@ jobs:
           [ -n "$MODE" ] || MODE="quick"
           # workflow_run / schedule / push 触发无 inputs → 默认 quick（schedule 用 full）
           if [ "${{ github.event_name }}" = "schedule" ]; then MODE="full"; fi
+          # B21/R13：L4=容器链全验，隐含 full（private 桶临时密钥解密必须有 full 闭包）
+          if [ "${{ inputs.l4 }}" = "true" ]; then MODE="full"; fi
           RUN6="$(printf '%s' "${{ github.run_id }}" | tail -c 6)"
           CI_TAG="ci${RUN6}-$(date -u +%Y%m%d)"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
@@ -226,8 +234,69 @@ jobs:
             echo "::error::E2E FAIL: consume（见上方步骤结论）"
           fi
 
+  consume-l4:
+    # B21/R13：L4=testenv 容器内消费链全验（落位→解密→断言→检出→幂等），
+    # 证明「docker run 起容器即可用」，不依赖 runner 直跑环境。
+    needs: [prepare, build]
+    if: github.event_name == 'workflow_dispatch' && inputs.l4 == true
+    runs-on: ubuntu-latest
+    env:
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || 'manifests' }}
+      CI_TAG: ${{ needs.prepare.outputs.ci_tag }}
+      IMAGES: ${{ needs.prepare.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下载临时 JWE 私钥（L4 隐含 full）
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-jwe-key
+          path: ${{ runner.temp }}/e2e-jwe
+      - name: 拉取 testenv 镜像
+        run: |
+          REG_HOST="${GHCR_BASE#https://}"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
+          docker pull "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:testenv"
+      - name: 容器内 L4 全链（落位→解密→断言→检出→幂等）
+        run: |
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME:testenv"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/ws" -w /ws \
+            -v "$RUNNER_TEMP:/pool-run" \
+            -e IMAGES -e CI_TAG \
+            -e REPO_URL="https://mirrors.tuna.tsinghua.edu.cn/git/git-repo" \
+            "$REF" bash -c '
+              set -euxo pipefail
+              curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo && chmod +x /usr/local/bin/repo
+              KEY_ARG=""
+              [ -f /pool-run/e2e-jwe/jwe.key ] && KEY_ARG="--key-dir /pool-run/e2e-jwe"
+              bash tools/consume/pool-installer.sh --group "$IMAGES" --yes \
+                --landing-root /pool-run/mirror --date "$CI_TAG" --jobs 4 $KEY_ARG
+              ENC_ARG=""
+              [ -f /pool-run/e2e-jwe/jwe.key ] && ENC_ARG="--check-encryption"
+              python3 tools/tests/e2e_assert.py --landing /pool-run/mirror \
+                --groups "$IMAGES" --expect-images "$IMAGES" --expect-tag "$CI_TAG" $ENC_ARG
+              mkdir -p /pool-run/ws && cd /pool-run/ws
+              repo init -u "file:///pool-run/mirror/manifest" -m default.xml \
+                --reference=/pool-run/mirror/.repo/project-objects --no-clone-bundle
+              repo sync -j4 || echo "WARN: 池外降级仓未检出（在线回源补齐）"
+              python3 tools/tests/e2e_assert.py --landing /pool-run/mirror \
+                --groups "$IMAGES" --workspace /pool-run/ws --check-checkout
+              echo L4_CONTAINER_PASS
+            '
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "## L4 容器链（testenv）"
+            echo "- 镜像: $POOL_OWNER/$IMAGE_NAME:testenv"
+            echo "- 桶: $IMAGES（ci tag $CI_TAG）"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   cleanup:
-    needs: [prepare, consume]
+    needs: [prepare, consume, consume-l4]
     if: always()
     runs-on: ubuntu-latest
     env:
