@@ -48,21 +48,18 @@ build:
   goproxy: https://proxy.golang.org,direct  # genpayload go run 代理（env GOPROXY 可覆写）
 
 lists:
-  groups:                           # B7-2：与快照真实组集合一致（17 组：14 topic + other + zeek + smoke）
-    - ai
-    - app
-    - blog
-    - devops
+  groups:                           # B18/P1-3：=活跃桶集合（快照 image 桶 − retired_images），13 组；
+                                    #   退役名只允许出现在 retired_images，出现于此视为配置错误（门禁 SC-B18-05）。
     - esp
     - linux
     - log
     - openharmony
     - other                         # B7-2/D4：公开无 topic 兜底镜像/组
+    - private
     - qt
     - raspberrypi
     - rk
     - robot
-    - smoke
     - tools
     - vue
     - zeek                          # B7-2/D5：owner 组（普通组，不索要 PAT）

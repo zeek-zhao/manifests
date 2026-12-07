@@ -96,12 +96,20 @@ def verify_groups(snapshot_path=None):
     data = json.loads(Path(snap).read_text(encoding="utf-8"))
     counts = {g: 0 for g in groups}
     for r in data.get("repositories", []):
+        # B18：config lists.groups = 活跃桶集合（image 维度）。private 等属性桶在
+        # groups 字段中不存在，须同时按 image 列计数，否则属性桶恒判零仓组。
+        hit = set()
+        img = str(r.get("image") or "").strip()
+        if img in counts:
+            hit.add(img)
         gs = r.get("groups") or []
         if isinstance(gs, str):
             gs = [x.strip() for x in gs.split(",") if x.strip()]
         for g in gs:
             if g in counts:
-                counts[g] += 1
+                hit.add(g)
+        for g in hit:
+            counts[g] += 1
     empty = [g for g, n in counts.items() if n == 0]
     return counts, empty
 

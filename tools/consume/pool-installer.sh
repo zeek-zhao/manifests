@@ -484,30 +484,18 @@ rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt
       "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true
 # B7-2：菜单组来源 = 快照组全集（Excel/快照唯一人工源），不再以 registry tag 当组清单。
 # registry --list-groups 仅作「哪些镜像已发布」的校验（写 .published.txt），不决定可选组。
+# B18/P0-1：仓库内运行优先用仓库内快照（config/data/），避免 kit 快照陈旧致菜单失真。
+_REPO_ROOT=""
+case "$CODE_DIR" in
+  */tools/consume) _REPO_ROOT="${CODE_DIR%/tools/consume}" ;;
+esac
 SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
-if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
-  if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
-import sys
-from pool_installer import snapshot_groups
-rows = snapshot_groups(sys.argv[1])
-open(sys.argv[2], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows else ""))
-' "$SNAPSHOT_JSON" "$TOOLS_DIR/.groups.txt" 2>/dev/null && [ -s "$TOOLS_DIR/.groups.txt" ]; then
-    :  # B7-2：快照派生组全集命中
-  else
-    # 快照不可读回退 config.yaml lists.groups（经 pool_config.groups()）
-    PYTHONPATH="$_PYPATH" python3 -c '
-import sys
-from pool_config import groups
-open(sys.argv[1], "w", encoding="utf-8").write("\n".join(groups()) + "\n")
-' "$TOOLS_DIR/.groups.txt" 2>/dev/null || { echo "组清单获取失败（快照与配置均不可读）"; exit 1; }
-  fi
-  mapfile -t POOL_GROUPS < "$TOOLS_DIR/.groups.txt"
+if [ -n "$_REPO_ROOT" ] && [ -f "$_REPO_ROOT/config/data/manifests-excel-snapshot.json" ]; then
+  SNAPSHOT_JSON="$_REPO_ROOT/config/data/manifests-excel-snapshot.json"
+  echo "快照来源: 仓库内 config/data/manifests-excel-snapshot.json"
 fi
-# --list-only 纯列组，零网络：直接退出，不触发任何 registry 探测（B10-3）。
-[ "$LIST_ONLY" = 1 ] && { echo "--list-only: 可选组（快照派生）:"; cat "$TOOLS_DIR/.groups.txt"; exit 0; }
-# 已发布镜像校验（仅提示，不作为可选组来源）——网络差时不阻断，短超时即放弃预检。
-GHCR_BASE="$GHCR_BASE" timeout 15 python3 "$CODE_DIR/pool_restore.py" --list-groups > "$TOOLS_DIR/.published.txt" 2>/dev/null || true
-# B10/[4/5]：菜单数据（仓数/估算体积/是否含私有仓）——快照派生，一次算好写 .menu.tsv。
+# B18/P0-1：选组=选可还原桶（image 列维度）——菜单/编号映射/合法性校验/并集清单同源。
+# 唯一口径：活跃桶集合 = 快照 image 桶 − retired − 桶维 0 仓（snapshot_group_menu 派生）。
 MENU_TSV="$TOOLS_DIR/.menu.tsv"; : > "$MENU_TSV"
 if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
 import sys
@@ -517,7 +505,58 @@ with open(sys.argv[2], "w", encoding="utf-8") as f:
     for g in sorted(menu):
         m = menu[g]
         f.write("%s\t%d\t%.1f\t%d\n" % (g, m["repos"], m["size_mb"], m["private"]))
-' "$SNAPSHOT_JSON" "$MENU_TSV" 2>/dev/null; then :; fi
+' "$SNAPSHOT_JSON" "$MENU_TSV" 2>/dev/null && [ -s "$MENU_TSV" ]; then
+  :  # B18：菜单即清单，POOL_GROUPS 从 TSV 首列派生（下方统一取）
+else
+  # 快照不可读回退 config.yaml lists.groups（B18/P1-3 起已与 retired_images 对齐）
+  PYTHONPATH="$_PYPATH" python3 -c '
+import sys
+from pool_config import groups
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(groups()) + "\n")
+' "$TOOLS_DIR/.groups.txt" 2>/dev/null || { echo "组清单获取失败（快照与配置均不可读）"; exit 1; }
+fi
+# B18/P0-1：退役名单（领域错误提示用）——快照优先，异常回退内置名单。
+RETIRED_LIST="$(PYTHONPATH="$_PYPATH" python3 -c '
+import sys
+try:
+    from pool_installer import _snapshot_retired
+    print(" ".join(sorted(_snapshot_retired(sys.argv[1]))))
+except Exception:
+    print("smoke ai app blog devops")
+' "$SNAPSHOT_JSON" 2>/dev/null || echo "smoke ai app blog devops")"
+# B18/P0-1：AVAILABLE_GROUPS=活跃桶全集（校验对照基准）；POOL_GROUPS=本次处理组
+# （GROUP_ARG 直选或缺省=全部活跃桶）。校验若对照 POOL_GROUPS 则恒真（直选即定义）。
+if [ -s "$MENU_TSV" ]; then
+  mapfile -t AVAILABLE_GROUPS < <(cut -f1 "$MENU_TSV")
+else
+  mapfile -t AVAILABLE_GROUPS < "$TOOLS_DIR/.groups.txt"
+fi
+if [ -n "$GROUP_ARG" ]; then IFS=, read -ra POOL_GROUPS <<< "$GROUP_ARG"; else
+  POOL_GROUPS=("${AVAILABLE_GROUPS[@]}")
+fi
+# --list-only 纯列桶，零网络：直接退出，不触发任何 registry 探测（B10-3）。
+[ "$LIST_ONLY" = 1 ] && { echo "--list-only: 可选桶（活跃桶=快照 image−retired）:"; printf '%s\n' "${POOL_GROUPS[@]}"; exit 0; }
+# B10/D-L2：owner 特项已彻底删除；zeek 即普通组，菜单只有 17 组、编号连续。
+# 输入语法：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出。
+if [ -n "$GROUP_ARG" ]; then
+  # 非交互：逗号/空格均可；all=全部公开组。
+  _ga="$(printf '%s' "$GROUP_ARG" | tr ',' ' ')"
+  if [ "$_ga" = "all" ]; then
+    _ga="$(awk -F'\t' '$4==0{print $1}' "$MENU_TSV" | paste -sd' ' -)"
+  fi
+  SELECTED=(); for _gn in $_ga; do
+    _gn="$(echo "$_gn" | tr -d '[:space:]')"; [ -n "$_gn" ] || continue
+    # B18/P0-1：退役桶领域错误先行（不走到 precheck 才炸）
+    case " $RETIRED_LIST " in
+      *" $_gn "*) echo "组/桶 '$_gn' 已退役，可选: ${AVAILABLE_GROUPS[*]}" >&2; exit 2 ;;
+    esac
+    # 组名合法性：必须在 POOL_GROUPS（活跃桶）中
+    _valid=0; for _pg in "${AVAILABLE_GROUPS[@]}"; do [ "$_pg" = "$_gn" ] && _valid=1 && break; done
+    if [ "$_valid" = 1 ]; then SELECTED+=("$_gn"); else
+      echo "非交互模式未知组: $_gn（可选: ${AVAILABLE_GROUPS[*]}）" >&2; exit 2
+    fi
+  done
+  [ "${#SELECTED[@]}" -gt 0 ] || { echo "非交互模式未选中任何组" >&2; exit 2; }
 declare -A GROUP_COUNTS=()
 IDX=0
 for g in "${POOL_GROUPS[@]}"; do
@@ -535,7 +574,7 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
   fi
   GROUP_COUNTS[$g]=$(grep -c "^  - " "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
   # 菜单行：编号) 组名  仓数  估算体积  是否含私有仓
-  _mline=$(grep -F "$g"$'\t' "$MENU_TSV" 2>/dev/null | head -1)
+  _mline=$(grep -F "$g"$'\t' "$MENU_TSV" 2>/dev/null | head -1) || true
   if [ -n "$_mline" ]; then
     IFS=$'\t' read -r _mg _mc _ms _mp <<< "$_mline"
     _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
@@ -546,21 +585,6 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
     echo "$IDX) $g（${GROUP_COUNTS[$g]} 仓）"
   fi
 done
-# B10/D-L2：owner 特项已彻底删除；zeek 即普通组，菜单只有 17 组、编号连续。
-# 输入语法：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出。
-if [ -n "$GROUP_ARG" ]; then
-  # 非交互：逗号/空格均可；all=全部公开组。
-  _ga="$(printf '%s' "$GROUP_ARG" | tr ',' ' ')"
-  if [ "$_ga" = "all" ]; then
-    _ga="$(awk -F'\t' '$4==0{print $1}' "$MENU_TSV" | paste -sd' ' -)"
-  fi
-  SELECTED=(); for _gn in $_ga; do
-    _gn="$(echo "$_gn" | tr -d '[:space:]')"; [ -n "$_gn" ] || continue
-    # 组名合法性：必须在 POOL_GROUPS 中
-    _valid=0; for _pg in "${POOL_GROUPS[@]}"; do [ "$_pg" = "$_gn" ] && _valid=1 && break; done
-    [ "$_valid" = 1 ] && SELECTED+=("$_gn") || { echo "非交互模式未知组: $_gn" >&2; exit 2; }
-  done
-  [ "${#SELECTED[@]}" -gt 0 ] || { echo "非交互模式未选中任何组" >&2; exit 2; }
 else
   echo "输入：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出"
   while :; do

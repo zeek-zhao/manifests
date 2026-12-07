@@ -395,7 +395,16 @@ def run(groups: Iterable[str], snapshot_path: str,
     landed = _collect_landed(landing_root)
     extra = sorted(landed - set(plan_data.get("origins", [])))
     if extra:
-        raise RuntimeError("F-80 计划外落位（桶路由/清单口径错误）：%s" % ", ".join(extra))
+        # B18 复测：复用 landing_root 时 mirror-manifest.txt 追加（F-80c）含历史桶
+        # 落位（如先还原 esp 再还原 linux,zeek）——快照内的其他桶仓不算计划外，
+        # 仅「完全不在快照」的仓才是桶路由/清单口径错误。历史落位从本次校验剔除。
+        known = {str(r.get("origin") or r.get("name") or "").strip() for r in data.get("repositories", [])}
+        stray = sorted(e for e in extra if e not in known)
+        if stray:
+            raise RuntimeError("F-80 计划外落位（桶路由/清单口径错误）：%s" % ", ".join(stray))
+        print("[WARN] 复用落位目录含历史桶落位 %d 仓（不属于本次组集，跳过校验）：%s"
+              % (len(extra), ", ".join(extra)), file=sys.stderr)
+        landed -= set(extra)
     if disk_verify and landed:
         vp = verify(plan_data, landed_origins=landed)
         deg = vp.get("missing", [])

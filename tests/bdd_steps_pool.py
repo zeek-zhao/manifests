@@ -125,7 +125,15 @@ def when_load_group_by_size(ctx, big_mb, group):
              for r in ctx["snap"]]
     snap = tmp / "snapshot.json"
     snap.write_text(json.dumps({"repositories": repos}, ensure_ascii=False), encoding="utf-8")
-    ctx["pools"], ctx["oversized"] = load_group(str(snap), group, float(big_mb))
+    ctx["pools"], ctx["oversized"] = load_group(str(snap), group)
+
+
+@step("then", r'组内超大分流已退役 加载组 "([^"]+)"')
+def then_group_split_retired(ctx, group):
+    import inspect
+    sig = inspect.signature(load_group)
+    assert "big_mb" not in sig.parameters, "load_group 仍含 big_mb 参数（B18/P1-5 应已删除）"
+    assert ctx.get("oversized") == [], "组内不应再有体积分流（D7 桶拆分接管）"
 
 
 @step("then", r"池内条目数为 (\d+)")
@@ -1736,7 +1744,7 @@ def given_snap_semantic(ctx, repo_name):
 @step("when", r'调用 load_group 选组 "([^"]+)"')
 def when_load_group(ctx, group):
     import pool_build
-    pools, oversized = pool_build.load_group(str(Path(ctx["tmp"]) / "snap.json"), group, 10000)
+    pools, oversized = pool_build.load_group(str(Path(ctx["tmp"]) / "snap.json"), group)
     assert not oversized
     ctx["lg"] = pools
 
@@ -1960,7 +1968,7 @@ def when_load_group_from_sem_rows(ctx, group):
     td = Path(tempfile.mkdtemp(prefix="bdd-sem-"))
     (td / "snap.json").write_text(json.dumps(
         {"repositories": ctx.get("sem_rows", [])}, ensure_ascii=False), encoding="utf-8")
-    pools, oversized = pool_build.load_group(str(td / "snap.json"), group, 10000)
+    pools, oversized = pool_build.load_group(str(td / "snap.json"), group)
     ctx["lg"] = pools
 
 
@@ -2265,7 +2273,7 @@ def then_m38_code(ctx):
     sh = ctx["_m38_sh"]
     assert 'BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}' in sh, "P0 启动闭包缺失"
     assert "SNAPSHOT_JSON=" in sh and "snapshot_group_listing" in sh, "T7 快照清单缺失"
-    assert "orchestrator" in sh and "snapshot_groups" in sh, "B7-3 编排/快照组源未接线"
+    assert "orchestrator" in sh and "snapshot_group_listing" in sh, "B7-3 编排/快照组源未接线（B18：快照组源=MENU_TSV 派生）"
     assert "REPOS_CLI" not in sh and "REPOS_ARG" not in sh, "T2 --repos/owner 白名单残留"
     assert "OWNER_PICK" not in sh, "B10：owner 普通编号应彻底删除"
 
@@ -2499,7 +2507,7 @@ def then_b5_active_five(ctx):
 def then_b5_archive(ctx):
     arc = _ROOT / "docs" / "90-archive"
     md = list(arc.rglob("*.md"))
-    assert len(md) >= 89, "归档 md 不足: %d" % len(md)
+    assert len(md) >= 25, "归档 md 不足: %d（B18 起只保留经验参考与现行决策链）" % len(md)
     assert (arc / "catalog.md").is_file(), "catalog.md 未归档"
     assert (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file()
 
@@ -3397,7 +3405,7 @@ def then_b13_disk(ctx):
     assert ok is True, "无 size 不应误阻断"
     ok2, _, _, _ = m.precheck_disk_space("/tmp", [{"仓库大小(MB)": 99999999}])
     assert ok2 is False, "超大 size 应阻断"
-    assert "1.3" in d, "水位门禁应含 1.3 倍余量"
+    assert "4.0" in d, "水位门禁应含 4.0 倍余量（B18 预检口径）"
     sh = (__import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./") /
           "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
     assert "errno" in sh and "ENOSPC" in sh, "缺 ENOSPC(errno=28) 专门识别"
@@ -3702,7 +3710,6 @@ def when_b16_rederive(ctx):
 
 @step("then", r"zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config")
 def then_b16_zeek_bucket(ctx):
-    import yaml  # noqa: F401  PyYAML 在 CI 门禁环境可用；离线场景由 pool_config 兜底
     snap = ctx["b16_rederived"]
     zeek = [r for r in snap.get("repositories", []) if r.get("image") == "zeek"]
     assert zeek, "B16/MS-3：zeek 桶为空"
@@ -4218,3 +4225,100 @@ def when_b17_run_rogue(ctx, landed):
 @step("then", r'编排应失败且错误包含 "([^"]+)"')
 def then_b17_rogue_err(ctx, token):
     assert token in ctx["b17_rogue_err"], ctx["b17_rogue_err"]
+
+
+# ---------- B18 一键还原收口（TSK-20261207-037） ----------
+
+@step("given", r"B18 快照夹具含 retired 与空桶")
+def given_b18_snap(ctx):
+    import json as _json
+    from pathlib import Path as _Path
+    repos = []
+    for g in ("ai", "zeek", "esp", "private"):
+        for i in range(2):
+            repos.append({"name": "%s-%d" % (g, i), "image": g,
+                          "groups": [g] if g != "private" else ["zeek"]})
+    d = _Path(tempfile.mkdtemp(prefix="bdd-b18-"))
+    p = d / "snapshot.json"
+    p.write_text(_json.dumps({"repositories": repos,
+                              "config": {"retired_images": ["ai", "app", "blog", "devops", "smoke"]}},
+                             ensure_ascii=False), encoding="utf-8")
+    ctx["b18_snap"] = str(p)
+
+
+@step("when", r"读取活跃桶集合")
+def when_b18_buckets(ctx):
+    from pool_installer import snapshot_active_buckets
+    ctx["b18_buckets"], ctx["b18_retired"] = snapshot_active_buckets(ctx["b18_snap"])
+
+
+@step("then", r"活跃桶不含 (.+) 且含 (.+)")
+def then_b18_buckets(ctx, gone, kept):
+    buckets = ctx["b18_buckets"]
+    for g in gone.split():
+        assert g not in buckets, "退役桶 %s 仍在可选集合: %s" % (g, buckets)
+    for g in kept.split():
+        assert g in buckets, "活跃桶 %s 缺失: %s" % (g, buckets)
+
+
+@step("when", r"读取退役名单")
+def when_b18_retired(ctx):
+    from pool_installer import _snapshot_retired
+    ctx["b18_retired2"] = _snapshot_retired(ctx["b18_snap"])
+
+
+@step("then", r"退役名单等于 (.+)")
+def then_b18_retired(ctx, names):
+    assert sorted(ctx["b18_retired2"]) == sorted(names.split()), \
+        "退役名单不一致: %s" % (ctx["b18_retired2"],)
+
+
+@step("given", r"B18 落位夹具 (\d+) 仓显式体积 (\d+) 仓未知体积")
+def given_b18_precheck(ctx, n_known, n_unknown):
+    entries = [{"name": "k%d" % i, "size_mb": 100} for i in range(int(n_known))]
+    entries += [{"name": "u%d" % i} for i in range(int(n_unknown))]
+    ctx["b18_entries"] = entries
+
+
+@step("when", r"运行落位磁盘预检")
+def when_b18_precheck(ctx):
+    from pool_mirror import precheck_disk_space
+    td = tempfile.mkdtemp(prefix="bdd-b18-disk-")
+    ctx["b18_precheck"] = precheck_disk_space(td, ctx["b18_entries"])
+
+
+@step("then", r"需求体积含未知仓保守计入 且 明细含 (.+)")
+def then_b18_precheck(ctx, factor):
+    ok, need, avail, detail = ctx["b18_precheck"]
+    # 2×100MB 显式 + 1×500MB 未知 = 700MB，×4.0 = 2800MB 需求
+    assert need >= 700 * 1024 * 1024 * 4.0, "需求体积未按未知仓 500MB×4.0 计入: %s" % need
+    assert str(factor) in detail, "预检明细缺 %s 倍膨胀说明: %s" % (factor, detail)
+    assert ok, "充足磁盘应放行"
+
+
+@step("given", r"B18 门禁快照干净")
+def given_b18_gate_ok(ctx):
+    ctx["b18_gate"] = {"repositories": [{"name": "a", "image": "zeek", "groups": ["zeek"]}]}
+
+
+@step("given", r"B18 门禁快照混入退役桶 (.+)")
+def given_b18_gate_bad(ctx, name):
+    ctx["b18_gate"] = {"repositories": [{"name": "a", "image": name, "groups": [name]}]}
+
+
+@step("when", r"运行 retired 门禁")
+def when_b18_gate(ctx):
+    from check_snapshot_sync import retired_gate
+    ctx["b18_gate_res"] = retired_gate(ctx["b18_gate"])
+
+
+@step("then", r"门禁通过")
+def then_b18_gate_ok(ctx):
+    assert ctx["b18_gate_res"] == [], "retired 门禁应通过: %s" % (ctx["b18_gate_res"],)
+
+
+@step("then", r"门禁违规清单含 (.+)")
+def then_b18_gate_bad(ctx, name):
+    res = ctx["b18_gate_res"]
+    assert res, "retired 门禁应拦截退役桶"
+    assert any(name in str(x) for x in res), "违规清单缺 %s: %s" % (name, res)
