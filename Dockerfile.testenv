@@ -9,10 +9,16 @@
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
+# F-91（run 47907333157）：池内仓可能声明 LFS filter（如 autoware2020-course 的
+#   *.bag/*.db3，内容为指针文件）。repo 在 manifest.EnableGitLfs=false 时会把
+#   `filter.lfs.process = git-lfs filter-process --skip` 写进项目配置（skip-smudge，
+#   不需要 LFS 对象/网络），但 git 仍要求该命令存在——缺 git-lfs 时 read-tree -u
+#   以 "remote end hung up" 即死，repo 报 "Cannot initialize work tree"。
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git jq openssl python3 uuid-runtime bash \
+      ca-certificates curl git git-lfs jq openssl python3 uuid-runtime bash \
     && rm -rf /var/lib/apt/lists/* \
-    && git config --system --add safe.directory '*'
+    && git config --system --add safe.directory '*' \
+    && git lfs install --skip-smudge --system
 
 WORKDIR /work
 COPY welcome.txt /opt/testenv/welcome.txt

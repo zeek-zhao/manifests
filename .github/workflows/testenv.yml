@@ -51,9 +51,9 @@ jobs:
           docker pull "$REF:testenv"
           docker run --rm "$REF:testenv" bash -lc '
             set -euxo pipefail
-            for t in git python3 curl jq openssl uuidgen bash; do command -v "$t" >/dev/null; done
+            for t in git git-lfs python3 curl jq openssl uuidgen bash; do command -v "$t" >/dev/null; done
             test -f /opt/testenv/welcome.txt
-            git --version && python3 --version && echo TESTENV_VERIFY_OK
+            git --version && git lfs version && python3 --version && echo TESTENV_VERIFY_OK
           '
       - name: 清理（缓存 prune）
         if: always()

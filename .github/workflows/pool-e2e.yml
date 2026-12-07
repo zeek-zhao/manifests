@@ -260,9 +260,11 @@ jobs:
           docker pull "$REG_HOST/$POOL_OWNER/$IMAGE_NAME:testenv"
       - name: 容器内 L4 全链（落位→解密→断言→检出→幂等）
         run: |
-          # F-90：整表 checkout 需 mirror(≈11GB)+工作区(≈11GB)；run 47892782554 实锤
-          # GH runner 磁盘吃紧时最大仓（autoware2020-course，421MB）read-tree ENOSPC，
-          # 失败清理又释放空间 ⇒ 仅该仓失败。先释放预装 toolcache（≈25GB）再进容器。
+          # F-90/F-91 取证链（run 47892782554 → 47907333157 本地容器复现实锤）：
+          # autoware2020-course 检出失败真因 = testenv 缺 git-lfs——池内仓声明 LFS filter
+          # （*.bag/*.db3 指针文件），repo 写入 skip-smudge filter 配置但命令不存在。
+          # 修复在 Dockerfile.testenv 装 git-lfs。此处保留磁盘余量清理（mirror≈11GB+
+          # 工作区≈11GB，toolcache 释放给检出留足余量）。
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
             /usr/local/lib/android /usr/share/swift /usr/share/miniconda /usr/local/share/chromium \
             2>/dev/null || true
@@ -296,9 +298,11 @@ jobs:
               # 落位路径而非工作区项目路径，run 47883957793 实证全部 project not found）。
               df -h /pool-run | tail -1 || true
               repo sync -j4 || echo "WARN: repo sync 存在失败仓（断言只验池内）"
-              # F-90 诊断+重试：对缺工作区的仓 read-tree 干跑（-n 不写盘）——
-              # 干跑 rc=0 ⇒ 对象完整，检出失败为环境性（ENOSPC 半成品已被 repo 清理），
-              # 自动重试一次（空间已释放）；干跑 rc!=0 ⇒ 对象缺失=链缺陷，如实失败。
+              # F-90 诊断+重试：对缺工作区的仓 read-tree 干跑（-n 不写盘不执行 filter）——
+              # 干跑只验「对象可用性」：rc!=0 ⇒ 对象缺失=链缺陷，如实失败；
+              # rc=0 但真实检出失败 ⇒ worktree 物化环节问题（如 F-91 的 LFS filter
+              # 二进制缺失，-n 不会执行 filter 所以干跑发现不了），重试一次仍失败则 WARN
+              # 断言兜底（镜像侧修复后此分支应不再触发）。
               F90_RETRY=""
               find /pool-run/ws/.repo/projects -name "*.git" -type d 2>/dev/null | sort | while read -r GD; do
                 REL=${GD#/pool-run/ws/.repo/projects/}
