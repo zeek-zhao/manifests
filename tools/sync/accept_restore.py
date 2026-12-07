@@ -43,6 +43,75 @@ def _gate(name, ok, detail=""):
     return {"gate": name, "ok": bool(ok), "detail": detail}
 
 
+
+def _repo_available():
+    """repo 工具是否可用（CI/本机均应具备；缺失时 G2/G3 明确失败而非静默跳过）。"""
+    return shutil.which("repo") is not None
+
+
+def _last_line(rc):
+    text = (rc.stderr or rc.stdout or "").strip()
+    return text.splitlines()[-1] if text else ""
+
+
+def _norm_repo(raw):
+    """把 repo 输出行归一成 manifest path（去 error:/Cannot checkout 前缀，取末段路径）。"""
+    s = (raw or "").strip()
+    if s.startswith("error:"):
+        s = s[len("error:"):].strip()
+    if "Cannot checkout" in s:
+        s = s.split("Cannot checkout", 1)[1].strip()
+    if s.startswith("Cannot fetch"):
+        s = s.split("Cannot fetch", 1)[1].strip()
+    s = s.rsplit(":", 1)[-1].strip() if s.count(":") and " " not in s.rsplit(":", 1)[-1] else s
+    toks = [t for t in s.replace("(", " ").replace(")", " ").split() if "/" in t]
+    return toks[-1] if toks else ""
+
+
+def _failing_repos(log):
+    """从 repo sync 输出解析失败仓路径（Failing repos 段 / error: 行），归一去重。"""
+    out, in_fail = [], False
+    for line in (log or "").splitlines():
+        s = line.strip()
+        if s.startswith("Failing repos"):
+            in_fail = True
+            continue
+        if in_fail:
+            if not s or s.startswith("="):
+                in_fail = False
+                continue
+            out.append(s)
+        elif s.startswith("error:"):
+            out.append(s)
+    return sorted(set(x for x in (_norm_repo(r) for r in out) if x))
+
+
+def _landed_paths(landing):
+    """落位池内仓的 manifest path 集合（来自 mirror-manifest.txt 的 origin 首列）。"""
+    man = Path(landing) / "mirror-manifest.txt"
+    if not man.is_file():
+        return set()
+    names = set()
+    for line in man.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split("\t")
+        if not parts or not parts[0].strip():
+            continue
+        origin = parts[0].strip()
+        names.add(origin)
+        names.add(origin[:-4] if origin.endswith(".git") else origin)
+    return names
+
+
+def _network_line_count(log):
+    """R11 幂等证据：统计第二次 sync 的网络下载行（应为 0）。"""
+    n = 0
+    for line in (log or "").splitlines():
+        s = line.strip()
+        if s.startswith("Fetching:") or "Downloading" in s or "Receiving objects" in s:
+            n += 1
+    return n
+
+
 def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="", manifest_xml="default.xml"):
     gates = []
     landing = Path(landing)
@@ -99,23 +168,42 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         gates.append(_gate("G1 层拉取与落位", False, str(exc)[:200]))
         return gates
 
-    # G2/G3 manifest 仓与检出（需 repo 工具）
+    # G2/G3/G5 manifest 仓与检出（需 repo 工具；B20/R10+R11）
     if skip_g2:
         gates.append(_gate("G2 manifest 仓 init", True, "SKIP（--skip-g2）"))
+    elif not _repo_available():
+        gates.append(_gate("G2 manifest 仓 init", False, "环境缺 repo 工具（pip install repo 或 apt）"))
     else:
-        rc = subprocess.run(["repo", "init", "-u", manifest_url, "-m", manifest_xml,
-                             "--mirror"], cwd=str(landing), capture_output=True, text=True)
+        url = manifest_url or ("file://%s/manifest" % Path(landing).resolve())
+        # 消费者侧是「检出工作树」，不是建镜像——不加 --mirror（那是构建侧语义）。
+        rc = subprocess.run(["repo", "init", "-u", url, "-m", manifest_xml],
+                            cwd=str(landing), capture_output=True, text=True)
         gates.append(_gate("G2 manifest 仓 init", rc.returncode == 0,
-                           (rc.stderr or rc.stdout or "").strip().splitlines()[-1:] and
-                           (rc.stderr or rc.stdout).strip().splitlines()[-1] or "ok"))
+                           _last_line(rc) or "ok"))
     if skip_g3:
         gates.append(_gate("G3 检出", True, "SKIP（--skip-g3）"))
+    elif not _repo_available():
+        gates.append(_gate("G3 检出", False, "环境缺 repo 工具"))
     else:
-        rc = subprocess.run(["repo", "sync", "-j4", "--local-only"], cwd=str(landing),
+        # B17/F-80i 教训：--local-only 对 fresh workspace 是 no-op（要求 project 已检出过）。
+        # 正确姿势=remotes 指向 file://<landing>/.repo/project-objects/ 后普通 sync：
+        # 池内仓本地 fetch 秒级完成，池外降级仓失败走 WARN 容错（不阻断验收）。
+        rc = subprocess.run(["repo", "sync", "-j4"], cwd=str(landing),
                             capture_output=True, text=True)
-        gates.append(_gate("G3 检出", rc.returncode == 0,
-                           (rc.stderr or rc.stdout or "").strip().splitlines()[-1] if
-                           (rc.stderr or rc.stdout).strip() else "ok"))
+        log = (rc.stdout or "") + (rc.stderr or "")
+        failing = _failing_repos(log)
+        external = [f for f in failing if f not in _landed_paths(landing)]
+        ok = rc.returncode == 0 or (not external and not failing)
+        gates.append(_gate("G3 检出", ok, "rc=%s 失败仓=%d（池外降级 %d）%s"
+                           % (rc.returncode, len(failing), len(external),
+                              ("；" + ",".join(failing[:3])) if failing else "")))
+        # G5（R11 幂等）：再 sync 一次必须 0 下载
+        rc2 = subprocess.run(["repo", "sync", "-j4"], cwd=str(landing),
+                             capture_output=True, text=True)
+        log2 = (rc2.stdout or "") + (rc2.stderr or "")
+        n2 = _network_line_count(log2)
+        gates.append(_gate("G5 幂等 0 下载", rc2.returncode == 0 and n2 == 0,
+                           "第二次 sync rc=%s 网络行=%d" % (rc2.returncode, n2)))
 
     # G4 幂等
     try:

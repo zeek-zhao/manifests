@@ -4671,3 +4671,94 @@ def then_r13_gates(ctx):
 def then_r13_skip(ctx):
     g4 = [g for g in ctx["r13_gates"] if g["gate"].startswith("G4")][0]
     assert "SKIP_RESTORE=True" in g4["detail"], "G4 未命中增量跳过：%s" % g4["detail"]
+
+
+# ---------- B20/R10+R11 检出闭环与幂等 ----------
+
+@step("given", r"读取验收闸门源码")
+def given_r10_src(ctx):
+    ctx["r10_src"] = (_HERE.parent / "tools" / "sync" / "accept_restore.py").read_text(encoding="utf-8")
+
+
+@step("when", r"检查检出闭环命令形态")
+def when_r10_cmd(ctx):
+    src = ctx["r10_src"]
+    init_line = [ln for ln in src.splitlines() if '"repo", "init"' in ln]
+    sync_line = [ln for ln in src.splitlines() if '"repo", "sync"' in ln]
+    ctx["r10_init"] = "\n".join(init_line)
+    ctx["r10_sync"] = "\n".join(sync_line)
+
+
+@step("then", r"init 命令不含 mirror 且 sync 命令不含 local-only")
+def then_r10_cmd(ctx):
+    assert ctx["r10_init"], "未找到 repo init 调用"
+    assert "--mirror" not in ctx["r10_init"], "消费者侧 init 不应加 --mirror（构建侧语义）"
+    assert ctx["r10_sync"], "未找到 repo sync 调用"
+    assert "--local-only" not in ctx["r10_sync"], \
+        "F-80i：--local-only 对 fresh workspace 是 no-op，须用普通 sync + file:// remotes"
+
+
+@step("given", r"repo sync 输出含失败仓段")
+def given_r10_fail(ctx):
+    ctx["r10_log"] = ("Fetching: pool/a\n"
+                      "Failing repos:\n"
+                      "  external/not-in-pool\n"
+                      "error: Cannot checkout external/not-in-pool\n")
+
+
+@step("when", r"解析失败仓并区分池内池外")
+def when_r10_fail(ctx):
+    import accept_restore as _ar
+    import tempfile as _tf
+    land = Path(_tf.mkdtemp(prefix="bdd-r10-"))
+    (land / "mirror-manifest.txt").write_text("pool/a.git\t/x/a.git\t" + "a" * 40 + "\n",
+                                              encoding="utf-8")
+    ctx["r10_fail"] = _ar._failing_repos(ctx["r10_log"])
+    ctx["r10_landed"] = _ar._landed_paths(str(land))
+
+
+@step("then", r"解析出 (\d+) 个失败仓且判定为池外降级")
+def then_r10_fail(ctx, n):
+    fails = ctx["r10_fail"]
+    assert len(fails) == int(n), "失败仓解析数不符: %s" % (fails,)
+    assert not (set(fails) & ctx["r10_landed"]), "池内仓不应被判为池外降级: %s" % (fails,)
+
+
+@step("given", r"两次 sync 输出夹具")
+def given_r11_logs(ctx):
+    ctx["r11_first"] = "Fetching: pool/a\nDownloading a\nReceiving objects: 100%\n"
+    ctx["r11_second"] = "Syncing work tree: 100%\n"
+
+
+@step("when", r"统计第二次 sync 网络下载行")
+def when_r11_count(ctx):
+    import accept_restore as _ar
+    ctx["r11_n1"] = _ar._network_line_count(ctx["r11_first"])
+    ctx["r11_n2"] = _ar._network_line_count(ctx["r11_second"])
+
+
+@step("then", r"第二次网络行为 (\d+) 且第一次大于 (\d+)")
+def then_r11_count(ctx, zero, gt):
+    assert ctx["r11_n2"] == int(zero), "第二次 sync 仍有网络行: %d" % ctx["r11_n2"]
+    assert ctx["r11_n1"] > int(gt), "第一次 sync 夹具应含网络行: %d" % ctx["r11_n1"]
+
+
+@step("given", r"落位清单含 origin 与纯名")
+def given_r10_manifest(ctx):
+    import tempfile as _tf
+    land = Path(_tf.mkdtemp(prefix="bdd-r10m-"))
+    (land / "mirror-manifest.txt").write_text("pool/a.git\t/x/a.git\t" + "b" * 40 + "\n",
+                                              encoding="utf-8")
+    ctx["r10m_land"] = str(land)
+
+
+@step("when", r"读取落位池内仓路径集合")
+def when_r10_manifest(ctx):
+    import accept_restore as _ar
+    ctx["r10m_set"] = _ar._landed_paths(ctx["r10m_land"])
+
+
+@step("then", r"集合同时含带 .git 与纯名两种形态")
+def then_r10_manifest(ctx):
+    st = ctx["r10m_set"]
+    assert "pool/a.git" in st and "pool/a" in st, "落位集合应兼容 .git 双形态: %s" % (st,)
