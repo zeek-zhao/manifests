@@ -5174,6 +5174,6 @@ def then_b21_l4(ctx):
     assert "L4_CONTAINER_PASS" in e2e, "L4 无通过标记"
     assert "--check-checkout" in e2e and "--check-encryption" in e2e, "L4 缺加密/检出断言"
     assert "/ws/tools/tests/e2e_assert.py" in e2e, "L4 容器内断言须用 /ws 绝对路径（F-86）"
-    assert "mirror-manifest.txt" in e2e and "LAND_PATHS" in e2e, "L4 repo sync 须只走落位仓（F-87）"
-    assert "cut -f2" in e2e, "落位仓枚举须用 cut -f2（容器脚本外层单引号，内层禁单引号，F-87）"
+    assert "mirror-manifest.txt" in e2e, "L4 断言须以 mirror-manifest.txt 落位真值为准（F-80g）"
+    assert "LAND_PATHS" not in e2e and "repo sync -j4" in e2e, "L4 workspace 须整表 sync（file:// 清单自带池内外区分；selective 枚举 cut 取列歧义在 run 47883957793 全部 not found，F-89）"
     assert "needs: [prepare, consume, consume-l4]" in e2e, "cleanup 未依赖 consume-l4（ci tag 可能提前清理）"

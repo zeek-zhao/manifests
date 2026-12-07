@@ -281,13 +281,13 @@ jobs:
               mkdir -p /pool-run/ws && cd /pool-run/ws
               repo init -u "file:///pool-run/mirror/manifest" -m default.xml \
                 --reference=/pool-run/mirror/.repo/project-objects --no-clone-bundle
-              # F-87：只 sync 落位仓（mirror-manifest.txt 第 2 列=path）。整表 sync 会把
-              # 9 个池外降级仓也排队，其 fetch 因 reference 缺仓报 SyncError，可致正常
-              # 落位仓（如 robot/autoware2020-course）中途被跳过（run 47856857572 实证）。
-              # cut 默认分隔符即 TAB——容器脚本是单引号包裹的 bash -c，内层禁用单引号（F-87 实证）
-              LAND_PATHS=$(cut -f2 /pool-run/mirror/mirror-manifest.txt | grep -v ^$ | sort -u)
-              repo sync -j4 $LAND_PATHS || repo sync -j1 $LAND_PATHS \
-                || echo "WARN: repo sync 未全检出（e2e 断言会拦截）"
+              # F-89：整表 sync——B10 清单 remote fetch 为 file://<landing> 绝对路径，
+              # 池内仓离线取自落位镜像；9 个池外降级仓回源上游，单仓失败不影响其余
+              # （repo sync 逐仓容错，run#2/47856857572 实证 103/112 检出）。
+              # 断言侧 F-80g 只验落位真值（mirror-manifest.txt 第 1 列 origin），池外仓不计入。
+              # selective 枚举方案（F-87）废除：cut 取列有歧义（第 2 列 dest 是裸仓
+              # 落位路径而非工作区项目路径，run 47883957793 实证全部 project not found）。
+              repo sync -j4 || echo "WARN: repo sync 存在失败仓（断言只验池内）"
               # F-86：cwd 已切到 /pool-run/ws，断言脚本必须用 /ws 绝对路径（首跑实证相对路径找不到）
               python3 /ws/tools/tests/e2e_assert.py --landing /pool-run/mirror \
                 --groups "$IMAGES" --workspace /pool-run/ws --check-checkout
