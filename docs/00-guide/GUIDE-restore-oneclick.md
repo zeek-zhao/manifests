@@ -42,9 +42,21 @@ bash pool-installer.sh
 ### 示例 A：单组（全公开，无需私钥）
 
 ```bash
-bash pool-installer.sh --group smoke --yes
-bash pool-installer.sh --dry-run --group smoke   # 先看计划：组数/仓库数/所需分发包与体积/是否需私钥/落位目录
+bash pool-installer.sh --group esp --yes         # 单组（推荐先跑小桶验证）
+bash pool-installer.sh --group robot,vue --yes   # 多组（分片并集已按 origin 去重，B17 多组去重语义）
+bash pool-installer.sh --dry-run --group esp     # 先看计划：组数/仓库数/所需分发包与体积/是否需私钥/落位目录
 ```
+
+**选组口径（B18/P0-1）**：选组 = 选**可还原桶**（Excel `image` 列维度，活跃桶 = 快照 image 桶 −
+`retired_images` − 桶维 0 仓）。菜单、编号映射、非交互校验、并集清单同源；退役桶
+（smoke/ai/app/blog/devops）手输将被领域错误拦截（rc=2，提示可选桶），不会走到缺桶阻断。
+
+**进度与失败（B17）**：落位过程实时打印 RESTORE_START / MIRROR_OK / MIRROR_SKIP（含原因）/ DISK_PRECHECK；
+`--no-progress` 关闭单层进度行；编排结果落 `<landing>/.orch-result.json`，失败时自动透出 `.orch.err` 末 8 行。
+
+**磁盘不足（B18/P0-2）**：下载前预检按 4.0 倍膨胀估算（未知体积仓按 500MB/仓保守计入），
+不足直接 rc=9 阻断并提示「换 --landing-root 到大盘或清理空间」；落位中途水位低于剩余预估量会提前中止该仓，
+重跑自动续做（已落位仓按 HEAD 对账跳过）。
 
 ### 示例 B：多组（分发包去重、私钥只问一次）
 

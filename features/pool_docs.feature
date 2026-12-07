@@ -31,7 +31,7 @@
 
   @SC-M19-05
   场景: 组清单覆盖快照全集
-    假如 快照组全集 ["ai", "app", "blog", "devops", "esp", "linux", "log", "openharmony", "other", "qt", "raspberrypi", "rk", "robot", "smoke", "tools", "vue", "zeek"]
+    假如 快照组全集 ["esp", "linux", "log", "openharmony", "other", "private", "qt", "raspberrypi", "rk", "robot", "tools", "vue", "zeek"]
     当 读取组清单文件
     那么 组集合与快照全集一致
 

@@ -127,10 +127,14 @@ def clone_url_with_auth(url, platform, tok):
 
 
 
-def load_group(snapshot_path, group, big_mb):
-    """读快照取组内条目；返回 (池内条目, 超大条目)。encrypted = 仓库属性==private。"""
+def load_group(snapshot_path, group):
+    """读快照取组内条目；返回 (池内条目, 超大条目=恒空)。encrypted = 仓库属性==private。
+
+    B18/P1-5：组模式与 image 模式统一——超大仓不再在组内按体积分流（D3 决策已退役），
+    统一由 split_oversized_bucket（D7 桶拆分）接管；oversized 恒空仅为兼容旧调用方签名。
+    """
     data = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
-    pools, oversized = [], []
+    pools = []
     for r in data["repositories"]:
         groups = r.get("groups") or ""
         if isinstance(groups, list):
@@ -155,11 +159,7 @@ def load_group(snapshot_path, group, big_mb):
             "groups": list(r.get("groups") or []),
             "linkfiles": list(r.get("linkfiles") or []),
         }
-        if size > big_mb:
-            item["reason"] = "超大仓独立镜像按需拉取（D3 决策）"
-            oversized.append(item)
-        else:
-            pools.append(item)
+        pools.append(item)
     # F-58：组内 pure_name 重名时带 owner 消歧（不同 owner 同名仓均入池；
     # 否则池内 tar 同名静默覆盖、pools-manifest 主键冲突）。
     # 分隔符用 __ 而非 /：全链假设 name 无斜杠（tar 路径/Dockerfile COPY 直拼）。
@@ -173,7 +173,7 @@ def load_group(snapshot_path, group, big_mb):
                 _o = _o[:-4]
             if _o:
                 it["name"] = _o.replace("/", "__")
-    return pools, oversized
+    return pools, []
 
 
 # ---------------------------------------------------------------- B1：image 维度构建
@@ -476,6 +476,8 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
                 "origin": ent.get("origin", ""),
                 # 审计 P0-2：语义检出路径/分支/组/linkfiles 随池分发
                 "sem_path": ent.get("path", ""),
+                # B18/P0-2：快照体积估值随池分发（消费侧磁盘预检数据源；MB）
+                "size_mb": ent.get("size_mb", 0),
                 "branch": ent.get("branch", ""),
                 "groups": ent.get("groups", []),
                 "linkfiles": ent.get("linkfiles", []),
@@ -996,7 +998,13 @@ def main(argv=None):
                               "size_mb": so["entry"].get("size_mb", 0),
                               "reason": so["reason"]})
     else:
-        entries, oversized = load_group(args.snapshot, args.group, args.big_mb)
+        # B18/P1-5：组模式与 image 模式统一走 D7 桶拆分（组内不再按体积分流）。
+        entries, _ = load_group(args.snapshot, args.group)
+        entries, split_out = split_oversized_bucket(entries, IMAGE_SPLIT_GB)
+        for so in split_out:
+            oversized.append({"name": so["entry"]["name"],
+                              "size_mb": so["entry"].get("size_mb", 0),
+                              "reason": so["reason"]})
     if not entries and args.stage in ("all", "fetch", "build"):
         raise RuntimeError("%s %s 无条目" % ("image" if args.image else "组", dim))
     refs = tags_for(dim, args.tag)

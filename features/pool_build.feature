@@ -14,17 +14,17 @@
 那么 克隆地址为 "https://yoctoproject.org/git/zeek-zhao/sample.git"
 
 @SC-M16-02
-场景: SC-M16-02 组加载与超大仓拆分（D3 决策）
+场景: SC-M16-02 组加载统一（B18 起 D3 组内体积分流退役，超大仓由 D7 桶拆分接管）
 假如 快照含仓库 "zeek-zhao/a.git" 属组 "app" 大小 1.0 私有
 而且 快照含仓库 "upstream/b.git" 属组 "app" 大小 2.0 公开
 而且 快照含仓库 "zeek-zhao/huge.git" 属组 "app" 大小 600.0 私有
 而且 快照含仓库 "zeek-zhao/other.git" 属组 "qt" 大小 3.0 私有
 当 以大小上限 500 加载组 "app"
-那么 池内条目数为 2
+那么 池内条目数为 3
 而且 池内 "a" 加密标记为 "true"
 而且 池内 "b" 加密标记为 "false"
-而且 超大条目数为 1
-而且 超大仓 "huge" 理由含 "D3"
+而且 超大条目数为 0
+而且 组内超大分流已退役 加载组 "app"
 
 @SC-M16-03
 场景: SC-M16-03 红线自检（private 层必须加密才能推送公开镜像）

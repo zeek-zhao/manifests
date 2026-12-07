@@ -204,6 +204,46 @@ def snapshot_groups(snapshot_path):
     return sorted(groups)
 
 
+def _snapshot_retired(snapshot_path):
+    """B18/P0-1：退役名单——优先快照 config.retired_images（单一源链
+    config.yaml → 快照），缺失时回退 pool_config.retired_images()。"""
+    import json
+    from pathlib import Path as _Path
+    try:
+        data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    retired = {str(x).strip() for x in ((data.get("config") or {}).get("retired_images") or []) if str(x).strip()}
+    if not retired:
+        try:
+            from pool_config import retired_images as _ri
+            retired = set(_ri())
+        except Exception:
+            retired = {"smoke", "ai", "app", "blog", "devops"}
+    return retired
+
+
+def snapshot_active_buckets(snapshot_path):
+    """B18/P0-1：可选桶集合（唯一口径）=快照 image 桶集合 − retired − 桶维 0 仓。
+
+    返回 (buckets 字母序列表, retired 集合)。快照不可读 → ([], retired)。
+    选组=选可还原桶：菜单、编号映射、合法性校验、并集清单全部以这份集合为准
+    （红线 7：不新增第二份组/桶数据源，一切以 Excel 快照为准）。"""
+    import json
+    from pathlib import Path as _Path
+    retired = _snapshot_retired(snapshot_path)
+    try:
+        data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], retired
+    buckets = {}
+    for r in data.get("repositories", []):
+        img = str(r.get("image") or "").strip()
+        if img and img not in retired:
+            buckets[img] = buckets.get(img, 0) + 1
+    return sorted(buckets), retired
+
+
 def snapshot_group_menu(snapshot_path):
     """B10/[4/5]：从快照派生选组菜单数据。
 
@@ -219,19 +259,11 @@ def snapshot_group_menu(snapshot_path):
     """
     import json
     from pathlib import Path as _Path
+    retired = _snapshot_retired(snapshot_path)
     try:
         data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    retired = set()
-    for x in ((data.get("config") or {}).get("retired_images") or []):
-        retired.add(str(x).strip())
-    if not retired:
-        try:
-            from pool_config import retired_images as _ri
-            retired = set(_ri())
-        except Exception:
-            retired = {"smoke", "ai", "app", "blog", "devops"}
     buckets = {}
     for r in data.get("repositories", []):
         img = str(r.get("image") or "").strip()

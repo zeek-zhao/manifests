@@ -42,6 +42,8 @@ import json
 import os
 import shutil
 import sys
+
+UNKNOWN_REPO_MB = 500  # B18/P0-2：体积未知仓的保守单仓估计（MB）
 import tarfile
 import tempfile
 from datetime import datetime
@@ -70,30 +72,40 @@ def project_objects_path(root, origin):
     return str(Path(root) / PROJECT_OBJECTS / origin)
 
 
-def precheck_disk_space(root, entries, factor=1.3):
-    """B13/P1-1：落位前磁盘水位门禁。
+def precheck_disk_space(root, entries, factor=4.0):
+    """B13/P1-1 + B18/P0-2：落位前磁盘水位门禁（做实版）。
 
-    用本次待落位 entry 的 size 估计（仓库大小(MB)/size_bytes/size）求和，乘以 factor
-    （默认 1.3，留出解包/工作目录余量）与磁盘可用空间比对。拿不到 size 时按 0 计（不误阻断）。
-    返回 (ok, need_bytes, avail_bytes, detail)。
-    """
+    体积取值优先级（显式字段判断，禁止混算）：
+      size_bytes（OCI blob 字节）> size_mb / 仓库大小(MB) / size（MB）。
+    三者全缺 →「未知仓」：按 UNKNOWN_REPO_MB（500MB）保守计入并计数，
+    禁止按 0 放行（rk 组实测 677MB 裸仓展开 2.8G ≈ 4.1 倍，故 factor 默认 4.0，
+    覆盖 tar 临时文件 + 裸仓 packfile 膨胀）。下载前执行，不足提前阻断 rc=9。
+    返回 (ok, need_bytes, avail_bytes, detail)。"""
     total_mb = 0.0
+    unknown = 0
     for e in entries or []:
-        v = e.get("size_bytes") or e.get("仓库大小(MB)") or e.get("size") or 0
+        if e.get("size_bytes"):
+            try:
+                total_mb += float(e["size_bytes"]) / (1024 * 1024)
+                continue
+            except (TypeError, ValueError):
+                pass
+        mb = e.get("size_mb") or e.get("仓库大小(MB)") or e.get("size")
         try:
-            v = float(v)
+            total_mb += float(mb) if mb else 0.0
         except (TypeError, ValueError):
-            v = 0.0
-        # size_bytes 是字节，仓库大小(MB)/size 视为 MB
-        total_mb += v / (1024 * 1024) if ("size_bytes" in e and e.get("size_bytes")) else v
+            mb = None
+        if not mb:
+            unknown += 1
+            total_mb += UNKNOWN_REPO_MB
     need = int(total_mb * 1024 * 1024 * factor)
     try:
         avail = shutil.disk_usage(str(root)).free
     except OSError:
         return True, need, 0, "无法读取磁盘可用空间（跳过水位门禁）"
     ok = avail >= need
-    detail = ("需要 %.2f GB（含 %.1f 倍余量），可用 %.2f GB；"
-              % (need / (1024 ** 3), factor, avail / (1024 ** 3)))
+    detail = ("需要 %.2f GB（含 %.1f 倍膨胀，未知体积仓 %d 个按 %dMB/仓保守计入），可用 %.2f GB；"
+              % (need / (1024 ** 3), factor, unknown, UNKNOWN_REPO_MB, avail / (1024 ** 3)))
     if not ok:
         detail += "建议换 --landing-root 到大盘或清理空间"
     return ok, need, avail, detail
