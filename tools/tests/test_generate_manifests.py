@@ -142,15 +142,14 @@ class WritebackMachineColumnsTest(unittest.TestCase):
         ws = wb.active
         ws.title = "repos"
         cols = [c for c in REPO_COLUMNS if c != "image"]  # 模拟旧表：无 image 列
-        ws.append(cols)  # row 1 表头
-        ws.append(["列说明"] * len(cols))  # row 2 说明
+        ws.append(cols)  # row 1 表头（B20/R15：数据自第 2 行起，说明已迁「字段说明」sheet）
         row = ["owner/repo.git", "code/repo", "main", "github", "public", "",
                "robot", "", "", "", "", ""]
-        ws.append(row)  # row 3 数据
+        ws.append(row)  # row 2 数据
         # 其余 sheet（load_from_excel 要求四个 sheet 存在）
         r = wb.create_sheet("remotes"); r.append(["platform", "https", "git", "proxy_https"])
-        r.append(["说明", "", "", ""]); r.append(["github", "https://github.com", "", ""])
-        c = wb.create_sheet("config"); c.append(["key", "value"]); c.append(["说明", ""])
+        r.append(["github", "https://github.com", "", ""])
+        c = wb.create_sheet("config"); c.append(["key", "value"])
         c.append(["self_owner", "zeek-zhao"])
         d = wb.create_sheet("readme"); d.append(["x"])
         wb.save(path)
@@ -175,7 +174,7 @@ class WritebackMachineColumnsTest(unittest.TestCase):
             wb = load_workbook(xlsx)
             h = [c.value for c in wb["repos"][1]]
             self.assertEqual("image", h[-1])  # 表头纯 image（重读可精确匹配）
-            img = [c.value for c in wb["repos"][3]][-1]
+            img = [c.value for c in wb["repos"][2]][-1]
             self.assertTrue(img)  # image 有派生值
             self.assertNotIn("仓库大小(MB)", h)  # B20/R15：体积列已退役
             wb.close()

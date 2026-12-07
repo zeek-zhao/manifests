@@ -140,7 +140,12 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         rp, _pm, entry, tar_p = _pr.fetch_repo_tar(image, meta, repo, work=str(work),
                                                    out_dir=str(landing))
         if tar_p is None:
-            gates.append(_gate("G1 层拉取与落位", False, "首跑不应 SKIP_RESTORE（落位目录应为空）"))
+            # 增量命中（M32）：本地 projects/<rel> HEAD 与池清单一致属正常跳过
+            # （SC-R11-3 幂等第二次运行即走此分支）；仅首跑（landing 为空）却 SKIP 才算失败。
+            incr = (landing / "projects" / _pr._proj_rel(entry)).exists()
+            gates.append(_gate("G1 层拉取与落位", incr,
+                               "SKIP_RESTORE 命中（增量跳过：本地 HEAD 与池清单一致）" if incr
+                               else "首跑不应 SKIP_RESTORE（落位目录应为空）"))
             return gates
         # 池 tar 落到 landing/<entry.path>：G4 幂等重跑依赖它做 sha256 比对后 SKIP_RESTORE
         keep = landing / str(entry.get("path") or "")
