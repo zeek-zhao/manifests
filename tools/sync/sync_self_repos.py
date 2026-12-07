@@ -108,7 +108,9 @@ def main() -> int:
 
     cfg_ws = wb["config"]
     self_owner = ""
-    for row in cfg_ws.iter_rows(min_row=3, values_only=True):  # 三行结构（TSK-009）：1 表头/2 说明/3 数据
+    # B21/F-84：config 表现为两段结构（1 表头/2 起数据，说明在独立列）——旧 min_row=3
+    # 会跳过 row2 的 self_owner（CI 实证「config.self_owner missing」rc=2）。
+    for row in cfg_ws.iter_rows(min_row=2, values_only=True):
         if row and str(row[0]).strip() == "self_owner":
             self_owner = str(row[1]).strip() if row[1] else ""
             break

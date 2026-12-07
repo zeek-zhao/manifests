@@ -5050,6 +5050,17 @@ def then_b21_paths(ctx):
     src_a = (_B21_TOOLS / "sync" / "autofill_repos.py").read_text(encoding="utf-8")
     src_s = (_B21_TOOLS / "sync" / "sync_self_repos.py").read_text(encoding="utf-8")
     assert "工作簿不存在" in src_s and "工作簿不存在" in src_a, "缺文件领域错误缺失"
+    # B21/F-84：config 表 self_owner 必须从 row2 起可读（min_row=3 曾跳过致 CI rc=2）
+    assert "min_row=2" in src_s, "sync_self_repos 未按 row2 起读 config 表（F-84）"
+    import openpyxl
+    cfg = openpyxl.load_workbook(wb, read_only=True)["config"]
+    owner = ""
+    for row in cfg.iter_rows(min_row=2, values_only=True):
+        if row and str(row[0] or "").strip() == "self_owner":
+            owner = str(row[1] or "").strip()
+            break
+    assert owner, "工作簿 config 表缺 self_owner（F-84）"
+    assert "/" not in owner, "self_owner 应为裸 owner 名"
 
 
 @step("when", r"读取仓库工作簿 repos 表头")
