@@ -4492,3 +4492,109 @@ def then_b20_precheck(ctx):
     assert not hasattr(m, "precheck_disk_space"), "体积估算预检应已删除（B20/R01）"
     assert not hasattr(m, "UNKNOWN_REPO_MB"), "500MB 兜底应已删除"
     assert "500" not in src.replace("500MB/仓", ""), "源码仍残留 500MB 兜底语义"
+
+
+# ---------- B20/B2 R09 桶级事务 ----------
+
+def _r09_setup(ctx):
+    import tempfile as _tf
+    from pathlib import Path as _P
+    root = _P(_tf.mkdtemp(prefix="r09-"))
+    ctx["r09_root"] = str(root)
+    ctx["r09_plan"] = {"images": {"tools": ["o/a.git", "o/b.git"]},
+                       "need_key": False, "image_digest": {"tools": "d9"}}
+    ctx["r09_state"] = {}
+    ctx["r09_calls"] = []
+
+
+@step("given", r"R09 落位目录与单桶计划 (\d+) 仓")
+def given_r09(ctx, n):
+    _r09_setup(ctx)
+    assert len(ctx["r09_plan"]["images"]["tools"]) == int(n)
+
+
+@step("when", r"R09 执行落位 (\d+) 仓 且 清单记 (\d+) 仓")
+def when_r09_apply(ctx, landed, recorded):
+    from pathlib import Path as _P
+    from pool_orchestrator import apply_cached
+    names = ctx["r09_plan"]["images"]["tools"][: int(landed)]
+
+    def _exec(image, todo, need_key):
+        ctx["r09_calls"].append((image, list(todo)))
+        mm = _P(ctx["r09_root"]) / "mirror-manifest.txt"
+        with mm.open("a", encoding="utf-8") as f:
+            for o in names:
+                f.write("%s\t%s\t%s\n" % (o, "projects/" + o, "0" * 40))
+        # R09 桶级回执：池内容 = 计划全集，落位 = names
+        ( _P(ctx["r09_root"]) / (".pool-bucket-%s.json" % image) ).write_text(
+            json.dumps({"image": image,
+                        "pool_origins": list(ctx["r09_plan"]["images"][image]),
+                        "landed": list(names), "failed": []},
+                       ensure_ascii=False), encoding="utf-8")
+
+    try:
+        ctx["r09_res"] = apply_cached(ctx["r09_plan"], _exec, ctx["r09_state"],
+                                      ctx["r09_root"])
+        ctx["r09_err"] = None
+    except Exception as exc:  # noqa: BLE001  领域错误由断言校验
+        ctx["r09_res"] = None
+        ctx["r09_err"] = exc
+
+
+@step("then", r"R09 桶记为完成 且 状态含 (\d+) 仓")
+def then_r09_ok(ctx, n):
+    assert ctx["r09_err"] is None, "全成不应报错: %r" % (ctx["r09_err"],)
+    assert ctx["r09_res"]["done"] == ["tools"], ctx["r09_res"]
+    origins = ctx["r09_state"]["tools"]["d9"]["origins"]
+    assert len(origins) == int(n), "状态应记 %s 仓: %s" % (n, origins)
+
+
+@step("then", r"R09 报桶级事务错误 且 状态只记已落位仓")
+def then_r09_partial(ctx):
+    from pool_registry import PoolError
+    assert isinstance(ctx["r09_err"], PoolError), "部分落位应抛 PoolError: %r" % (ctx["r09_err"],)
+    assert "R09" in str(ctx["r09_err"]), "错误须标注 R09 桶级事务: %s" % (ctx["r09_err"],)
+    entry = ctx["r09_state"]["tools"]["d9"]
+    assert entry.get("incomplete") is True, "未完成桶须打 incomplete 标记: %s" % (entry,)
+    assert entry["origins"] == ["o/a.git"], "状态只记已落位仓: %s" % (entry["origins"],)
+
+
+@step("when", r"R09 补落剩余仓并再执行一次")
+def when_r09_resume(ctx):
+    from pathlib import Path as _P
+    from pool_orchestrator import apply_cached
+    want = ctx["r09_plan"]["images"]["tools"]
+    ctx["r09_calls"].clear()
+    ctx["r09_second_err"] = None
+
+    def _exec(image, todo, need_key):
+        ctx["r09_calls"].append((image, list(todo)))
+        mm = _P(ctx["r09_root"]) / "mirror-manifest.txt"
+        landed_all = set(ctx["r09_state"].get("tools", {}).get("d9", {}).get("origins", []))
+        with mm.open("a", encoding="utf-8") as f:
+            for o in todo:
+                f.write("%s\t%s\t%s\n" % (o, "projects/" + o, "0" * 40))
+        landed_all |= set(todo)
+        ( _P(ctx["r09_root"]) / (".pool-bucket-%s.json" % image) ).write_text(
+            json.dumps({"image": image,
+                        "pool_origins": list(ctx["r09_plan"]["images"][image]),
+                        "landed": sorted(landed_all), "failed": []},
+                       ensure_ascii=False), encoding="utf-8")
+
+    try:
+        ctx["r09_res2"] = apply_cached(ctx["r09_plan"], _exec, ctx["r09_state"],
+                                       ctx["r09_root"])
+    except Exception as exc:  # noqa: BLE001
+        ctx["r09_res2"] = None
+        ctx["r09_second_err"] = exc
+    ctx["r09_want"] = want
+
+
+@step("then", r"R09 续跑只传缺失仓 且 桶最终完成")
+def then_r09_resume(ctx):
+    assert ctx["r09_second_err"] is None, "续跑应成功: %r" % (ctx["r09_second_err"],)
+    assert ctx["r09_calls"] == [("tools", ["o/b.git"])], \
+        "续跑只应传缺失仓: %s" % (ctx["r09_calls"],)
+    origins = set(ctx["r09_state"]["tools"]["d9"]["origins"])
+    assert origins == set(ctx["r09_want"]), "桶最终应记全: %s" % (origins,)
+    assert ctx["r09_res2"]["done"] == ["tools"], ctx["r09_res2"]

@@ -339,6 +339,25 @@ def _state_landed_origins(state: Dict, image: str, digest: str) -> set:
     return set(((state.get(image) or {}).get(digest) or {}).get("origins") or [])
 
 
+def _manifest_origins(landing_root: str):
+    """R09：mirror-manifest.txt 的 origin 集合；文件不存在返回 None（无真值可依）。"""
+    mm = Path(landing_root) / "mirror-manifest.txt"
+    if not mm.is_file():
+        return None
+    return _collect_landed(landing_root)
+
+
+def _bucket_report(landing_root: str, image: str):
+    """R09：读 pool_mirror 的桶级回执 .pool-bucket-<image>.json；缺失返回 None。"""
+    rp = Path(landing_root) / (".pool-bucket-%s.json" % image)
+    if not rp.is_file():
+        return None
+    try:
+        return json_load(str(rp))
+    except (OSError, ValueError):
+        return None
+
+
 def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], None],
                  state: Dict, landing_root: str) -> Dict:
     """B7-3：可重放/可续跑 apply。
@@ -358,11 +377,45 @@ def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], Non
             continue
         todo = sorted(want - have) or list(origins)
         executor(image, todo, need_key)
+        # B20/R09 桶级事务：以 pool_mirror 的桶级回执为真值——
+        # required = 计划仓 ∩ 池内容（构建侧 fetch 降级仓不在池内 → 只 WARN 不阻断）；
+        # 池内容在、落位不在 → 桶事务失败，状态只记已落位仓，重跑只补缺失。
+        report = _bucket_report(landing_root, image)
         entry = state.setdefault(image, {}).setdefault(
             dg, {"origins": [], "landed_at": ""})
-        for o in want:
+        if report:
+            pool = set(report.get("pool_origins") or [])
+            landed = set(report.get("landed") or []) & want
+            required = (want & pool) if pool else want
+            degraded = sorted(want - required)
+            if degraded:
+                entry["degraded"] = degraded
+                print("warn: 桶 %s 有 %d 仓不在池内（构建侧降级）仅提示：%s"
+                      % (image, len(degraded), degraded[:5]), file=sys.stderr)
+        else:
+            after = _manifest_origins(landing_root)
+            landed = (after & want) if after is not None else want
+            required = want
+            print("warn: 桶 %s 无桶级回执（executor 未提供），R09 强校验跳过，"
+                  "缺失仓按降级 WARN 处理" % image, file=sys.stderr)
+        for o in sorted(landed):
             if o not in entry["origins"]:
                 entry["origins"].append(o)
+        missing = sorted(required - landed)
+        if missing and not report:
+            # 无回执：仅提示（B17 语义——构建侧降级仓不阻断）
+            entry["degraded"] = sorted(set(entry.get("degraded") or []) | set(missing))
+            print("warn: 桶 %s 无回执且 %d 仓未落位（按降级处理）：%s"
+                  % (image, len(missing), missing[:5]), file=sys.stderr)
+            missing = []
+        if missing:
+            entry["incomplete"] = True
+            state_save(landing_root, state)
+            raise PoolError(
+                "桶 %s 未全成才写状态（R09 桶级事务）：%d/%d 仓未落位 %s——"
+                "已落位 %d 仓记入 .pool-state.json，重跑只补缺失仓"
+                % (image, len(missing), len(required), missing[:5], len(landed)))
+        entry.pop("incomplete", None)
         entry["landed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         state_save(landing_root, state)
         done.append(image)

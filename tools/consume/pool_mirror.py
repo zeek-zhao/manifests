@@ -523,6 +523,24 @@ def main(argv=None):
         print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
               % (xml_out, fetch_base))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
+        # B20/R09：桶级回执（orchestrator 据此判定「全成才算完成」）。
+        # pool_origins = 本桶池内容（构建侧降级仓不在其中 → 只 WARN 不阻断事务）。
+        _bucket_name = (args.image or (args.images or "").split(",")[0] or "pool").strip()
+        _report = {
+            "image": _bucket_name,
+            "pool_origins": sorted(by_origin),
+            "landed": sorted([r["origin"] for r in (done + reused) if r]),
+            "failed": sorted([f[0] for f in failed if f]),
+        }
+        try:
+            _rp = root / (".pool-bucket-%s.json" % _bucket_name)
+            _rp.write_text(json.dumps(_report, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+            print("桶回执 -> %s（池内 %d，落位 %d，失败 %d）"
+                  % (_rp, len(_report["pool_origins"]), len(_report["landed"]),
+                     len(_report["failed"])))
+        except OSError as exc:
+            print("warn: 桶回执写入失败（R09 强校验将跳过）：%s" % exc, file=sys.stderr)
         # B17/F-81h：解码类失败独立明细——dec-err.log 尾部随 MIRROR_SKIP 打出
         #（runner 沙箱 /tmp 不可回查，错误必须进 stdout 才可诊断）
         if _decode_fails:
