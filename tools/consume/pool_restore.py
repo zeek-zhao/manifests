@@ -238,6 +238,9 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=""):
             raise RuntimeError("blob 落盘失败（rename 重试后仍缺）: %s" % dest)
 
 
+_DECODE_LOCK = threading.Lock()  # F-81c：fd3 进程级唯一，并发 decode 会误关他人复用的 fd（Errno 9）
+
+
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
     """ctd-decoder：密文走 stdin，payload 走 fd3（imgcrypt main_unix.go payloadFD=3）。
 
@@ -266,26 +269,30 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
     if fd != 3:
         os.dup2(fd, 3)  # 保证 payload 恰好落在 fd3
         os.close(fd)
-    try:
-        with open(enc_blob, "rb") as fin, open(out_tar, "wb") as fout, \
-                open(str(Path(work) / "dec-err.log"), "wb") as ferr:
-            r = subprocess.run(
-                [decoder, "--decryption-keys-path", str(keys_dir)],
-                stdin=fin, stdout=fout, stderr=ferr,
-                pass_fds=(3,), cwd=str(work))
-        if r.returncode != 0:
-            raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
-                               % (r.returncode, Path(work) / "dec-err.log"))
-        # F-75/F-81b：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错。
-        # 解密输出=层 blob 原始形态：gzip(tar)（blob 上传形态）或明文 tar，两者均合法；
-        # ustar 校验只对非 gzip 产物执行，gzip 的 ustar 校验在 fetch_repo_tar gunzip 后做
-        # （runner 实锤：gzip 产物 offset257 随机字节被误判「魔数缺失」→6 仓误 SKIP）。
-        with open(out_tar, "rb") as _vh:
-            _vh_head = _vh.read(2)
-        if _vh_head != b"\x1f\x8b":
-            _verify_tar(out_tar, "解密产物")
-    finally:
-        os.close(3)
+    # F-81c：fd3 进程级唯一且 os.close(3) 可能误关并发线程此刻打开/复用的 fd
+    #（runner 实锤：jobs=4 时 tarfile.next Errno 9）——decode 段全程持全局锁串行化
+    #（decode 非瓶颈，网络下载才是）。
+    with _DECODE_LOCK:
+        try:
+            with open(enc_blob, "rb") as fin, open(out_tar, "wb") as fout, \
+                    open(str(Path(work) / "dec-err.log"), "wb") as ferr:
+                r = subprocess.run(
+                    [decoder, "--decryption-keys-path", str(keys_dir)],
+                    stdin=fin, stdout=fout, stderr=ferr,
+                    pass_fds=(3,), cwd=str(work))
+            if r.returncode != 0:
+                raise RuntimeError("ctd-decoder 退出码 %d（详见 %s）"
+                                   % (r.returncode, Path(work) / "dec-err.log"))
+            # F-75/F-81b：rc=0 但产物为垃圾（key 不匹配/层损坏）时 ctd-decoder 不报错。
+            # 解密输出=层 blob 原始形态：gzip(tar)（blob 上传形态）或明文 tar，两者均合法；
+            # ustar 校验只对非 gzip 产物执行，gzip 的 ustar 校验在 fetch_repo_tar gunzip 后做
+            # （runner 实锤：gzip 产物 offset257 随机字节被误判「魔数缺失」→41 仓误 SKIP）。
+            with open(out_tar, "rb") as _vh:
+                _vh_head = _vh.read(2)
+            if _vh_head != b"\x1f\x8b":
+                _verify_tar(out_tar, "解密产物")
+        finally:
+            os.close(3)
 
 
 def _verify_tar(path, what):
