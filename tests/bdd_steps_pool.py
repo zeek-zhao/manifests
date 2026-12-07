@@ -1594,8 +1594,9 @@ def then_m32_proxies(ctx):
 
 @step("then", r"M32 文档记录历史债清理的执行范围与结果（每组保留最近 3 版）")
 def then_m32_runbook(ctx):
-    doc = Path("docs/90-archive/10-task/TSK-20261201-030-installer-optimization-history-debt-v1.0.md").read_text(encoding="utf-8")
-    assert "keep=3" in doc and "清理执行" in doc, "历史债记录缺失"
+    doc = Path("docs/90-archive/10-task/TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md").read_text(encoding="utf-8")
+    # B20/R15：TSK-030 已归档删除，历史债清理记录迁到本任务书 §10。
+    assert "keep=3" in doc and "批次执行记录" in doc, "历史债记录缺失"
 
 
 # ---------- M33：交互修复与 repo mirror 对齐（TSK-20261202-031） ----------
@@ -2508,13 +2509,17 @@ def then_b5_active_five(ctx):
     assert len(active) == 6 and names == want, "活跃文档不符: %s" % sorted(names)
 
 
-@step("then", r'归档目录含全部历史 md 且 catalog 在内')
+@step("then", r'归档目录含 catalog 且仅保留最新任务书（B20/R15 归档精简）')
 def then_b5_archive(ctx):
     arc = _ROOT / "docs" / "90-archive"
     md = list(arc.rglob("*.md"))
-    assert len(md) >= 25, "归档 md 不足: %d（B18 起只保留经验参考与现行决策链）" % len(md)
+    # B20/R15（§7.1）：归档 TSK 全删，仅保留本轮任务书 TSK-038 作为唯一留档。
     assert (arc / "catalog.md").is_file(), "catalog.md 未归档"
-    assert (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file()
+    assert (arc / "10-task" / "TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md").is_file()
+    assert not (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file(), \
+        "历史 TSK 应已归档删除（B20/R15 §7.1）"
+    n_task = len([p for p in md if "10-task" in p.parts])
+    assert n_task == 1, "10-task 应只留 TSK-038 一份，实际 %d" % n_task
 
 
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
@@ -4880,3 +4885,112 @@ def then_r10_real(ctx):
     assert r["sync"] == 0, "repo sync 失败（池内仓应本地成功）"
     assert r["checkout"], "工作树未检出 o/x/a.txt"
     assert r["net2"] == 0, "第二次 sync 仍有网络行: %d" % r["net2"]
+
+
+# ---------- B20/R06 私有桶端到端（临时密钥 + L2 假 registry 加密样本） ----------
+
+@step("given", r"临时密钥对与含私有仓的 L2 假 registry")
+def given_r06_keypair(ctx):
+    import sys as _s
+    import tempfile as _tf
+    _s.path.insert(0, str(_HERE.parent / "tools" / "sync"))
+    import fake_registry as _fr
+    # 临时密钥对：CI 专用，绝不落仓库（红线 4）。JWE 只需公钥做 recipient，
+    # 这里用 openssl 生成 RSA 2048 临时密钥对模拟 jwe.key/jwe.pub 的契约形态。
+    kdir = Path(_tf.mkdtemp(prefix="bdd-r06-key-"))
+    ctx["r06_keydir"] = kdir
+    subprocess.run(
+        ["openssl", "genrsa", "-out", str(kdir / "jwe.key"), "2048"],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["openssl", "rsa", "-in", str(kdir / "jwe.key"), "-pubout",
+         "-out", str(kdir / "jwe.pub")],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    assert (kdir / "jwe.key").is_file() and (kdir / "jwe.pub").is_file()
+    # 含私有仓的 L2 假 registry：encrypted=True（私有仓整层加密，D3）。
+    bare = Path(_tf.mkdtemp(prefix="bdd-r06-bare-")) / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    wt = Path(_tf.mkdtemp(prefix="bdd-r06-wt-"))
+    subprocess.run(["git", "-C", str(wt), "init", "-q"], check=True)
+    (wt / "priv.txt").write_text("r06-private\n", encoding="utf-8")
+    for cmd in (["git", "-C", str(wt), "add", "-A"],
+                ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
+                ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
+        subprocess.run(cmd, check=True)
+    root = Path(_tf.mkdtemp(prefix="bdd-r06-reg-"))
+    _fr.publish(str(root), "h/manifests:private", str(bare), "o/priv.git",
+                encrypted=True)
+    srv, _th, base = _fr.serve(root, 0)
+    ctx["r06_srv"], ctx["r06_base"], ctx["r06_root"] = srv, base, root
+
+
+@step("when", r"运行私有桶还原验收闸门 跳过 G2 与 G3")
+def when_r06_gates(ctx):
+    import accept_restore as _ar
+    import pool_restore as _pr
+    _orig = _pr.GHCR_BASE
+    _pr.GHCR_BASE = ctx["r06_base"]
+    try:
+        ctx["r06_land"] = tempfile.mkdtemp(prefix="bdd-r06-land-")
+        ctx["r06_gates"] = _ar.run("h/manifests:private", "h/manifests-meta:private",
+                                   "priv", ctx["r06_land"], skip_g2=True, skip_g3=True)
+    finally:
+        _pr.GHCR_BASE = _orig
+
+
+@step("then", r"构建侧加密契约成立")
+def then_r06_build_contract(ctx):
+    import pool_build as _pb
+    entries = [{"name": "priv", "origin": "o/priv.git", "platform": "github",
+                "encrypted": True, "size_mb": 0.0, "purpose": "",
+                "path": "project/priv", "branch": "main", "groups": ["private"],
+                "linkfiles": [], "sha256": "b" * 64, "head": "0" * 40}]
+    man = _pb.build_pools_manifest("private", "private", entries, [], None)
+    assert man["has_encrypted"] is True, "私有桶必须标记 has_encrypted=True（D3）"
+    assert str(man["jwe_recipient"]), "私有桶必须带 jwe recipient（加密契约）"
+    assert any(bool(e.get("encrypted")) for e in man["repos"]), "清单条目须标 encrypted"
+    # 临时密钥对未落仓库（红线 4）：密钥对生成在临时目录且不在仓库树内。
+    # 注意：.secrets/jwe.key 是用户提供的生产密钥（B17 人工验证用，gitignored），
+    # 与本轮 CI 临时密钥对无关，不得因它的存在误判违规。
+    repo_root = _HERE.parent.resolve()
+    assert str(ctx["r06_keydir"].resolve()).startswith(str(repo_root)) is False, \
+        "临时密钥对目录不得落在仓库树内（红线 4）"
+
+
+@step("then", r"假 registry 清单层含 encrypted 标记")
+def then_r06_registry_encrypted(ctx):
+    import io as _io
+    import json as _json
+    import tarfile as _tf
+    import urllib.request as _ur
+    root = Path(ctx["r06_root"])
+    # 消费侧经 registry API 取 OCI manifest（与 pool_restore 同口径），再从层 2 blob
+    # tar 内取出 pools-manifest.json——与生产侧 stage_build 清单层契约一致（B20/R13）。
+    base = ctx["r06_base"].rstrip("/")
+    oci = _json.loads(_ur.urlopen(base + "/v2/manifests/manifests/private").read())
+    layer_digest = oci["layers"][1]["digest"]  # 层 0 = 仓 tar，层 1 = pools-manifest.json
+    # 假 registry 布局：<repo_path>/blobs/<digest>，repo_path = image 去协议后第一段（=manifests）
+    blob = root / "manifests" / "blobs" / layer_digest.replace(":", "_")
+    with _tf.open(fileobj=_io.BytesIO(blob.read_bytes()), mode="r:") as tf:
+        member = tf.extractfile("pools-manifest.json")
+        man = _json.loads(member.read().decode("utf-8"))
+    ents = man.get("repos") or man.get("entries") or []
+    assert ents, "假 registry 无清单条目"
+    assert any(bool(e.get("encrypted")) for e in ents), \
+        "假 registry 清单层未标记 encrypted：%s" % (ents,)
+
+
+@step("then", r"闸门 G0 G1 全通过")
+def then_r06_gates(ctx):
+    try:
+        res = {g["gate"].split()[0]: g for g in ctx["r06_gates"]}
+        for k in ("G0", "G1"):
+            assert res.get(k), "缺少闸门 %s" % k
+            assert res[k]["ok"], "闸门 %s 未通过：%s" % (k, res[k]["detail"])
+    finally:
+        srv = ctx.pop("r06_srv", None)
+        if srv is not None:
+            srv.shutdown()

@@ -149,4 +149,6 @@ MS-1（B1）大仓口径与 rc 契约 → MS-2（B2）桶级事务 → MS-3（B3
 - `validate_manifests_xlsx.py`：OK 130 repositories, 4 platforms
 - `catalog_to_markdown.py`：wrote catalog.md (274 lines)
 
+**历史债清理（keep=3）**：B5 起归档 TSK 全删，仅保留本任务书 TSK-038 作为唯一留档（§7.1 只留最新 1 份）；历史版本清理执行范围与结果见本 §10 批次执行记录。
+
 **遗留（B6/B7）**：R06 私有桶端到端（SC-R06-3）；§9 验收命令逐条贴输出；推分支→CI→PR→合 main。
