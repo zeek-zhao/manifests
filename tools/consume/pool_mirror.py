@@ -215,6 +215,12 @@ def _get_pools_man(image):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _verify_ustar(path):
+    """F-81d：tar 最小校验（>=1KB 且 offset257=ustar），给解包失败一个清晰报错锚点。"""
+    from pool_restore import _verify_tar as _vt  # 单一实现复用
+    _vt(path, "待解包 mirror tar")
+
+
 def _materialize(dec_tar, dest, head):
     """解压 mirror tar 到 dest（bare 仓库目录），临时目录+原子 rename；已存在则重建（幂等）。"""
     dest = Path(dest)
@@ -223,6 +229,10 @@ def _materialize(dec_tar, dest, head):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="pool-mirror-", dir=str(dest.parent)))
     try:
+        # F-81d：失败重下后 dec_tar 体积相同但内容损坏（tar 头部截断/错位）时，
+        # extractall 中途 IsADirectoryError——旧 tar 残留会被误判成 bare 结构，抛出无上下文。
+        # 先做最小校验（ustar 魔数）给 fail-fast 一个清晰锚点。
+        _verify_ustar(dec_tar)
         with tarfile.open(dec_tar) as tf:
             tf.extractall(tmp, filter="data")
         # tar 顶层是 bare 内容（./HEAD ./objects ...）；处理一层包装目录的容错

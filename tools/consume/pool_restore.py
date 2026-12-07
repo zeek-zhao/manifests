@@ -238,7 +238,14 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=""):
             raise RuntimeError("blob 落盘失败（rename 重试后仍缺）: %s" % dest)
 
 
-_DECODE_LOCK = threading.Lock()  # F-81c：fd3 进程级唯一，并发 decode 会误关他人复用的 fd（Errno 9）
+_DECODE_LOCK = threading.Lock()  # F-81c：decode 串行化（dup2 到 fd3 的竞态窗口）
+# F-81e：fd3 进程级常驻——进程启动即占住 fd3（/dev/null），decode 用 dup2 覆盖、用毕恢复，
+# 永不 close(3)。close(3) 会让 fd 编号复用误伤并发线程刚 open 的 fd（runner 实锤
+# Errno 9 RETRY/tarfile.next Errno 9/IsADirectoryError 三连）。
+_DEVNULL3 = os.open(os.devnull, os.O_RDONLY)
+if _DEVNULL3 != 3:
+    os.dup2(_DEVNULL3, 3)
+    os.close(_DEVNULL3)
 
 
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
@@ -266,9 +273,8 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
     shutil.copy(key_file, key_copy)
     os.chmod(key_copy, 0o600)  # B3.6：私钥副本 0600
     fd = os.open(payload_bin, os.O_RDONLY)
-    if fd != 3:
-        os.dup2(fd, 3)  # 保证 payload 恰好落在 fd3
-        os.close(fd)
+    os.dup2(fd, 3)  # F-81e：覆盖常驻 fd3（原 /dev/null），payload 恰好落在 fd3
+    os.close(fd)
     # F-81c：fd3 进程级唯一且 os.close(3) 可能误关并发线程此刻打开/复用的 fd
     #（runner 实锤：jobs=4 时 tarfile.next Errno 9）——decode 段全程持全局锁串行化
     #（decode 非瓶颈，网络下载才是）。
@@ -292,7 +298,7 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
             if _vh_head != b"\x1f\x8b":
                 _verify_tar(out_tar, "解密产物")
         finally:
-            os.close(3)
+            os.dup2(_DEVNULL3, 3)  # F-81e：恢复常驻 fd3，不 close（编号复用误伤并发 fd）
 
 
 def _verify_tar(path, what):
