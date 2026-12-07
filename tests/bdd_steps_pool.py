@@ -4831,12 +4831,15 @@ def given_r10_real(ctx):
     bare.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     wt = Path(_t.mkdtemp(prefix="bdd-r10-wt-"))
-    subprocess.run(["git", "-C", str(wt), "init", "-q"], check=True)
+    # F-83：CI 环境 git 默认分支可能为 master，必须显式 -b 指定与推送同一分支。
+    _br = "master"
+    subprocess.run(["git", "-C", str(wt), "init", "-q", "-b", _br], check=True)
     (wt / "a.txt").write_text("real\n", encoding="utf-8")
     for cmd in (["git", "-C", str(wt), "add", "-A"],
                 ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
                  "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
-                ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
+                ["git", "-C", str(wt), "push", "-q", str(bare),
+                 "HEAD:refs/heads/%s" % _br]):
         subprocess.run(cmd, check=True)
     head = subprocess.run(["git", "--git-dir", str(bare), "rev-parse", "HEAD"],
                           capture_output=True, text=True).stdout.strip()
@@ -4847,8 +4850,8 @@ def given_r10_real(ctx):
     (mdir / "default.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
         '  <remote name="pool" fetch="file://%s/.repo/project-objects/" />\n'
-        '  <project path="o/x" name="o/x.git" remote="pool" revision="refs/heads/main" />\n'
-        '</manifest>\n' % land, encoding="utf-8")
+        '  <project path="o/x" name="o/x.git" remote="pool" revision="refs/heads/%s" />\n'
+        '</manifest>\n' % (land, _br), encoding="utf-8")
     subprocess.run(["git", "-C", str(mdir), "init", "-q"], check=True)
     for cmd in (["git", "-C", str(mdir), "add", "-A"],
                 ["git", "-C", str(mdir), "-c", "user.name=zeek.zhao",
