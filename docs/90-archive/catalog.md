@@ -11,14 +11,14 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | project/OmniGame |   | public | Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow |
 | project/agent-harness |   | public |   |
 | todo/alpu |   | public | 未知（待补充）；待定 |
-| ai/ai-workflow | AI应用与工具 | private | bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集；bash+WSL 可组合脚本（提交/合入/评审流）；支撑个人日常开发流；本 manifests 工作流亦借鉴其模式 |
-| ai/meetnote | AI应用与工具 | private | 个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端）；Win/Linux/Android 客户端+Docker 后端；AI 应用组独立产品方向 |
-| project/ai-book | AI应用与工具 | private | 待核（上游未设描述；推断为 markdown 笔记/书稿类内容）；ai- 前缀系列仓之一；与 ai-mcp/ai-server/ai-tools 构成个人 AI 工作线 |
-| project/ai-docker | AI应用与工具 | public | 待核（推断为 Dockerfile/compose/构建脚本）；ai- 系列；为 ai-server 等提供容器环境，与 docker-sample 同属容器参考线 |
-| project/ai-mcp | AI应用与工具 | public | 待核（推断为 MCP server/client 示例与配置）；ai- 系列核心组件；与 ai-server 集成提供工具调用能力 |
-| project/ai-server | AI应用与工具 | private | 待核（推断为模型推理或 AI API 服务代码）；ai- 系列；部署依托 ai-docker 镜像 |
-| project/ai-tools | AI应用与工具 | private | 待核（推断为脚本/CLI 工具）；ai- 系列；服务个人 AI 工作流的支撑工具 |
-| sample/python-sample/src/ai-knowledge | AI应用与工具 | private | AI 知识整理示例工程（catalog 中挂 python-sample 子路径）；AI 主题笔记与示例；作为 python-sample 的 src/ai-knowledge 子路径挂载（catalog 唯一子路径检出先例） |
+| ai/ai-workflow | AI应用与工具 | private | bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集 |
+| ai/meetnote | AI应用与工具 | private | 个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端） |
+| project/ai-book | AI应用与工具 | private |   |
+| project/ai-docker | AI应用与工具 | public |   |
+| project/ai-mcp | AI应用与工具 | public |   |
+| project/ai-server | AI应用与工具 | private |   |
+| project/ai-tools | AI应用与工具 | private |   |
+| sample/python-sample/src/ai-knowledge | AI应用与工具 | private | AI 知识整理示例工程（catalog 中挂 python-sample 子路径） |
 | c++/CGraph | C++工具与桌面 | public | CGraph C++ DAG 任务流调度框架（ChunelFeng）；DAG/调度/算子；CThreadPool 同作者配套；c++ 组框架线 |
 | c++/CThreadPool | C++工具与桌面 | public | C++ 线程池实现（ChunelFeng）；线程池源码+示例；CGraph 底层配套；cpp-sample 进阶 |
 | log/EasyLogger | C++工具与桌面 | public | EasyLogger 轻量级 C 日志库（armink）；核心库+flash/文件插件；log 组 C 嵌入式线；与 spdlog（C++ 线）对照 |
@@ -26,22 +26,22 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | log/easyloggingpp | C++工具与桌面 | public | easylogging++ 单头 C++ 日志库；单头文件库；log 组 C++ 线（spdlog 竞品） |
 | log/spdlog | C++工具与桌面 | public | spdlog 高性能 C++ 日志库（事实标准之一）；header-only+fmt 集成；spdlog_demo 的依赖库；easyloggingpp 对照 |
 | log/spdlog_demo | C++工具与桌面 | public | spdlog 用法示例（Fibird）；示例代码；依赖 spdlog |
-| project/package-manager | C++工具与桌面 | private | Conan 包管理器 demo / 部署 / 笔记；Conan demo、私有源部署与使用笔记；支撑 qt-learn-code/cpp-sample 等 C++ 工程的依赖管理 |
+| project/package-manager | C++工具与桌面 | private | Conan 包管理器 demo / 部署 / 笔记 |
 | qt/DBoS-Desktop | C++工具与桌面 | public | 百问网基于 LVGL 的嵌入式桌面（DBoS）；桌面应用与主题；依赖 lv_100ask_modules；与 qt 组桌面 GUI 双路线对照 |
 | qt/QWidgetDemo | C++工具与桌面 | public | 刘典武（QtCoder）QWidget 控件示例大全；大量控件 demo（仪表盘/自定义控件等）；qt-learn-code 的进阶参考；qtkaifajingyan 为其经验文字版 |
-| qt/qt-learn-code | C++工具与桌面 | private | Qt 学习代码（聊天 / MDI / 事件系统等示例）；聊天室、MDI、事件系统等示例；进阶参考外部 QWidgetDemo；依赖管理见 package-manager |
+| qt/qt-learn-code | C++工具与桌面 | private | Qt 学习代码（聊天 / MDI / 事件系统等示例） |
 | qt/qtkaifajingyan | C++工具与桌面 | public | Qt 开发经验汇总（Qter 社区）；经验条目文档；配套 QWidgetDemo 实践 |
-| devops/orgflow-devops | DevOps与CI/CD | public | 企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus；Jenkins 编排+LDAP+Caddy+Nexus 引导配置；orgflow-jenkins 为其 Jenkins API 层；devops 杂项待并入 |
-| devops/orgflow-jenkins | DevOps与CI/CD | private | 组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排；API 封装与编排代码；orgflow-devops 体系的 Jenkins 组件深化；现行共享库见 jenkins-shared-library |
-| project/devops | DevOps与CI/CD | private | DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系）；shell 脚本与各类配置；待整理并入 orgflow 体系（orgflow-devops） |
-| project/jenkins | DevOps与CI/CD | private | Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库）；Docker Compose、JCasC 配置即代码、JJB 任务模板与共享库接入；共享库独立仓 jenkins-shared-library；orgflow-jenkins 为其 API 层演进版 |
-| project/jenkins-Shared-Library1 | DevOps与CI/CD | public | 旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library）；vars/ 与 src/ 的 Groovy 共享库代码（旧版）；现行版本为 zeek-zhao/jenkins-shared-library.git；devops/CI 线 |
-| sample/java-sample/src/jenkins-shared-library | DevOps与CI/CD | public | Jenkins 共享库（现行版本）；pipeline 公共函数与 vars；被 jenkins 部署工程引用；orgflow-jenkins 中演进；挂 java-sample 的 src 子路径 |
+| devops/orgflow-devops | DevOps与CI/CD | public | 企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus |
+| devops/orgflow-jenkins | DevOps与CI/CD | private | 组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排 |
+| project/devops | DevOps与CI/CD | private | DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系） |
+| project/jenkins | DevOps与CI/CD | private | Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库） |
+| project/jenkins-Shared-Library1 | DevOps与CI/CD | public | 旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library） |
+| sample/java-sample/src/jenkins-shared-library | DevOps与CI/CD | public | Jenkins 共享库（现行版本） |
 | tools/docker-compose | DevOps与CI/CD | public | 常用服务 docker-compose 编排合集（zhengqingya）；中间件与工具栈 compose 文件；tools 组；jenkins/nas-server 等自托管部署参考 |
 | log/rosconsole | ROS与机器人 | public | ROS1 日志子系统 rosconsole；日志库与配置；ROS 核心组件；输出可视化可接 rqt_plot |
 | log/rqt_plot | ROS与机器人 | public | ROS rqt 绘图插件；rqt 插件；ROS 生态；轻量曲线用 rqt_plot，重型分析用 PlotJuggler |
-| project/ROS-Academy-for-Beginners | ROS与机器人 | public | 中国大学MOOC《机器人操作系统入门》课程代码示例；课程各章节示例功能包与讲义配套源码（ROS1）；与《古月·ROS入门21讲》系列同属 ROS 入门教学线；自有副本对应上游 huchunxu 课程体系 |
-| project/ros_21_tutorials | ROS与机器人 | public | 《古月 · ROS入门21讲》课件&源码；21 讲课件与配套 ROS1 源码；外部上游 huchunxu/ros_21_tutorials.git 的自有副本；与 ROS-Academy-for-Beginners 同属 ROS 教学线 |
+| project/ROS-Academy-for-Beginners | ROS与机器人 | public | 中国大学MOOC《机器人操作系统入门》课程代码示例 |
+| project/ros_21_tutorials | ROS与机器人 | public | 《古月 · ROS入门21讲》课件&源码 |
 | robot/6-robot/wpb_cv | ROS与机器人 | public | WPB 机器视觉版教程配套；OpenCV 示例；wpb_home 系列视觉篇 |
 | robot/6-robot/wpb_home | ROS与机器人 | public | 轮式机器人 WPB-HOME 教程配套；导航/语音示例；wpr_simulation 环境配套 |
 | robot/6-robot/wpr_simulation | ROS与机器人 | public | 国内机器人课程仿真包（6-robot/wpr）；课堂仿真场景；6-robot 教程体系（wpb_home/wpb_cv 配套） |
@@ -54,8 +54,8 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | robot/apollo | ROS与机器人 | public | 百度 Apollo 自动驾驶开放平台；感知/规划/控制完整代码；robot 组自动驾驶线（autoware 对照）；仓库体积大，建议稀疏检出 |
 | robot/autoware | ROS与机器人 | public | Autoware.Universe 自动驾驶开源软件栈；完整 colcon 工作区；autoware2020-course 的主仓；apollo 对照线；体积大建议稀疏检出 |
 | robot/autoware2020-course | ROS与机器人 | public | Autoware 2020 课程练习（t-thanh）；课程练习代码；autoware 主仓的学习入口 |
-| robot/frobot | ROS与机器人 | private | 机器人项目；Python 机器人应用；与 ros 仓协作；机器人组学习线见外部 turtlebot3/autoware 系列 |
-| robot/ros | ROS与机器人 | private | ROS 项目代码；ROS1 项目实现；配套外部 ros_21_tutorials、ros_exploring 学习路线；与 frobot 协作 |
+| robot/frobot | ROS与机器人 | private | 机器人项目 |
+| robot/ros | ROS与机器人 | private | ROS 项目代码 |
 | robot/ros2/demos | ROS与机器人 | public | ROS2 官方演示包（demo_nodes 等）；cpp/py demo 节点；ROS2 入门（与 ros2/examples 并列）；ROS1→ROS2 迁移学习 |
 | robot/ros2/examples | ROS与机器人 | public | ROS2 官方示例集；client libraries 示例；ros2/demos 补充；ROS2 学习线 |
 | robot/ros_21_tutorials | ROS与机器人 | public | 古月《ROS 入门 21 讲》配套代码；21 讲示例；ros 学习路线第 1 环→ros_exploring 进阶；本仓 ros/ 为实践 |
@@ -72,21 +72,21 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | linux/yocto/poky | Yocto与嵌入式构建 | public | Yocto 官方构建系统 Poky（参考发行版）；bitbake+layers；自研 poky（Vela）与 yp-distro 的上游基座；meta-yocto 内置 |
 | linux/yocto/poky-contrib | Yocto与嵌入式构建 | public | Poky 贡献/CI 分支仓库；contrib 分支流；poky 的伴生仓（补丁/CI 状态） |
 | linux/yocto/yocto-docs | Yocto与嵌入式构建 | public | Yocto 官方文档源（yocto-docs）；文档树；poky 使用说明的官方来源 |
-| linux/yocto/yp-distro | Yocto与嵌入式构建 | public | Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。；dunfell/kirkstone/scarthgap/wrynose 多版本构建矩阵；基于外部 yoctoproject/poky；与自研 poky（Vela）互补 |
-| project/poky | Yocto与嵌入式构建 | private | Yocto/Poky 定制发行版（Vela，DISTRO=vela）；DISTRO=vela 定制层与配置；基于外部 yoctoproject/poky；与 yp-distro 多版本构建工程配套 |
+| linux/yocto/yp-distro | Yocto与嵌入式构建 | public | Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。 |
+| project/poky | Yocto与嵌入式构建 | private | Yocto/Poky 定制发行版（Vela，DISTRO=vela） |
 | rk/buildroot | Yocto与嵌入式构建 | public | Firefly RK Buildroot；board/config；kernel/u-boot 配套 |
-| project/FlexDev-Ent | 企业级项目 | private | 企业级研发效能平台（Vue3 + Go，五大领域整合）；Vue3+Go 五大领域整合（需求/开发/测试/发布/度量）；吸收 fron-backframe 及其重构工程经验的整合版 |
-| project/fron-backframe | 企业级项目 | private | GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发）；Go(Gin) 后端+Vue(Quasar) 前端全栈代码；上游为外部 gin-quasar-admin；fron-backframe-refactor 为其重构工程；经验沉淀入 FlexDev-Ent |
-| project/fron-backframe-refactor | 企业级项目 | private | fron-backframe 的可持续重构工程；重构代码、迁移与模块拆分方案；重构对象为 fron-backframe；产出方向为 FlexDev-Ent |
-| project/manifests | 元工具与工程流程 | public | repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单；catalogs/*.json 数据源、tools 生成器与校验、多维度 manifest XML 产物、AGENTS 与 docs 文档；引用全部其他仓库；与 Firefly rk/manifests 同类工程对照；各组检出总入口 |
-| project/wf4-selftest | 元工具与工程流程 | private | WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除）；仅自检用说明文件与流程痕迹，无产品代码；服务 jenkins/workflow 工程线验证；可随时删除 |
+| project/FlexDev-Ent | 企业级项目 | private | 企业级研发效能平台（Vue3 + Go，五大领域整合） |
+| project/fron-backframe | 企业级项目 | private | GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发） |
+| project/fron-backframe-refactor | 企业级项目 | private | fron-backframe 的可持续重构工程 |
+| project/manifests | 元工具与工程流程 | public | repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单 |
+| project/wf4-selftest | 元工具与工程流程 | private | WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除） |
 | tools/vim/PowerVim | 元工具与工程流程 | public | PowerVim 开箱即用 C++ Vim 配置（代码随想录作者）；.vimrc+插件；tools/vim 组（vim-fast/vim-galore-zh_cn 对照） |
 | tools/vim/vim-fast | 元工具与工程流程 | public | 开箱即用 Vim 配置（mirrorvim）；插件化配置；tools/vim 组（与 PowerVim、vim-galore-zh_cn 对照） |
 | tools/vim/vim-galore-zh_cn | 元工具与工程流程 | public | 《Vim Galore》中文翻译（wsdjeg）；译文；tools/vim 组理论篇（vim-fast/PowerVim 实践对照） |
-| blog/ai-obsidian | 博客与知识发布 | private | AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库；AI 辅助创作的 Obsidian 内容（ob-content）；下游 hexo-engine 消费构建，最终发布至 zeek-zhao.github.io；博客链路第 1 环 |
-| blog/hexo-engine | 博客与知识发布 | public | Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io；内容过滤、Hexo 构建与 CI 自动发布；上游 ai-obsidian；产物推送 zeek-zhao.github.io；博客链路第 2 环；PagePipe 为发布管道对照试验 |
-| blog/pagepipe | 博客与知识发布 | private | 静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路；GitHub Actions→Cloudflare Pages 管道配置；独立于博客主链路（ai-obsidian/hexo-engine/github.io）的对照试验 |
-| blog/zeek-zhao.github.io | 博客与知识发布 | public | 个人主页 / 博客产物仓库（Hexo 构建产物自动发布）；Hexo 构建产物（静态站点）；hexo-engine 自动发布目标；博客链路第 3 环 |
+| blog/ai-obsidian | 博客与知识发布 | private | AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库 |
+| blog/hexo-engine | 博客与知识发布 | public | Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io |
+| blog/pagepipe | 博客与知识发布 | private | 静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路 |
+| blog/zeek-zhao.github.io | 博客与知识发布 | public | 个人主页 / 博客产物仓库（Hexo 构建产物自动发布） |
 | c++/C-C- | 学习与示例 | public | C/C++ 面试与学习资料整理（tangtangcoding）；面试题/笔记；c++ 组学习线；LanguageLearning/cpp-sample 延伸 |
 | c++/bazel_examples | 学习与示例 | public | Bazel 官方示例仓（bazelbuild）；各语言 bazel 示例；quickstart-https.xml 示例引用本仓；与 CMake 线对照（构建系统双路线） |
 | c++/cmake-examples | 学习与示例 | public | CMake 教程示例（fatezrl）；分级示例工程；c++ 组构建线；examples_CMake 对照 |
@@ -96,28 +96,28 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | linux/kernel/linux-2.6.12 | 学习与示例 | public | Linux 2.6.12 内核源码（学习用经典版本）；完整内核树；kernel 学习线；与 linux0.11_note 衔接（0.11→2.6） |
 | openharmony/kernel_liteos_a_note | 学习与示例 | public | OpenHarmony LiteOS-A 内核注解（鸿蒙内核源码分析）；注解源码+分析文章；openharmony 组；与 openharmony-oer 教育资源互补 |
 | openharmony/openharmony-oer | 学习与示例 | public | 开放原子 OpenHarmony 开源教育轨资源；课程/实验资料；与 kernel_liteos_a_note 源码注解互补 |
-| sample/LanguageLearning | 学习与示例 | private | 各语言学习练习；各语言语法练习；sample 轨道母题（各 *-sample 分语言深入） |
-| sample/base-sample | 学习与示例 | private | base-sample；基础练习代码；sample 轨道；devbox 学习体系基础项 |
-| sample/cpp-sample | 学习与示例 | private | C++ 示例工程；C++ 练习与示例；sample 轨道；外部 c++ 组（CGraph/cmake-examples）为进阶参考 |
-| sample/database-sample | 学习与示例 | private | 数据库示例工程；常用数据库用法示例；sample 轨道；devbox 毕业项目延伸 |
-| sample/devbox | 学习与示例 | public | 十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0；Ubuntu 24.04 分层镜像+608 用例+9 毕业项目（C/C++ 等）；sample 系列（*-sample）为各轨道延伸；学习体系总入口 |
-| sample/docker-sample | 学习与示例 | private | Docker 示例工程；Dockerfile/compose 示例；sample 轨道；quickstart-zeek-zhao.xml 示例引用本仓；jenkins/devops 容器化基础 |
-| sample/go-sample | 学习与示例 | private | Go 示例工程；Go 基础示例；sample 轨道 |
-| sample/java-sample | 学习与示例 | private | Java 示例工程；Java 练习；jenkins-shared-library 挂其 src 子路径；sample 轨道 |
-| sample/obsidian-sample | 学习与示例 | public | Obsidian 插件示例工程；插件模板与示例代码；sample 学习轨道；与 obsidian 笔记库生态呼应 |
-| sample/product-sample | 学习与示例 | public | 产品示例工程；产品 idea 原型；sample 轨道；独立产品线（kuaidian/linkManager/WorthTrack）的孵化区 |
-| sample/python-sample | 学习与示例 | private | python-sample；Python 练习与示例；ai-knowledge 挂其 src/ai-knowledge 子路径；sample 轨道 |
-| sample/rust-sample | 学习与示例 | private | Rust 示例工程；Rust 基础示例；sample 轨道 |
-| sample/standard-version | 学习与示例 | private | standard-version 语义化版本管理演示；standard-version 提交规范与版本发布演示；sample 轨道；同一提交规范约束本 manifests 工程 |
-| sample/vue-sample | 学习与示例 | private | Vue 示例工程；Vue 基础与组件示例；sample 轨道；外部 vue 组生态（vxe-table 等）为进阶参考 |
+| sample/LanguageLearning | 学习与示例 | private | 各语言学习练习 |
+| sample/base-sample | 学习与示例 | private | base-sample |
+| sample/cpp-sample | 学习与示例 | private | C++ 示例工程 |
+| sample/database-sample | 学习与示例 | private | 数据库示例工程 |
+| sample/devbox | 学习与示例 | public | 十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0 |
+| sample/docker-sample | 学习与示例 | private | Docker 示例工程 |
+| sample/go-sample | 学习与示例 | private | Go 示例工程 |
+| sample/java-sample | 学习与示例 | private | Java 示例工程 |
+| sample/obsidian-sample | 学习与示例 | public | Obsidian 插件示例工程 |
+| sample/product-sample | 学习与示例 | public | 产品示例工程 |
+| sample/python-sample | 学习与示例 | private | python-sample |
+| sample/rust-sample | 学习与示例 | private | Rust 示例工程 |
+| sample/standard-version | 学习与示例 | private | standard-version 语义化版本管理演示 |
+| sample/vue-sample | 学习与示例 | private | Vue 示例工程 |
 | esp/ESP8266-Demos | 嵌入式与驱动 | public | ESP8266 SDK 示例集（AngelLiang）；WiFi/SDK demo；esp 组；与 gitee esp32 教程对照 |
 | esp/esp32_100ask_project | 嵌入式与驱动 | public | 百问网 ESP32 教程配套项目码；教程例程与工程模板；esp 组教程线；与 AngelLiang/ESP8266-Demos 对照（ESP 双平台） |
 | linux/driver/embed_linux_tutorial | 嵌入式与驱动 | public | 野火《嵌入式Linux驱动开发指南》配套示例代码；各章驱动示例；与 imx6ull_NoosProgramProject、stm32mp157-m4 构成教程线；linux-driver 的理论支撑 |
-| linux/driver/linux-driver | 嵌入式与驱动 | private | Linux 驱动开发练习与模板工程；驱动模板与字符/平台设备等练习代码；配套外部教程仓 embed_linux_tutorial、imx6ull_NoosProgramProject；linux 组主线 |
+| linux/driver/linux-driver | 嵌入式与驱动 | private | Linux 驱动开发练习与模板工程 |
 | linux/driver/stm32mp157-m4 | 嵌入式与驱动 | public | 百问网 STM32MP157 Cortex-M4 裸机例程；M4 裸机外设例程；STM32MP157 双核体系（Linux 侧构建见 Buildroot 教程） |
-| linux/free-rtos-demo | 嵌入式与驱动 | private | STM32F407 + FreeRTOS 模板工程与测试例程；STM32F407+FreeRTOS 模板与测试例程；与 src800-bootloader 同属嵌入式与驱动轨道 |
+| linux/free-rtos-demo | 嵌入式与驱动 | private | STM32F407 + FreeRTOS 模板工程与测试例程 |
 | linux/lv_100ask_modules | 嵌入式与驱动 | public | 百问网 LVGL 组件模块集；可复用 LVGL 控件/页面模块；与 DBoS-Desktop 同作者生态（嵌入式 GUI） |
-| project/src800-bootloader | 嵌入式与驱动 | private | SRC800 bootloader 项目；bootloader 固件代码；嵌入式与驱动轨道；与 free-rtos-demo 同组 |
+| project/src800-bootloader | 嵌入式与驱动 | private | SRC800 bootloader 项目 |
 | qemu/qemu | 嵌入式与驱动 | public | 百问网 QEMU 仿真环境工程；qemu 镜像与启动脚本；IMX6ULL 教程线（配合裸机/驱动仓库使用） |
 | raspberrypi/awesome-raspberrypipico | 嵌入式与驱动 | public | 树莓派 Pico（RP2040）资料汇总；教程/项目链接清单；与 pico-micropython 配套 |
 | raspberrypi/pico-micropython | 嵌入式与驱动 | public | 树莓派 Pico MicroPython 固件与示例；固件/示例；awesome 列表配套；Python 学习与嵌入式交叉点 |
@@ -127,16 +127,16 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | rk/kernel | 嵌入式与驱动 | public | Firefly RK Linux 内核；Rockchip 内核树；u-boot/buildroot 配套；驱动学习可参考（配合 linux-driver） |
 | rk/manifests | 嵌入式与驱动 | public | Firefly RK 多仓库 manifest（repo 清单）；default.xml 等清单；与本项目 manifests 工程同类（对照学习）；kernel/u-boot/buildroot 检出清单 |
 | rk/u-boot | 嵌入式与驱动 | public | Firefly RK 平台 U-Boot（板级定制）；Rockchip port；Firefly RK 三件套之一（kernel/buildroot/manifests） |
-| app/kuaidian | 独立产品与应用 | private | 筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发）；原生小程序+微信云开发；独立产品与应用组 |
-| app/link-manager | 独立产品与应用 | private | 本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签；Chrome 侧边栏扩展代码；独立产品与应用组 |
-| app/worth-track | 独立产品与应用 | public | Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储；Flutter 跨端代码，数据 100% 本地存储；独立产品与应用组 |
-| project/tabharbor | 独立产品与应用 | public | TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环；MV3 扩展源码（service worker/popup/options）与 TDD+BDD 测试闭环；独立浏览器工具产品线；无仓库间依赖 |
-| project/obsidian | 笔记与知识库 | private | Obsidian 笔记库（obsidian / markdown 双分支挂载）；笔记库正文；attachments 附件库经 linkfile 挂载；同仓 markdown 分支另行挂载 obsidian-md 行 |
-| project/obsidian/attachments | 笔记与知识库 | public | Obsidian 笔记附件库（图片等静态资源）；图片等附件资源；被 obsidian 经 linkfile 引用（唯一 linkfiles 使用行） |
-| ops/srvkit | 运维与监控 | private | Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase；Ansible playbook 与巡检报告；ops 运维线，与 PromWatch/nas-server 互补 |
-| project/PromWatch | 运维与监控 | private | Prometheus + Grafana + Uptime Kuma 监控栈部署文档；Prometheus+Grafana+Uptime Kuma 部署配置与文档；服务 nas-server 等自托管服务的可观测性需求 |
-| project/backup | 运维与监控 | private | 待核（推断为配置文件/数据快照）；ops 线；与 devbox（个人环境定义）互补 |
-| project/nas-server | 运维与监控 | private | SWD NAS 服务平台文档中心；NAS 部署、服务规划与运维文档；与 PromWatch 监控栈、srvkit 巡检工具配套构成运维线 |
+| app/kuaidian | 独立产品与应用 | private | 筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发） |
+| app/link-manager | 独立产品与应用 | private | 本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签 |
+| app/worth-track | 独立产品与应用 | public | Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储 |
+| project/tabharbor | 独立产品与应用 | public | TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环 |
+| project/obsidian | 笔记与知识库 | private | Obsidian 笔记库（obsidian / markdown 双分支挂载） |
+| project/obsidian/attachments | 笔记与知识库 | public | Obsidian 笔记附件库（图片等静态资源） |
+| ops/srvkit | 运维与监控 | private | Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase |
+| project/PromWatch | 运维与监控 | private | Prometheus + Grafana + Uptime Kuma 监控栈部署文档 |
+| project/backup | 运维与监控 | private |   |
+| project/nas-server | 运维与监控 | private | SWD NAS 服务平台文档中心 |
 
 ## 清单明细 (130)
 
