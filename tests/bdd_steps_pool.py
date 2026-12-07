@@ -5095,3 +5095,18 @@ def then_b21_stats(ctx):
     assert all("size_MB" not in h for h in st.DOCS)
     assert "AUX_TOP_HEAD" not in src and "Top15" not in src
     assert "generate 3 native charts" in src
+
+
+@step("when", r"以 ci tag 与正式 tag 解析推送引用")
+def when_b21_refs(ctx):
+    import pool_build as _pb
+    base = _pb.tags_for("private", "x")
+    ctx["b21_refs"] = (_pb.resolve_refs(dict(base), "ci123456"), _pb.resolve_refs(dict(base), "20261207"))
+
+
+@step("then", r"ci tag 的固定引用为空 且 正式 tag 保留固定引用")
+def then_b21_refs(ctx):
+    ci, prod = ctx["b21_refs"]
+    assert ci["pool_stable"] is None and ci["meta_stable"] is None
+    assert prod["pool_stable"] and prod["meta_stable"]
+    assert prod["pool_stable"].endswith(":private")

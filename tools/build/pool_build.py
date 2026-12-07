@@ -928,6 +928,19 @@ def tags_for(group, date_tag):
     }
 
 
+def resolve_refs(refs, tag):
+    """B21/R06：ci 临时 tag 不覆盖生产固定 tag。
+
+    ci 产物用临时 JWE 公钥加密（pool-e2e full）——若同步到 rolling tag，
+    生产私钥将无法解密被污染的固定 tag（20261207 private 实证：
+    rolling private 被 ci794139 临时产物覆盖、private-meta 缺失，消费端全量 404）。
+    """
+    if str(tag).startswith("ci"):
+        print("B21/R06：ci 临时 tag %s——跳过固定 tag 同步（pool_stable/meta_stable 不覆盖）" % tag)
+        return dict(refs, pool_stable=None, meta_stable=None)
+    return refs
+
+
 def tags_to_prune(all_tags, group, keep=3):
     """保留策略：固定 tag 永不删；每组只保留最近 keep 个日期（池与 meta 同步）。
 
@@ -982,7 +995,7 @@ def main(argv=None):
     assert_big_bucket(dim, entries)
     if not entries and args.stage in ("all", "fetch", "build"):
         raise RuntimeError("%s %s 无条目" % ("image" if args.image else "组", dim))
-    refs = tags_for(dim, args.tag)
+    refs = resolve_refs(tags_for(dim, args.tag), args.tag)
     image = refs["pool_date"]
     stages = STAGES if args.stage == "all" else [s.strip() for s in args.stage.split(",")]
     for s in stages:

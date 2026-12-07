@@ -26,3 +26,8 @@
   场景: SC-R14-4 动态统计 size 口径退役
     当 审视 stats_report 实现
     那么 HEADERS 无 size_MB 且无 Top15 图表 且文档串为 3 图
+
+  @SC-R06-4
+  场景: SC-R06-4 ci 临时 tag 构建不覆盖生产固定 tag
+    当 以 ci tag 与正式 tag 解析推送引用
+    那么 ci tag 的固定引用为空 且 正式 tag 保留固定引用
