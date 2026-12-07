@@ -32,9 +32,16 @@ import pool_restore as _pr  # noqa: E402  B20/R13：模块级引用，便于 L2 
 
 
 def _repo_path(image):
-    """镜像引用 → registry 内 repo_path（与 fetch_repo_tar 同口径，去掉 host 段）。"""
+    """镜像引用 → registry 内 repo_path（与 fetch_repo_tar 同口径，去掉 host 段）。
+
+    B21/R14：裸桶名（如 manifests:tools）按 pool_config.OWNER 补全为 owner/manifests，
+    否则 token scope=repository:manifests:pull 被 ghcr 拒 400（G0 全红）。
+    """
     head = image.rsplit(":", 1)[0].replace("https://", "")
-    return head.split("/", 1)[1] if "/" in head else head
+    if "/" in head:
+        return head.split("/", 1)[1]
+    import pool_config as _pc
+    return "%s/%s" % (_pc.OWNER, head)
 
 
 def _gate(name, ok, detail=""):
@@ -62,7 +69,10 @@ def _norm_repo(raw):
     if "Cannot checkout" in s:
         s = s.split("Cannot checkout", 1)[1].strip()
     if s.startswith("Cannot fetch"):
-        s = s.split("Cannot fetch", 1)[1].strip()
+        # B21/R10 修复：`Cannot fetch <repo> from <url>` 的 repo 在首段而非末段——
+        # 首版取末段归一成 file:// 路径，与 landed 集合永远对不上，池外判定失真。
+        toks = [t for t in s.split() if "/" in t]
+        return toks[0].strip() if toks else ""
     s = s.rsplit(":", 1)[-1].strip() if s.count(":") and " " not in s.rsplit(":", 1)[-1] else s
     toks = [t for t in s.replace("(", " ").replace(")", " ").split() if "/" in t]
     return toks[-1] if toks else ""
@@ -102,6 +112,11 @@ def _landed_paths(landing):
     return names
 
 
+def _pool_miss(failing, landed):
+    """池内失败仓 = 失败集合 ∩ 落位集合；池外降级仓（清单引用但未入池）不阻断验收（B21/R10）。"""
+    return sorted(set(failing or []) & set(landed or []))
+
+
 def _network_line_count(log):
     """R11 幂等证据：统计第二次 sync 的网络下载行（应为 0）。"""
     n = 0
@@ -137,7 +152,11 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         # 返回的 tar_path 随之失效（首版踩坑：Errno 2 找不到 extracted/pools/...）。
         work = landing / ".accept-work"
         work.mkdir(parents=True, exist_ok=True)
-        rp, _pm, entry, tar_p = _pr.fetch_repo_tar(image, meta, repo, work=str(work),
+        # B21/R14：--repo 允许 origin（owner/repo.git）或纯名（vim-fast）；池清单 name=纯名
+        repo_key = repo.rsplit("/", 1)[-1]
+        if repo_key.endswith(".git"):
+            repo_key = repo_key[:-4]
+        rp, _pm, entry, tar_p = _pr.fetch_repo_tar(image, meta, repo_key, work=str(work),
                                                    out_dir=str(landing))
         if tar_p is None:
             # 增量命中（M32）：本地 projects/<rel> HEAD 与池清单一致属正常跳过
@@ -193,26 +212,29 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         # B17/F-80i 教训：--local-only 对 fresh workspace 是 no-op（要求 project 已检出过）。
         # 正确姿势=remotes 指向 file://<landing>/.repo/project-objects/ 后普通 sync：
         # 池内仓本地 fetch 秒级完成，池外降级仓失败走 WARN 容错（不阻断验收）。
+        landed = _landed_paths(landing)
         rc = subprocess.run(["repo", "sync", "-j4"], cwd=str(landing),
                             capture_output=True, text=True)
         log = (rc.stdout or "") + (rc.stderr or "")
         failing = _failing_repos(log)
-        external = [f for f in failing if f not in _landed_paths(landing)]
-        ok = rc.returncode == 0 or (not external and not failing)
-        gates.append(_gate("G3 检出", ok, "rc=%s 失败仓=%d（池外降级 %d）%s"
-                           % (rc.returncode, len(failing), len(external),
-                              ("；" + ",".join(failing[:3])) if failing else "")))
-        # G5（R11 幂等）：再 sync 一次必须 0 下载
+        pool_miss = _pool_miss(failing, landed)
+        ok = rc.returncode == 0 or not pool_miss
+        gates.append(_gate("G3 检出", ok, "rc=%s 失败仓=%d（池外降级 %d，池内失败 %d）%s"
+                           % (rc.returncode, len(failing), len(failing) - len(pool_miss),
+                              len(pool_miss), ("；" + ",".join(pool_miss[:3])) if pool_miss else "")))
+        # G5（R11 幂等）：再 sync 一次必须 0 下载（池外降级仓的持续失败不算下载）
         rc2 = subprocess.run(["repo", "sync", "-j4"], cwd=str(landing),
                              capture_output=True, text=True)
         log2 = (rc2.stdout or "") + (rc2.stderr or "")
         n2 = _network_line_count(log2)
-        gates.append(_gate("G5 幂等 0 下载", rc2.returncode == 0 and n2 == 0,
+        ok5 = n2 == 0 and (rc2.returncode == 0
+                           or not _pool_miss(_failing_repos(log2), landed))
+        gates.append(_gate("G5 幂等 0 下载", ok5,
                            "第二次 sync rc=%s 网络行=%d" % (rc2.returncode, n2)))
 
     # G4 幂等
     try:
-        _rp, _pm, _e, tar2 = _pr.fetch_repo_tar(image, meta, repo, out_dir=str(landing))
+        _rp, _pm, _e, tar2 = _pr.fetch_repo_tar(image, meta, repo_key, out_dir=str(landing))
         head2 = subprocess.run(["git", "--git-dir", str(dest), "rev-parse", "HEAD"],
                                capture_output=True, text=True).stdout.strip()
         gates.append(_gate("G4 幂等重跑", tar2 is None and head2 == head1,
