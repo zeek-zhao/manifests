@@ -44,6 +44,16 @@ def _layer_blob(root, repo_path, payload):
             "size": len(payload)}
 
 
+STATS = {"blobs": 0, "manifests": 0, "blob_sizes": []}
+
+
+def reset_stats():
+    """B20/R11 幂等证据：清零请求计数，用于断言第二次还原零 blob 请求。"""
+    STATS["blobs"] = 0
+    STATS["manifests"] = 0
+    STATS["blob_sizes"] = []
+
+
 def publish(root, image, repo_dir, origin, head=None, encrypted=False, extra_repos=None):
     """把本地裸仓打成「池镜像」写入假 registry；返回 (image, digest)。"""
     root = Path(root)
@@ -123,6 +133,16 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if "/blobs/" in path:
+            STATS["blobs"] += 1
+            try:
+                _rp, _dg = path[len("/v2/"):].split("/blobs/", 1)
+                _f = Path(self.root) / _rp / "blobs" / _dg.replace(":", "_")
+                STATS["blob_sizes"].append(_f.stat().st_size)
+            except (OSError, ValueError):
+                STATS["blob_sizes"].append(-1)
+        elif "/manifests/" in path:
+            STATS["manifests"] += 1
         root = Path(self.root)
         if path == "/token":
             return self._send(200, json.dumps({"token": "fake"}).encode(),

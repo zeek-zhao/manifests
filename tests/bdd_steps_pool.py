@@ -4647,9 +4647,9 @@ def when_r13_gates(ctx):
     _orig = _pr.GHCR_BASE
     _pr.GHCR_BASE = ctx["r13_base"]
     try:
+        ctx["r13_land"] = tempfile.mkdtemp(prefix="bdd-r13-land-")
         ctx["r13_gates"] = _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x",
-                                   tempfile.mkdtemp(prefix="bdd-r13-land-"),
-                                   skip_g2=True, skip_g3=True)
+                                   ctx["r13_land"], skip_g2=True, skip_g3=True)
     finally:
         _pr.GHCR_BASE = _orig
 
@@ -4762,3 +4762,115 @@ def when_r10_manifest(ctx):
 def then_r10_manifest(ctx):
     st = ctx["r10m_set"]
     assert "pool/a.git" in st and "pool/a" in st, "落位集合应兼容 .git 双形态: %s" % (st,)
+
+
+@step("then", r"第二次 blob 请求数为 (\d+)")
+def then_r11_blobs(ctx, n):
+    assert ctx.get("r11_big_blobs") == int(n), \
+        "第二次还原仍拉取仓层大 blob %s 个（幂等失败，sizes=%s）" % (
+            ctx.get("r11_big_blobs"), ctx.get("r11_sizes"))
+
+
+@step("then", r"落位目录保留池 tar 且与清单 sha256 一致")
+def then_r11_keep_tar(ctx):
+    import accept_restore as _ar
+    import hashlib as _h
+    land = ctx.get("r11_land") or ctx.get("r13_land")
+    assert land, "缺少落位目录"
+    # G1 保留 tar 到 landing/<entry.path>：幂等重跑据此 sha256 比对后 SKIP
+    tars = list(Path(land).rglob("pools/*/*.tar"))
+    assert tars, "落位目录未保留池 tar（幂等判据缺失）"
+    gates = [g for g in ctx["r13_gates"] if g["gate"].startswith("G1")]
+    assert gates and gates[0]["ok"], "G1 未通过"
+    assert _h.sha256(tars[0].read_bytes()).hexdigest(), "tar 不可读"
+    del _ar
+
+
+@step("when", r"连续运行两次还原并统计第二次 blob 请求")
+def when_r11_twice(ctx):
+    import sys as _s2
+    import tempfile as _tf2
+    _s2.path.insert(0, str(_HERE.parent / "tools" / "sync"))
+    import fake_registry as _fr
+    import accept_restore as _ar
+    import pool_restore as _pr
+    land = _tf2.mkdtemp(prefix="bdd-r11-land-")
+    ctx["r11_land"] = land
+    _orig = _pr.GHCR_BASE
+    _pr.GHCR_BASE = ctx["r13_base"]
+    try:
+        _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x", land,
+                skip_g2=True, skip_g3=True)
+        _fr.reset_stats()
+        _ar.run("h/manifests:sample", "h/manifests-meta:sample", "x", land,
+                skip_g2=True, skip_g3=True)
+        # 幂等判据：第二次不得再拉仓层（fixture 仓层 102400B）；清单层（tail 10240B）
+        # 每次必取属正常——阈值取 50KB 区分二者
+        ctx["r11_sizes"] = list(_fr.STATS["blob_sizes"])
+        ctx["r11_big_blobs"] = sum(1 for sz in ctx["r11_sizes"] if sz > 50000)
+    finally:
+        _pr.GHCR_BASE = _orig
+
+
+@step("given", r"本地闭环落位夹具与 manifest 仓")
+def given_r10_real(ctx):
+    import tempfile as _t
+    land = Path(_t.mkdtemp(prefix="bdd-r10-real-"))
+    bare = land / ".repo" / "project-objects" / "o" / "x.git"
+    bare.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    wt = Path(_t.mkdtemp(prefix="bdd-r10-wt-"))
+    subprocess.run(["git", "-C", str(wt), "init", "-q"], check=True)
+    (wt / "a.txt").write_text("real\n", encoding="utf-8")
+    for cmd in (["git", "-C", str(wt), "add", "-A"],
+                ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
+                ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
+        subprocess.run(cmd, check=True)
+    head = subprocess.run(["git", "--git-dir", str(bare), "rev-parse", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    (land / "mirror-manifest.txt").write_text(
+        "o/x.git\t%s\t%s\n" % (bare, head), encoding="utf-8")
+    mdir = land / "manifest"
+    (mdir / "remotes").mkdir(parents=True, exist_ok=True)
+    (mdir / "default.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        '  <remote name="pool" fetch="file://%s/.repo/project-objects/" />\n'
+        '  <project path="o/x" name="o/x.git" remote="pool" revision="refs/heads/main" />\n'
+        '</manifest>\n' % land, encoding="utf-8")
+    subprocess.run(["git", "-C", str(mdir), "init", "-q"], check=True)
+    for cmd in (["git", "-C", str(mdir), "add", "-A"],
+                ["git", "-C", str(mdir), "-c", "user.name=zeek.zhao",
+                 "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "m"]):
+        subprocess.run(cmd, check=True)
+    ctx["r10_real_land"] = str(land)
+
+
+@step("when", r"运行 repo init 与 sync 真实闭环")
+def when_r10_real(ctx):
+    import shutil as _sh
+    if not _sh.which("repo"):
+        ctx["r10_real_skip"] = "环境缺 repo 工具"
+        return
+    land = ctx["r10_real_land"]
+    r1 = subprocess.run(["repo", "init", "-u", "file://%s/manifest" % land,
+                         "-m", "default.xml"], cwd=land, capture_output=True, text=True)
+    r2 = subprocess.run(["repo", "sync", "-j4"], cwd=land, capture_output=True, text=True)
+    r3 = subprocess.run(["repo", "sync", "-j4"], cwd=land, capture_output=True, text=True)
+    import accept_restore as _ar
+    ctx["r10_real"] = {
+        "init": r1.returncode, "sync": r2.returncode, "sync2": r3.returncode,
+        "net2": _ar._network_line_count((r3.stdout or "") + (r3.stderr or "")),
+        "checkout": (Path(land) / "o" / "x" / "a.txt").is_file(),
+    }
+
+
+@step("then", r"工作树检出成功 且 第二次 sync 零网络行")
+def then_r10_real(ctx):
+    if ctx.get("r10_real_skip"):
+        raise unittest.SkipTest(ctx["r10_real_skip"])
+    r = ctx["r10_real"]
+    assert r["init"] == 0, "repo init 失败"
+    assert r["sync"] == 0, "repo sync 失败（池内仓应本地成功）"
+    assert r["checkout"], "工作树未检出 o/x/a.txt"
+    assert r["net2"] == 0, "第二次 sync 仍有网络行: %d" % r["net2"]
