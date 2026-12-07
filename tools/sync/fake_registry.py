@@ -64,6 +64,14 @@ def publish(root, image, repo_dir, origin, head=None, encrypted=False, extra_rep
         head = (repo_dir / "HEAD").read_text(encoding="utf-8").strip()
         if head.startswith("ref:"):
             ref = head.split(":", 1)[1].strip()
+            # F-83：CI 环境 git 默认分支可能为 master，裸仓 refs/heads/<branch> 必须真实存在，
+            # 否则 FileNotFoundError（假 registry 只是镜像发布器，不得假设分支名）。
+            rp = repo_dir / ref
+            if not rp.exists():
+                for _alt in ("refs/heads/master", "refs/heads/main"):
+                    if (repo_dir / _alt).exists():
+                        ref = _alt
+                        break
             head = (repo_dir / ref).read_text(encoding="utf-8").strip()
     import io
     # 1) 仓 tar（bare 本体，池内路径 pools/<group>/<纯名>.tar）

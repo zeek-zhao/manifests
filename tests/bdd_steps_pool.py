@@ -4841,6 +4841,10 @@ def given_r10_real(ctx):
                 ["git", "-C", str(wt), "push", "-q", str(bare),
                  "HEAD:refs/heads/%s" % _br]):
         subprocess.run(cmd, check=True)
+    # F-83b：裸仓 git init --bare 的 HEAD 默认指向 refs/heads/main，而实际推送分支是
+    # master → HEAD 悬空；rev-parse HEAD 与 fake_registry.publish 都会失配，先 symbolic-ref。
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD",
+                    "refs/heads/%s" % _br], check=True)
     head = subprocess.run(["git", "--git-dir", str(bare), "rev-parse", "HEAD"],
                           capture_output=True, text=True).stdout.strip()
     (land / "mirror-manifest.txt").write_text(
@@ -4916,13 +4920,19 @@ def given_r06_keypair(ctx):
     bare = Path(_tf.mkdtemp(prefix="bdd-r06-bare-")) / "bare.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     wt = Path(_tf.mkdtemp(prefix="bdd-r06-wt-"))
-    subprocess.run(["git", "-C", str(wt), "init", "-q"], check=True)
+    # F-83：CI 环境 git 默认分支可能为 master，必须显式 -b 指定与推送同一分支。
+    _br = "master"
+    subprocess.run(["git", "-C", str(wt), "init", "-q", "-b", _br], check=True)
     (wt / "priv.txt").write_text("r06-private\n", encoding="utf-8")
     for cmd in (["git", "-C", str(wt), "add", "-A"],
                 ["git", "-C", str(wt), "-c", "user.name=zeek.zhao",
                  "-c", "user.email=zeek.zhao@foxmail.com", "commit", "-q", "-m", "init"],
-                ["git", "-C", str(wt), "push", "-q", str(bare), "HEAD:refs/heads/main"]):
+                ["git", "-C", str(wt), "push", "-q", str(bare),
+                 "HEAD:refs/heads/%s" % _br]):
         subprocess.run(cmd, check=True)
+    # F-83b：同 R13——裸仓 HEAD 需 symbolic-ref 对到实际推送分支。
+    subprocess.run(["git", "--git-dir", str(bare), "symbolic-ref", "HEAD",
+                    "refs/heads/%s" % _br], check=True)
     root = Path(_tf.mkdtemp(prefix="bdd-r06-reg-"))
     _fr.publish(str(root), "h/manifests:private", str(bare), "o/priv.git",
                 encrypted=True)
@@ -4992,6 +5002,8 @@ def then_r06_gates(ctx):
         res = {g["gate"].split()[0]: g for g in ctx["r06_gates"]}
         for k in ("G0", "G1"):
             assert res.get(k), "缺少闸门 %s" % k
+            # F-83b：G1 的 want 是 entry.name（纯名 priv），不是 origin（o/priv.git）；
+            # 详情里的 HEAD= 字面量是假 registry 的占位，不得据此判失败。
             assert res[k]["ok"], "闸门 %s 未通过：%s" % (k, res[k]["detail"])
     finally:
         srv = ctx.pop("r06_srv", None)
