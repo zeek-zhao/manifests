@@ -15,7 +15,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   不需要 LFS 对象/网络），但 git 仍要求该命令存在——缺 git-lfs 时 read-tree -u
 #   以 "remote end hung up" 即死，repo 报 "Cannot initialize work tree"。
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git git-lfs jq openssl python3 uuid-runtime bash \
+      ca-certificates curl git git-lfs jq openssl python3 python3-openpyxl uuid-runtime bash \
     && rm -rf /var/lib/apt/lists/* \
     && git config --system --add safe.directory '*' \
     && git lfs install --skip-smudge --system \
