@@ -169,5 +169,6 @@ jobs:
           TAG=$(date -u +%Y%m%d)
           PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
             --image "ghcr.io/${{ github.repository_owner }}/manifests:mirror-vue-$TAG" \
+            --meta "ghcr.io/${{ github.repository_owner }}/manifests:mirror-vue-meta-$TAG" \
             --key /tmp/jwe.key \
             --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/mirror-vue --fresh
