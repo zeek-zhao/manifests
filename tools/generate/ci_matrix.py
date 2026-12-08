@@ -252,6 +252,10 @@ def main() -> int:
             tags = [t.strip() for t in os.environ.get("PUBLISHED_TAGS", "").split(",") if t.strip()]
         tagset = set(tags)
         imgs = _snapshot_images()
+        # 骨架/分桶发布：IMAGES env 限定本轮校验范围（未设则全量矩阵）
+        only = [t.strip() for t in os.environ.get("IMAGES", "").split(",") if t.strip()]
+        if only:
+            imgs = [i for i in imgs if i in only]
         enc_map = _snapshot_image_enc()
         missing_base, missing_meta = [], []
         for image in imgs:
