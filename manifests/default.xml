@@ -8,6 +8,7 @@
     <include name="include/group-esp.xml" />
     <include name="include/group-linux.xml" />
     <include name="include/group-log.xml" />
+    <include name="include/group-mirror-vue.xml" />
     <include name="include/group-openharmony.xml" />
     <include name="include/group-other.xml" />
     <include name="include/group-qt.xml" />

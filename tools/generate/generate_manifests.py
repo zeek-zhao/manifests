@@ -169,8 +169,11 @@ def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[s
             seen_path[path] = i + 1
         if matrix and image not in matrix:
             errors.append("row %d: image '%s' 不在构建矩阵" % (i + 1, image))
-        if private and image != IMAGE_PRIVATE:
-            errors.append("row %d: 私有仓 image 必须为 private，实际 %s" % (i + 1, image))
+        # feat/ci-seven-things：mirror-* 人工例外桶不受公私规则约束（同 big-* 语义）
+        is_mirror = image.startswith("mirror-")
+        if private and image != IMAGE_PRIVATE and not is_mirror:
+            errors.append("row %d: 私有仓 image 必须为 private（或 mirror-* 例外桶），实际 %s"
+                          % (i + 1, image))
         if not private and image == IMAGE_PRIVATE:
             errors.append("row %d: 公开仓 image 不得为 private：%s" % (i + 1, origin))
         # 每仓至少 1 组（derive_groups 保证 all-empty → other，此处防人工清空）
@@ -344,6 +347,8 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                 "purpose": cells["purpose"],
                 "仓库属性": cells["仓库属性"],
                 "标签分类": cells["标签分类"],
+                # feat/ci-seven-things：读入人工 image（mirror-* 例外桶在派生处判定保留）
+                "image": cells.get("image", ""),
                 "note": cells["note"],
                 "_row": row_no,
             })
@@ -360,7 +365,11 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
         # B7-1/D2：image 为纯机器列——无论 Excel 中该列被填了什么，一律用派生值覆盖，
         # 禁止人工修改（下次生成即纠正）。
         for r in repositories:
-            r["image"] = derive_image(r, self_owner)
+            _manual_img = str(r.get("image") or "").strip()
+            _derived = derive_image(r, self_owner)
+            # 用户裁定（feat/ci-seven-things）：人工填 mirror-* 前缀桶与 big-* 同为
+            # 人工例外桶，保留不覆盖——mirror 打包每仓只归一个桶，需要人工可指定。
+            r["image"] = _manual_img if _manual_img.startswith("mirror-") else _derived
             r["groups"] = derive_groups(r, self_owner)
         # B0.4 数据门禁：image 构建矩阵来自派生结果的唯一集合（D4：topic+other+private）。
         build_matrix = sorted({r["image"] for r in repositories})
@@ -538,8 +547,13 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         if owner in config.get("owners", {}):
             by_owner[owner].append(project)
         # D6/D12：组是选择单位，每个组一个 include 分片（default.xml 按所选组拼装）。
-        for g in (repo.get("groups") or []):
-            by_group[str(g).strip()].append(project)
+        # 用户裁定（feat/ci-seven-things）：mirror/docker 打包时每仓只能归一个组分片，
+        # 否则同一 path 在 default.xml 重复 → repo init fatal duplicate path。
+        # 分片归属取唯一 primary：image 为 mirror 前缀桶优先，否则取 groups 第一个。
+        _groups = [str(g).strip() for g in (repo.get("groups") or []) if str(g).strip()]
+        _bucket = str(repo.get("image") or "").strip()
+        primary = _bucket if _bucket.startswith("mirror") else (_groups[0] if _groups else "other")
+        by_group[primary].append(project)
 
     # B0.6：remotes 拆两版——public（https，拉源码）/ local（file:// mirror，D11 ②）。
     plan["manifests/remotes/remotes-public.xml"] = render_remotes(config)

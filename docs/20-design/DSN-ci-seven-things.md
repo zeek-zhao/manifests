@@ -64,3 +64,11 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
 公钥不打入 kit 镜像：bundle-build 通过 `/run/secrets/jwe-pub.pem` 运行时挂载并传
 `pool_build --jwe-pub`；restore 私有验证用 `/run/secrets/jwe-test-priv.pem` 临时密钥。
 避免镜像因密钥轮换频繁重建。
+
+## 附录：每仓单组分片规则（用户裁定 2026-12-09）
+
+- mirror/docker 打包时每个仓库只能归一个组分片；repo sync 组可多（groups_manual+zeek+other），但分片归属唯一。
+- 分片 primary 选择：Excel image 列为 `mirror-*` 人工例外桶时优先（与 big-* 同语义，派生不覆盖）；否则取 groups 第一个；全空归 other。
+- 数据门禁放宽：私有仓 image 允许 `mirror-*` 例外桶（原仅 private）。
+- 不存在的上游仓：行内备注后直接删除（当前已删 wsdjeg/vim-galore-zh_cn，上游 master 已消失）。
+- 试点：fron-backframe / fron-backframe-refactor 归 group-mirror-vue，129 仓全量 default.xml repo init+sync 通过。
