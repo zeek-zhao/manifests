@@ -108,6 +108,9 @@ jobs:
           TAG=$(date -u +%Y%m%d)
           ADDR=/run/containerd/containerd.sock
           ENC=/tmp/pool-ci-bin/ctr-enc
+          # genpayload_ci.go：genpayload 单文件随附到 imgcrypt 树（GENPAYLOAD_DIR 约定，
+          # go run 借树内 go.mod 解析 imgcrypt/typeurl 依赖）
+          cp tools/build/pool-tools/genpayload/main.go "$GENPAYLOAD_DIR/genpayload_ci.go"
           for img in ${IMAGES//,/ }; do
             # fetch,build,encrypt,push,meta 必须同一进程（fetch 记录的 sha256 在
             # entries 内存对象里传递，分次调用会丢——run 48121903563/48123941428 实证）
