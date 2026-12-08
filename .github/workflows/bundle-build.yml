@@ -86,7 +86,7 @@ jobs:
       IMAGES: ${{ inputs.build_images || 'tools,mirror-vue' }}
       GH_PAT: ${{ secrets.GH_PAT }}       # cred_ghcr_env_name 默认读 GH_PAT
       POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
-      GENPAYLOAD_DIR: /tmp/imgcrypt-src/imgcrypt  # genpayload go run 须在含 go.mod 的 imgcrypt 树内
+      GENPAYLOAD_DIR: /tmp/imgcrypt-src/imgcrypt/cmd# genpayload go run 须在含 go.mod 的 imgcrypt 树内
       SNAPSHOT: config/data/snapshot.json
     steps:
       - uses: actions/checkout@v4
