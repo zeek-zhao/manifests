@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 90
     env:
       IMAGES: ${{ inputs.build_images || 'tools,mirror-vue' }}
-      GH_TOKEN: ${{ secrets.GH_PAT }}       # 凭据只走环境变量（cred_ghcr_token）
+      GH_PAT: ${{ secrets.GH_PAT }}       # cred_ghcr_env_name 默认读 GH_PAT
       POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
       SNAPSHOT: config/data/snapshot.json
     steps:
