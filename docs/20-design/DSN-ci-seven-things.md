@@ -111,3 +111,11 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
   restore 凭据 GH_PAT / meta 显式 -meta-<date>。详见各 commit。
 - 批量扩展方式：workflow_dispatch inputs（sync_groups / build_images）逐桶放量，
   跑通即改默认值；解密校验需逐桶加对应还原步骤（私钥同一把）。
+
+### 第二批放量（run 48181187767，2026-12-09 07:10 一次全绿）
+- 默认桶扩至 6：ai,tools + esp/openharmony/raspberrypi/qt（build 同步扩），
+  restore-verify 改为 public 桶循环校验（tools,esp,openharmony,raspberrypi,qt）
+  + mirror-vue 解密校验保留。
+- 结果：三个 job 全 success，RESTORE_OK 14 条
+  （tools 5 / esp 2 / openharmony 2 / raspberrypi 1 / qt 2 / mirror-vue 解密 2）。
+- 累计覆盖：6/14 桶；待放量：log,vue,other,rk,linux,robot,zeek,private(39 仓加密大桶殿后)。
