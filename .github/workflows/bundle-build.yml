@@ -1,7 +1,7 @@
 # bundle-build.yml — 第2/3件事：同步 + 打包（GitHub 托管 runner 版骨架）
-#   sync  组（kit 容器）：repo 按 sync_groups（默认 ai,tools）一次同步——失败即红，
-#         上传 manifest+快照 artifact。
-#   build 组（ubuntu-latest 托管 runner）：按 build_images（默认 tools,mirror-vue）逐桶
+#   sync  组（kit 容器）：repo 按 sync_groups（默认 ai,tools + esp/openharmony/raspberrypi/qt
+#         四小桶）一次同步——失败即红，上传 manifest+快照 artifact。
+#   build 组（ubuntu-latest 托管 runner）：按 build_images（默认同上 6 桶）逐桶
 #         scan→encrypt→push→meta。ctr-enc/ctd-decoder/静态 ctr 由 tools/ci/setup-imgcrypt.sh
 #         随任务编译供给；containerd 用 runner 自带 docker 的 /run/containerd/containerd.sock。
 #         public 桶（tools）明文直发；private 桶（mirror-vue）用仓库内 config/keys/jwe.pub 加密。
@@ -14,16 +14,16 @@ on:
     inputs:
       sync_groups:
         description: "repo 同步组（逗号分隔）"
-        default: "ai,tools"
+        default: "ai,tools,esp,openharmony,raspberrypi,qt"
       build_images:
         description: "打包 image 桶（逗号分隔）"
-        default: "tools,mirror-vue"
+        default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt"
   schedule:
     - cron: "0 3 * * 1"  # 每周一 11:00 北京时间
   workflow_call:
     inputs:
-      sync_groups: { type: string, default: "ai,tools" }
-      build_images: { type: string, default: "tools,mirror-vue" }
+      sync_groups: { type: string, default: "ai,tools,esp,openharmony,raspberrypi,qt" }
+      build_images: { type: string, default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt" }
 
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
       - name: 组装 manifest 根并按组一次同步（失败即红）
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-          GROUPS: ${{ inputs.sync_groups || 'ai,tools' }}
+          GROUPS: ${{ inputs.sync_groups || 'ai,tools,esp,openharmony,raspberrypi,qt' }}
         run: |
           # 私有仓克隆需要 token：github.com 统一改写为 x-access-token 认证
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      IMAGES: ${{ inputs.build_images || 'tools,mirror-vue' }}
+      IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt' }}
       GH_PAT: ${{ secrets.GH_PAT }}       # cred_ghcr_env_name 默认读 GH_PAT
       POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
       GENPAYLOAD_DIR: /tmp/imgcrypt-src/imgcrypt/cmd  # genpayload go run 须在含 go.mod 的 imgcrypt 树内
@@ -156,12 +156,16 @@ jobs:
             echo "::warning::未配置 secret JWE_PRIVATE_PEM_B64，跳过 mirror-vue 解密校验"
           fi
 
-      - name: 还原校验（public 桶 tools，全量对账 RESTORE_OK）
+      - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK）
+        env:
+          RESTORE_IMAGES: "tools,esp,openharmony,raspberrypi,qt"
         run: |
           TAG=$(date -u +%Y%m%d)
-          PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
-            --image "ghcr.io/${{ github.repository_owner }}/manifests:tools-$TAG" \
-            --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/tools --fresh
+          for img in ${RESTORE_IMAGES//,/ }; do
+            PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
+              --image "ghcr.io/${{ github.repository_owner }}/manifests:$img-$TAG" \
+              --decoder /tmp/pool-ci-bin/ctd-decoder --out "restore/$img" --fresh
+          done
 
       - name: 解密校验（private 桶 mirror-vue，需私钥；未配置则跳过）
         if: env.KEY_SET == '1'
