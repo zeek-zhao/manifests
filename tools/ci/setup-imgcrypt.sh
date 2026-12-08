@@ -18,9 +18,12 @@ cd /tmp/imgcrypt-src
 if [ ! -d imgcrypt ]; then
   git clone --depth 1 --branch "$IMGCRYPT_VER" https://github.com/containerd/imgcrypt.git
 fi
-docker run --rm -v /tmp/imgcrypt-src:/src -w /src/imgcrypt golang:1.22 \
-  make bin/ctr bin/ctd-decoder
-cp bin/ctr "$OUT/ctr-enc"
+cd /tmp/imgcrypt-src/imgcrypt
+# v2.0.3 make 目标在 cmd/ go 工作区编译；直接 go build（-buildvcs=false 防 VCS stamp 报错）
+docker run --rm -v /tmp/imgcrypt-src:/src -w /src/imgcrypt golang:1.26 sh -c '
+  cd cmd && go build -buildvcs=false -o ../bin/ctr-enc ./ctr/ &&
+         go build -buildvcs=false -o ../bin/ctd-decoder ./ctd-decoder/'
+cp bin/ctr-enc "$OUT/ctr-enc"
 cp bin/ctd-decoder "$OUT/ctd-decoder"
 
 if [ ! -x "$OUT/ctr" ]; then
