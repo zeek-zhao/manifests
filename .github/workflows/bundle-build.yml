@@ -113,7 +113,7 @@ jobs:
             python3 tools/build/pool_build.py --stage all --image "$img" \
               --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" \
               --ctr-enc "$ENC" --address "$ADDR"
-            python3 tools/build/pool_scan.py --ctx out/pool --snapshot "$SNAPSHOT"
+            python3 tools/build/pool_scan.py --ctx "out/pool/$img" --snapshot "$SNAPSHOT"
             python3 tools/build/pool_cleanup.py after-build --image "$img"
           done
 
