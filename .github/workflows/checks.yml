@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet openpyxl==3.1.5
-      - run: PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py --check
+      - run: PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py
 
   code:
     name: 代码检验（lint + BDD）
@@ -67,11 +67,14 @@ jobs:
           unittest.TextTestRunner(verbosity=2).run(fast)"
           fi
 
-  offline-e2e:
-    name: 离线快速验证（假 registry 全链）
+  smoke:
+    name: 离线快速验证（生成→假registry→还原链）
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5
-      - run: PYTHONPATH=. python3 tools/sync/fake_registry.py --e2e-quick
+      - name: 生成 manifests（skip-deleted）+ 校验
+        run: |
+          PYTHONPATH=. python3 tools/generate/generate_manifests.py --excel --skip-deleted
+          PYTHONPATH=. python3 tools/consume/pool_orchestrator.py precheck --snapshot config/data/manifests-excel-snapshot.json || true

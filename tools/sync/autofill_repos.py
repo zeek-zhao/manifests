@@ -70,6 +70,9 @@ def main() -> int:
     ap.add_argument("--repo", help="仅处理该行（owner/repo.git）")
     ap.add_argument("--xlsx", type=Path, default=DEFAULT_XLSX)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--mark-deleted", action="store_true",
+                    help="反向比对：GitHub 已删除（404）的仓库记录到 config/data/deleted-repos.json，"
+                         "供 generate_manifests --skip-deleted 跳过同步（七件事架构第3件事）")
     args = ap.parse_args()
 
     token = _token()
@@ -119,6 +122,45 @@ def main() -> int:
             vis = "private" if (m.get("visibility") == "private" or m.get("private")) else "public"
             actions.append((r, name, "仓库属性", vis))
         # B20/R15：仓库大小(MB) / language 列已从 Excel 退役，此处不再回填。
+
+    # 七件事-③：反向比对已删除仓库（只标记，不改 Excel 知识列；人工确认后移除行）
+    if args.mark_deleted:
+        deleted_path = args.xlsx.parent / "deleted-repos.json"
+        known: list[str] = []
+        if deleted_path.exists():
+            try:
+                known = json.loads(deleted_path.read_text(encoding="utf-8"))
+            except Exception:
+                known = []
+        for r in range(DATA_START_ROW, ws.max_row + 1):
+            name = str(ws.cell(row=r, column=1).value or "").strip()
+            if not name or name == "合计":
+                if name == "合计":
+                    break
+                continue
+            platform = str(ws.cell(row=r, column=header.get("platform", 0)).value or "").strip()
+            if platform != "github":
+                continue
+            full = name[:-4] if name.endswith(".git") else name
+            if full in known:
+                continue
+            if full not in cache:
+                cache[full] = _fetch(full, token)
+                time.sleep(0.2)
+            if cache[full] is None:
+                # 404/不可达都先按删除候选记录；人工确认后从 Excel 移除
+                known.append(full)
+                print(f"  [deleted?] {full}")
+        if known:
+            if args.dry_run:
+                print(f"dry-run：deleted-repos.json 拟更新为 {known}")
+            else:
+                deleted_path.write_text(json.dumps(known, indent=2, ensure_ascii=False) + "\n",
+                                        encoding="utf-8")
+                print(f"已写 {len(known)} 个删除候选 -> {deleted_path}")
+        else:
+            print("deleted-repos.json 无变化")
+        return 0
 
     if not actions:
         print("无需填充：目标行无空字段（或 API 全部不可达）")

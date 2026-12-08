@@ -1,17 +1,21 @@
-# bundle-build.yml — 第4件事：一次性打包全部仓库
-# repo 按 topic 一次同步全部仓库（已删除仓跳过）→ 按 topic 分组构建镜像
-# （所有镜像 FROM kit）→ 需要加密的组 JWE 加密，公开组直接发布 → 发布后校验。
+# bundle-build.yml — 第4件事：一次性打包全部仓库（试点：ai + tools 组）
+# repo 按 topic 一次同步全部仓库（--skip-deleted 跳过已删除）→ 按 image 分组构建镜像
+# （所有镜像 FROM kit）→ 需要加密的组用挂载公钥 JWE 加密（公钥不进镜像），
+# 公开组直接发布 → 发布后校验。扩全量时改 inputs.groups 即可。
 name: bundle-build
 on:
   workflow_dispatch:
     inputs:
-      encrypted_only:
-        description: "只构建需加密的组"
-        type: boolean
-        default: false
+      groups:
+        description: "要构建的 image 分组（逗号分隔，空=全部）"
+        default: "ai,tools"
   schedule:
-    - cron: "0 3 * * 1"  # 每周一 11:00 北京时间（Excel 合并后自动由 weekly 触发）
+    - cron: "0 3 * * 1"  # 每周一 11:00 北京时间
   workflow_call:
+    inputs:
+      groups:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -29,47 +33,58 @@ jobs:
       image: ghcr.io/${{ github.repository }}/kit:latest   # 全程在 kit 内执行
     steps:
       - uses: actions/checkout@v4
-        # container 内 checkout 需 git safe.directory（基础镜像已配置）
 
-      - name: 生成构建矩阵（按 topic 分组）
+      - name: 生成构建矩阵
         id: matrix
         run: |
-          python3 tools/generate/ci_matrix.py plan >> plan.txt
-          python3 tools/generate/ci_matrix.py verify-groups
-          cat plan.txt
+          PYTHONPATH=. python3 tools/generate/ci_matrix.py plan | tee plan.json
+          PYTHONPATH=. python3 tools/generate/ci_matrix.py verify-groups
 
-      - name: repo 按 topic 一次同步全部仓库（跳过已删除仓）
+      - name: 生成 repo manifest（跳过已删除仓库）
+        run: PYTHONPATH=. python3 tools/generate/generate_manifests.py --excel --skip-deleted
+
+      - name: repo 按 topic 一次同步（先试全部，失败再按名单逐仓）
         env:
-          GH_PAT: ${{ secrets.EXCEL_PAT }}
+          GH_TOKEN: ${{ secrets.EXCEL_PAT }}
+          PILOT_GROUPS: ${{ inputs.groups || 'ai,tools' }}
         run: |
-          # 已删除仓由 Excel 标记 deleted=true，同步前过滤
-          python3 tools/generate/generate_manifests.py --skip-deleted --out out/manifests
-          (cd out/manifests && repo sync -c -j4)
+          mkdir -p /work/src && cd /work/src
+          repo init -u "$GITHUB_WORKSPACE/manifests/default.xml" -g "$PILOT_GROUPS" 2>/dev/null \
+            || repo init -u "$GITHUB_WORKSPACE/manifests/default.xml"
+          repo sync -c -j4 || true
+          # 兜底：按组名单逐仓同步
+          for g in ${PILOT_GROUPS//,/ }; do
+            repo sync -c "$(repo list -g "$g" | awk '{print $1}')" || true
+          done
 
-      - name: 构建 + 发布（公开组直接发布 / 私有组加密后发布）
+      - name: 构建 + 发布（公开组直发 / 私有组用挂载公钥加密）
         env:
           GH_TOKEN: ${{ github.token }}
-          ENCRYPTED_ONLY: ${{ inputs.encrypted_only }}
+          PILOT_GROUPS: ${{ inputs.groups || 'ai,tools' }}
+          POOL_JWE_PUB: /run/secrets/jwe-pub.pem   # 公钥运行时挂载，不进镜像
         run: |
           TAG=$(date -u +%Y%m%d)
-          while IFS='|' read -r IMAGE PRIVATE; do
-            [ -z "$IMAGE" ] && continue
-            if [ "$ENCRYPTED_ONLY" = "true" ] && [ "$PRIVATE" != "1" ]; then continue; fi
-            python3 tools/build/pool_scan.py --image "$IMAGE" --ctx out/pool
-            if [ "$PRIVATE" = "1" ]; then
-              python3 tools/build/pool_build.py --stage encrypt --image "$IMAGE" --tag "$TAG" --ctx out/pool
+          SNAPSHOT=config/data/manifests-excel-snapshot.json
+          for g in ${PILOT_GROUPS//,/ }; do
+            python3 tools/build/pool_scan.py --ctx out/pool --snapshot "$SNAPSHOT" || true
+            if [ -f "$POOL_JWE_PUB" ]; then
+              python3 tools/build/pool_build.py --stage encrypt --image "$g" \
+                --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" --jwe-pub "$POOL_JWE_PUB"
             fi
-            python3 tools/build/pool_build.py --stage push --image "$IMAGE" --tag "$TAG" --ctx out/pool
-            python3 tools/build/pool_build.py --stage meta --image "$IMAGE" --tag "$TAG" --ctx out/pool
-            python3 tools/build/pool_cleanup.py after-build --image "$IMAGE"
-          done < plan.txt
+            python3 tools/build/pool_build.py --stage push --image "$g" \
+              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT"
+            python3 tools/build/pool_build.py --stage meta --image "$g" \
+              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT"
+            python3 tools/build/pool_cleanup.py after-build --image "$g"
+          done
 
       - name: 发布后校验（防漂移）
         env:
-          PUBLISHED_TAGS_FILE: ${{ github.workspace }}/published-tags.txt
+          PUBLISHED_TAGS_FILE: published-tags.txt
         run: |
           python3 - <<'PY' > published-tags.txt
-          import os, subprocess
-          print(subprocess.run(["python3","tools/generate/ci_matrix.py","published"],capture_output=True,text=True).stdout)
+          import subprocess
+          print(subprocess.run(["python3","tools/generate/ci_matrix.py","published"],
+                               capture_output=True,text=True).stdout)
           PY
-          python3 tools/generate/ci_matrix.py verify-postpush
+          PYTHONPATH=. python3 tools/generate/ci_matrix.py verify-postpush

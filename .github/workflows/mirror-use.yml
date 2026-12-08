@@ -1,6 +1,6 @@
 # mirror-use.yml — 第7件事：mirror 日常使用与增量同步（CI 功能验证形态）
 # 用户本地日常执行；CI 只验证：本地 mirror 取码 / 同步上游最新 / 幂等放置
-# （多次同步选择不同仓时：目录存在不覆盖，不存在才放置）。
+# （多次同步选择不同子集时：目录存在不覆盖，不存在才放置）。
 name: mirror-use
 on:
   workflow_dispatch:
@@ -25,23 +25,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 准备本地 mirror（还原产物）
+      - name: 准备本地 mirror（还原产物，试点组）
         run: |
-          python3 tools/consume/pool_restore.py --mirror-dir /tmp/mirror --all-public
+          python3 tools/consume/pool_restore.py --image ai --out /tmp/mirror
+          python3 tools/consume/pool_restore.py --image tools --out /tmp/mirror
 
       - name: 首次放置（不存在才放）
-        run: python3 tools/consume/pool_mirror.py place --from /tmp/mirror --to /tmp/work --subset topic:demo
+        run: python3 tools/consume/mirror_place.py place --from /tmp/mirror --to /tmp/work --subset all
 
-      - name: 换选仓库再同步（已存在目录不覆盖）
+      - name: 换选子集再同步（已存在目录不覆盖）
         run: |
-          python3 tools/consume/pool_mirror.py place --from /tmp/mirror --to /tmp/work --subset topic:other
-          # 断言第一次放置的目录未被改动（mtime 不变）
-          python3 tools/consume/pool_mirror.py assert-no-overwrite --root /tmp/work --expect topic:demo
+          python3 tools/consume/mirror_place.py place --from /tmp/mirror --to /tmp/work --subset topic:demo
+          python3 tools/consume/mirror_place.py assert-no-overwrite --root /tmp/work
 
-      - name: 从本地 mirror 取码 + 同步上游最新
-        run: |
-          (cd /tmp/work && repo forall -c 'git remote -v' >/dev/null)
-          python3 tools/consume/pool_mirror.py sync-upstream --root /tmp/work --online-optional
+      - name: 从本地 mirror 取码 + 同步上游最新（离线容忍）
+        run: python3 tools/consume/mirror_place.py sync-upstream --root /tmp/work --online-optional
 
-      - name: mirror 本身增量同步
-        run: python3 tools/consume/pool_mirror.py refresh --mirror-dir /tmp/mirror
+      - name: mirror 本身增量刷新
+        run: python3 tools/consume/mirror_place.py refresh --mirror-dir /tmp/mirror

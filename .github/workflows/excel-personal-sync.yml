@@ -1,6 +1,7 @@
 # excel-personal-sync.yml — 第3件事：动态更新 Excel 个人部分仓库
 # 规则：全程使用老的（已合并的）Excel；新数据只提交 excel/update-* 分支；
-#       已删除的仓库跳过同步并在分支中标记，等人工确认后从 Excel 移除。
+#       --mark-deleted 反向比对 GitHub 已删除仓库 → config/data/deleted-repos.json，
+#       generate --skip-deleted 跳过同步，人工确认后从 Excel 移除行。
 name: excel-personal-sync
 on:
   workflow_dispatch:
@@ -25,28 +26,26 @@ jobs:
       - name: 安装依赖（钉版）
         run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5
 
-      - name: 回填真实状态（autofill，基于老 Excel）
+      - name: 已删除仓库反向比对（404 → deleted-repos.json）
         env:
-          GH_PAT: ${{ secrets.EXCEL_PAT }}
-        run: |
-          # GH_PAT 缺失时回退匿名（受限但可用，B23 已验证）
-          PYTHONPATH=. python3 tools/sync/autofill_repos.py --use-committed || \
-          PYTHONPATH=. python3 tools/sync/autofill_repos.py
+          GH_TOKEN: ${{ secrets.EXCEL_PAT }}
+        run: PYTHONPATH=. python3 tools/sync/autofill_repos.py --mark-deleted
+
+      - name: 回填真实状态（基于老 Excel）
+        env:
+          GH_TOKEN: ${{ secrets.EXCEL_PAT }}
+        run: PYTHONPATH=. python3 tools/sync/autofill_repos.py
 
       - name: 同步自有仓库统计
         env:
-          GH_PAT: ${{ secrets.EXCEL_PAT }}
+          GH_TOKEN: ${{ secrets.EXCEL_PAT }}
         run: PYTHONPATH=. python3 tools/sync/sync_self_repos.py
 
-      - name: 删除仓跳过标记（Exception：已删除不再同步）
+      - name: 格式归一化 + 校验（老 Excel 门禁）
         run: |
-          # 已删除仓：跳过同步，并在工作副本中标记 deleted=true（仅 excel 分支携带）
-          PYTHONPATH=. python3 tools/sync/autofill_repos.py --mark-deleted || true
-
-      - name: 格式归一化 + 一致性校验（老 Excel 门禁）
-        run: |
-          PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py --normalize --check
-          PYTHONPATH=. python3 tools/generate/generate_manifests.py --verify-only
+          PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py --normalize
+          PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py
+          PYTHONPATH=. python3 tools/generate/generate_manifests.py --excel --check
 
       - name: 提交 excel/update 分支（新数据只落分支，不影响本次打包）
         env:
@@ -56,8 +55,8 @@ jobs:
           git config user.name "ci-bot"
           git config user.email "ci-bot@users.noreply.github.com"
           git checkout -qb "$BR"
-          git add manifests.xlsx
+          git add config/data/
           if git diff --cached --quiet; then echo "no change"; exit 0; fi
-          git commit -qm "chore(excel): 个人仓动态回填 [skip ci]"
+          git commit -qm "chore(excel): 个人仓动态回填 + 删除仓标记 [skip ci]"
           git push -q origin "$BR"
           echo "::notice::Excel 更新已提交到 $BR，等待人工合并"

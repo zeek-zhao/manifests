@@ -1,6 +1,6 @@
 # restore.yml — 第5件事：一键还原（与打包同一条 kit 路径）
 # 公开组直接解包、私有组临时密钥解密（真实 JWE 私钥永不进 CI，H1 审计约束）
-# → mirror + 清单仓 → 断言校验。含每周巡检形态。
+# → mirror 幂等放置断言 → precheck/verify。含每周巡检形态。
 name: restore
 on:
   workflow_dispatch:
@@ -10,6 +10,9 @@ on:
         type: choice
         options: [public, private-test, all]
         default: public
+      images:
+        description: "试点镜像组（逗号分隔，空=按 mode 全量）"
+        default: "ai,tools"
   schedule:
     - cron: "0 6 * * 6"  # 每周六巡检（抽验 ghcr 产物可还原）
   workflow_call:
@@ -31,27 +34,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 还原公共组（无密钥）
+      - name: 还原公开组（无密钥；试点组可 inputs.images 指定）
         if: inputs.mode != 'private-test'
         run: |
-          python3 tools/consume/pool_restore.py \
-            --mirror-dir /tmp/mirror --all-public --skip-if-exists
+          if [ -n "${{ inputs.images }}" ]; then
+            for g in $(echo "${{ inputs.images }}" | tr ',' ' '); do
+              python3 tools/consume/pool_restore.py --image "$g" --out /tmp/mirror
+            done
+          else
+            python3 tools/consume/pool_restore.py --out /tmp/mirror
+          fi
 
       - name: 还原私有组（CI 临时密钥 + 测试样本；真实私钥离线）
         if: inputs.mode == 'private-test' || inputs.mode == 'all'
         env:
-          TEST_JWE_KEY: ${{ secrets.E2E_JWE_TEST_KEY }}
+          TEST_JWE_KEY: /run/secrets/jwe-test-priv.pem   # 临时密钥运行时挂载
         run: |
-          # 仅用临时密钥验证解密链路（L4 模式）
-          python3 tools/consume/pool_restore.py \
-            --mirror-dir /tmp/mirror --private --jwe-key-env TEST_JWE_KEY --test-sample-only
+          python3 tools/consume/pool_restore.py --check-key
+          python3 tools/consume/pool_restore.py --image private \
+            --key "$TEST_JWE_KEY" --out /tmp/mirror   # 仅测试样本路径
 
-      - name: mirror 增量放置断言（目录存在不覆盖）
+      - name: mirror 幂等放置断言（目录存在不覆盖，七件事-⑦规则）
         run: |
-          # 幂等放置：第二次运行不得改动已存在目录
-          python3 tools/consume/pool_mirror.py --verify-idempotent-place /tmp/mirror
+          python3 tools/consume/mirror_place.py place --from /tmp/mirror --to /tmp/work
+          python3 tools/consume/mirror_place.py place --from /tmp/mirror --to /tmp/work
+          python3 tools/consume/mirror_place.py assert-no-overwrite --root /tmp/work
 
-      - name: 断言校验
+      - name: 断言校验（precheck + verify）
         run: |
-          python3 tools/consume/pool_orchestrator.py e2e_assert \
-            --mirror-dir /tmp/mirror --expect-all-public
+          python3 tools/consume/pool_orchestrator.py precheck \
+            --snapshot config/data/manifests-excel-snapshot.json --landing-root /tmp/mirror
+          python3 tools/consume/pool_orchestrator.py verify \
+            --plan /tmp/mirror/plan.json --landed /tmp/mirror

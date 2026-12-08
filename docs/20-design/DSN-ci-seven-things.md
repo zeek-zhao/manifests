@@ -40,3 +40,27 @@ Excel 分支合并 → bundle-build；镜像推送 → restore 验证；checks �
 旧 workflow 10 个：ci / consumer-kit / excel-autofill / excel-sync / excel-validate /
 group-pool / pool-drill / pool-e2e-quick / pool-e2e / testenv ——功能全部并入上表 7 个。
 tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）。
+
+## 试点验证（2026-12-09，ai + tools 组）
+
+| 环节 | 结果 |
+|------|------|
+| autofill --mark-deleted | ✅ 反向比对 GitHub，404 仓记入 config/data/deleted-repos.json（当前无 404，无变化） |
+| generate --excel --skip-deleted | ✅ 130 仓校验通过，skip 逻辑就绪 |
+| validate_manifests_xlsx | ✅ 默认模式校验通过 |
+| mirror_place 幂等放置 | ✅ 源变更后目标不覆盖，assert PASS（修复了 tuple/list JSON 比较、文件条目两处 bug） |
+| repo init+sync（ai,tools） | ⚠️ 14 仓中 13 仓同步成功；外部仓 wsdjeg/vim-galore-zh_cn 上游 master 已删除 → 实证删仓跳过需求 |
+
+## 试点发现的数据/流程问题
+
+- P1：`project/fron-backframe` 同时出现在 group-vue.xml 与 group-zeek.xml（image 列双值），
+  导致全量 default.xml 解析报 duplicate path。需人工裁决归属组。
+- P2：外部仓 tools/vim/vim-galore-zh_cn 上游 master 已消失，建议加入 deleted-repos.json 或换源。
+- P3：bundle-build 的 repo init 需注意 manifest include 相对根解析：分发侧应把 manifests/ 目录
+  内容作为 manifest 仓库根（restore 链已按此处理）。
+
+## 加密公钥约定（七件事-④⑤）
+
+公钥不打入 kit 镜像：bundle-build 通过 `/run/secrets/jwe-pub.pem` 运行时挂载并传
+`pool_build --jwe-pub`；restore 私有验证用 `/run/secrets/jwe-test-priv.pem` 临时密钥。
+避免镜像因密钥轮换频繁重建。

@@ -741,6 +741,10 @@ def parse_args() -> argparse.Namespace:
         "--size-overrides", type=Path, default=None,
         help='B7-1：实测体积 JSON（{"name": mb}），配合 --writeback 写入缺 size 仓',
     )
+    parser.add_argument(
+        "--skip-deleted", action="store_true",
+        help="七件事-④：排除 config/data/deleted-repos.json 中记录的已删除仓库（autofill --mark-deleted 产出）",
+    )
     return parser.parse_args()
 
 
@@ -784,6 +788,17 @@ def main() -> int:
             # P2-7/H2：legacy JSON 目录分支已退役（TSK-005），只保留 Excel 模式
             print("必须使用 --excel 模式（legacy JSON 目录分支已退役）")
             return 2
+        if args.skip_deleted:
+            del_path = Path("config/data/deleted-repos.json")
+            if del_path.is_file():
+                deleted = set(json.loads(del_path.read_text(encoding="utf-8")))
+                repos = merged.get("repositories", [])
+                before = len(repos)
+                merged["repositories"] = [r for r in repos if str(r.get("name") or "") not in deleted]
+                print("skip_deleted: %d -> %d 仓（剔除 %d 个已删除候选）"
+                      % (before, len(merged["repositories"]), before - len(merged["repositories"])))
+            else:
+                print("skip_deleted: 无 config/data/deleted-repos.json，跳过")
         plan = build_render_plan(merged)
     except (ValueError, RuntimeError, KeyError, OSError) as exc:  # P2-7：KeyError/OSError 收口，不抛 traceback
         print(exc)
