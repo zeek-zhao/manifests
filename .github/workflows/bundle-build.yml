@@ -147,7 +147,8 @@ jobs:
           JWE_PRIVATE_PEM_B64: ${{ secrets.JWE_PRIVATE_PEM_B64 }}
         run: |
           if [ -n "${JWE_PRIVATE_PEM_B64:-}" ]; then
-            echo "$JWE_PRIVATE_PEM_B64" | base64 -d > /tmp/jwe.key
+            # secret 值即 PKCS8 PEM 明文（单行/多行均可）；带换行直接落盘
+            printf '%s\n' "$JWE_PRIVATE_PEM_B64" > /tmp/jwe.key
             chmod 600 /tmp/jwe.key
             echo "KEY_SET=1" >> "$GITHUB_ENV"
           else
