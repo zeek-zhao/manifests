@@ -111,6 +111,7 @@ jobs:
           # genpayload_ci.go：genpayload 单文件随附到 imgcrypt 树（GENPAYLOAD_DIR 约定，
           # go run 借树内 go.mod 解析 imgcrypt/typeurl 依赖）
           cp tools/build/pool-tools/genpayload/main.go "$GENPAYLOAD_DIR/genpayload_ci.go"
+          TAGS_FILE=/tmp/published-tags.txt; : > "$TAGS_FILE"
           for img in ${IMAGES//,/ }; do
             # fetch,build,encrypt,push,meta 必须同一进程（fetch 记录的 sha256 在
             # entries 内存对象里传递，分次调用会丢——run 48121903563/48123941428 实证）
@@ -119,7 +120,11 @@ jobs:
               --ctr-enc "$ENC" --address "$ADDR"
             python3 tools/build/pool_scan.py --ctx "out/pool/$img" --snapshot "$SNAPSHOT"
             python3 tools/build/pool_cleanup.py after-build --image "$img"
+            echo "$img" >> "$TAGS_FILE"
+            echo "$img-$TAG" >> "$TAGS_FILE"
+            echo "$img-meta-$TAG" >> "$TAGS_FILE"
           done
+          echo "PUBLISHED_TAGS_FILE=$TAGS_FILE" >> "$GITHUB_ENV"
 
       - name: 发布后校验（防漂移）
         run: |
