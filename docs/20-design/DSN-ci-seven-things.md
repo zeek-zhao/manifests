@@ -86,3 +86,15 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
   manifests-excel-snapshot.json 双快照。
 - 待填：构建机 runner 注册；restore/mirror-use 随产物落 ghcr 后接真演练（当前 workflow 已按
   mirror_place 真实 CLI 参数就绪）。
+
+## 附录3：骨架切换 GitHub 托管 runner（2026-12-09，按用户裁定）
+
+- 不注册 self-hosted 构建机；build-push/restore-verify 均跑 ubuntu-latest 托管 runner：
+  - ctr-enc/ctd-decoder 由 `tools/ci/setup-imgcrypt.sh` 随任务在 golang 容器编译（imgcrypt v2.0.3），
+    另下 containerd 1.7.27 静态包 ctr 作 POOL_CTR_BIN（F-70）；containerd daemon 用 runner
+    自带 docker 的 /run/containerd/containerd.sock（chmod 666 放开）。
+  - 加密公钥=仓库内 config/keys/jwe.pub（非机密）；解密私钥经 GitHub secret
+    JWE_PRIVATE_PEM_B64（PKCS8 base64）注入 restore-verify，未配置则跳过解密校验。
+  - 试点桶：tools（public 直发）+ mirror-vue（2 仓 private 加密）——即「一两小仓加密+不加密」；
+    跑通后改 inputs 默认值即可批量扩全量。
+- gh CLI 本机未装；dispatch 用 REST API + gh_token。

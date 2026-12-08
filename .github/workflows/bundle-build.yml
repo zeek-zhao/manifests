@@ -1,9 +1,12 @@
-# bundle-build.yml — 第3件事：一次性打包（骨架版）
-#   sync  组（ghcr kit 容器）：repo 按 sync_groups（默认 ai,tools）一次同步——失败即红，
-#         两组同步成功是骨架验收线；上传 manifest+快照 artifact。
-#   build 组（构建机 [self-hosted, pool-build]）：按 build_images（默认 tools,mirror-vue）
-#         逐桶 pool_build encrypt→push→meta。构建机需 docker+containerd+ctr-enc(imgcrypt)；
-#         公钥经 /run/secrets/jwe-pub.pem 运行时挂载（不进镜像）。
+# bundle-build.yml — 第2/3件事：同步 + 打包（GitHub 托管 runner 版骨架）
+#   sync  组（kit 容器）：repo 按 sync_groups（默认 ai,tools）一次同步——失败即红，
+#         上传 manifest+快照 artifact。
+#   build 组（ubuntu-latest 托管 runner）：按 build_images（默认 tools,mirror-vue）逐桶
+#         scan→encrypt→push→meta。ctr-enc/ctd-decoder/静态 ctr 由 tools/ci/setup-imgcrypt.sh
+#         随任务编译供给；containerd 用 runner 自带 docker 的 /run/containerd/containerd.sock。
+#         public 桶（tools）明文直发；private 桶（mirror-vue）用仓库内 config/keys/jwe.pub 加密。
+#   verify（restore 校验）：ctd-decoder 还原 tools 全对账；mirror-vue 解密还原需 secret
+#         JWE_PRIVATE_PEM_B64（PKCS8 私钥 base64，未配置则跳过解密校验并提示）。
 #   说明：sync 组（选择单位）≠ 打包桶（image 维度）。骨架跑通后扩全量只改两组默认值。
 name: bundle-build
 on:
@@ -36,8 +39,6 @@ jobs:
     timeout-minutes: 60
     container:
       image: ghcr.io/${{ github.repository }}/kit:latest   # 全程在 kit 内执行
-    outputs:
-      repo_count: ${{ steps.list.outputs.count }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,7 +52,6 @@ jobs:
             --excel --skip-deleted --export-json config/data/snapshot.json
 
       - name: 组装 manifest 根并按组一次同步（失败即红）
-        id: list
         env:
           GH_TOKEN: ${{ secrets.EXCEL_PAT }}
           GROUPS: ${{ inputs.sync_groups || 'ai,tools' }}
@@ -66,7 +66,6 @@ jobs:
           repo init -u /work/mroot -b main --groups "$GROUPS"
           repo sync -c -j4
           COUNT=$(repo list 2>/dev/null | wc -l)
-          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "同步 $COUNT 仓（groups=$GROUPS）"
 
       - name: 上传 manifest 与快照
@@ -80,11 +79,12 @@ jobs:
 
   build-push:
     needs: sync
-    runs-on: [self-hosted, pool-build]     # 构建机：docker + containerd + ctr-enc
-    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
       IMAGES: ${{ inputs.build_images || 'tools,mirror-vue' }}
-      POOL_JWE_PUB: /run/secrets/jwe-pub.pem   # 公钥运行时挂载，不进镜像
+      GH_TOKEN: ${{ secrets.EXCEL_PAT }}       # 凭据只走环境变量（cred_ghcr_token）
+      POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
       SNAPSHOT: config/data/snapshot.json
     steps:
       - uses: actions/checkout@v4
@@ -94,22 +94,73 @@ jobs:
         with:
           name: manifest-snapshot
 
-      - name: 构建 + 发布（私有桶挂载公钥加密，公开桶直发）
+      - name: 供给 ctr-enc / ctd-decoder / 静态 ctr
+        run: bash tools/ci/setup-imgcrypt.sh
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"                   # meta 阶段 genpayload go run
+
+      - name: 构建 + 发布（private 桶 jwe.pub 加密，public 桶直发）
         run: |
           TAG=$(date -u +%Y%m%d)
+          ADDR=/run/containerd/containerd.sock
+          ENC=/tmp/pool-ci-bin/ctr-enc
           for img in ${IMAGES//,/ }; do
             python3 tools/build/pool_scan.py --ctx out/pool --snapshot "$SNAPSHOT"
-            if [ -f "$POOL_JWE_PUB" ]; then
-              python3 tools/build/pool_build.py --stage encrypt --image "$img" \
-                --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" --jwe-pub "$POOL_JWE_PUB"
-            fi
+            python3 tools/build/pool_build.py --stage encrypt --image "$img" \
+              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" \
+              --ctr-enc "$ENC" --address "$ADDR"
             python3 tools/build/pool_build.py --stage push --image "$img" \
-              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT"
+              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" \
+              --ctr-enc "$ENC" --address "$ADDR"
             python3 tools/build/pool_build.py --stage meta --image "$img" \
-              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT"
+              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" \
+              --ctr-enc "$ENC" --address "$ADDR"
             python3 tools/build/pool_cleanup.py after-build --image "$img"
           done
 
       - name: 发布后校验（防漂移）
         run: |
           PYTHONPATH=. python3 tools/generate/ci_matrix.py verify-postpush
+
+  restore-verify:
+    needs: build-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.EXCEL_PAT }}       # GH_PAT 回退口径：正常匿名拉取不触发
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 供给 ctd-decoder
+        run: bash tools/ci/setup-imgcrypt.sh
+
+      - name: 落位 JWE 私钥（secret 提供时）
+        env:
+          JWE_PRIVATE_PEM_B64: ${{ secrets.JWE_PRIVATE_PEM_B64 }}
+        run: |
+          if [ -n "${JWE_PRIVATE_PEM_B64:-}" ]; then
+            echo "$JWE_PRIVATE_PEM_B64" | base64 -d > /tmp/jwe.key
+            chmod 600 /tmp/jwe.key
+            echo "KEY_SET=1" >> "$GITHUB_ENV"
+          else
+            echo "KEY_SET=" >> "$GITHUB_ENV"
+            echo "::warning::未配置 secret JWE_PRIVATE_PEM_B64，跳过 mirror-vue 解密校验"
+          fi
+
+      - name: 还原校验（public 桶 tools，全量对账 RESTORE_OK）
+        run: |
+          TAG=$(date -u +%Y%m%d)
+          PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
+            --image "ghcr.io/${{ github.repository_owner }}/manifests:tools-$TAG" \
+            --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/tools --fresh
+
+      - name: 解密校验（private 桶 mirror-vue，需私钥；未配置则跳过）
+        if: env.KEY_SET == '1'
+        run: |
+          TAG=$(date -u +%Y%m%d)
+          PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
+            --image "ghcr.io/${{ github.repository_owner }}/manifests:mirror-vue-$TAG" \
+            --key /tmp/jwe.key \
+            --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/mirror-vue --fresh
