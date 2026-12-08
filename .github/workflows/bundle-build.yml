@@ -61,7 +61,8 @@ jobs:
           # repo 的 manifest 根 = default.xml 所在目录的「内容」为仓库根
           # （default.xml 的 include 以该根为相对路径），故先组装独立 manifest git。
           mkdir -p /work/mroot && cp -r manifests/* /work/mroot/
-          cd /work/mroot && git init -qb main && git add -A && git commit -qm manifest
+          cd /work/mroot && git init -qb main && git add -A && \
+            git -c user.name=ci -c user.email=ci@local commit -qm manifest
           mkdir -p /work/src && cd /work/src
           repo init -u /work/mroot -b main --groups "$GROUPS"
           repo sync -c -j4
