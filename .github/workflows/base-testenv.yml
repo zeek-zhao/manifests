@@ -1,0 +1,66 @@
+# base-testenv.yml — 第1件事：Ubuntu 24.04 基础测试环境镜像
+# Dockerfile.testenv 指纹不变则复用现有镜像（跳过重建）；变了才构建推送。
+name: base-testenv
+on:
+  workflow_dispatch:
+  push:
+    paths: ["Dockerfile.testenv", "welcome.txt"]
+  workflow_call:
+    outputs:
+      image_ref:
+        description: "基础镜像引用（testenv-<hash> tag）"
+        value: ${{ jobs.build.outputs.image_ref }}
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: base-testenv
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image_ref: ${{ steps.ref.outputs.image_ref }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算指纹并检查镜像是否已存在
+        id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HASH=$(bash -c 'hashFiles("Dockerfile.testenv")' 2>/dev/null || true)
+          if [ -z "$HASH" ]; then
+            HASH=$(sha256sum Dockerfile.testenv | cut -c1-12)
+          else
+            HASH=${HASH:0:12}
+          fi
+          REF=ghcr.io/${GITHUB_REPOSITORY}/testenv
+          TAG=testenv-${HASH}
+          echo "image_ref=${REF}:${TAG}" >> "$GITHUB_OUTPUT"
+          # 镜像已存在则跳过构建（不遍）
+          if docker manifest inspect "${REF}:${TAG}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 登录 ghcr
+        if: steps.ref.outputs.exists == 'false'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送（仅指纹变化时）
+        if: steps.ref.outputs.exists == 'false'
+        run: |
+          REF="${{ steps.ref.outputs.image_ref }}"
+          docker build -f Dockerfile.testenv -t "$REF" -t "${REF%:*}:testenv" .
+          docker push "$REF"
+          docker push "${REF%:*}:testenv"

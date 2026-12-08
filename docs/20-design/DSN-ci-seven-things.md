@@ -1,0 +1,42 @@
+# DSN-ci-seven-things — CI 七件事架构设计（2026-12-08）
+
+状态：设计定稿，workflow 已落地于 `.github/workflows/`（7 个独立 CI）。
+本文取代旧的多工作流分散设计（ci/consumer-kit/excel-*/group-pool/pool-*/pool-e2e*/testenv 共 10 个旧 workflow 已删除）。
+
+## 镜像血缘（一切基于 kit）
+
+```
+Ubuntu 24.04 基础镜像（Dockerfile.testenv，指纹不变跳过重建）
+  └─ kit 镜像（叠加 pool-tools，锁定 digest）
+       └─ 所有打包镜像 FROM kit；所有处理链 container: kit
+```
+
+构建与还原同一条路径，全部在 kit 内执行——避免两套工具版本分叉导致的调试问题。
+
+## 七件事 → workflow 映射
+
+| # | 事情 | workflow | 触发 | 关键规则 |
+|---|------|----------|------|----------|
+| 1 | Ubuntu24.04 基础测试环境镜像 | base-testenv.yml | push(Dockerfile)/dispatch/call | Dockerfile 指纹不变 → 复用现有镜像（不遍） |
+| 2 | kit 统一运行镜像 | kit-image.yml | push(tools)/基础镜像完成/call | FROM 基础镜像，记录 digest |
+| 3 | 动态更新 Excel 个人仓库 | excel-personal-sync.yml | weekly/dispatch/call | **用老 Excel**；新数据提 excel/update-* 分支；**已删除仓跳过同步**并标记 |
+| 4 | 一次性打包全部仓库 | bundle-build.yml | weekly/Excel分支合并后/call | repo 按 topic 一次同步（跳过删仓）→ 分组镜像全部 FROM kit → 按组加密（JWE）/直接发布 → 发布后校验 |
+| 5 | 一键还原（含每周巡检） | restore.yml | weekly周六/dispatch/call | 公开组直接解包、私有组**临时密钥**（真实私钥永不进 CI）；mirror 幂等放置断言 |
+| 6 | 例行检验（PR 门禁） | checks.yml | PR/push(main)/dispatch | 文档/数据/格式/代码四类**并发**；BDD 分级（PR 快子集，dispatch 可全量） |
+| 7 | mirror 使用与增量同步 | mirror-use.yml | weekly周日/dispatch/call | 本地 mirror 取码+同步上游；**目录存在不覆盖，不存在才放置**；mirror 本身可刷新 |
+
+## 级联关系
+
+Excel 分支合并 → bundle-build；镜像推送 → restore 验证；checks 是第3/4件事的 PR 门禁。
+
+## 安全不变量（继承 H1 审计约束）
+
+- 真实 JWE 私钥永不进 CI；CI 内只用 `E2E_JWE_TEST_KEY` 临时密钥验证解密链路。
+- 全部 action 待 pin SHA（后续批次）；所有 job 已加 `timeout-minutes`。
+- ghcr 推送用 `GITHUB_TOKEN`（packages: write），Excel 回填用 `EXCEL_PAT`（缺失回退匿名）。
+
+## 删除清单（本分支）
+
+旧 workflow 10 个：ci / consumer-kit / excel-autofill / excel-sync / excel-validate /
+group-pool / pool-drill / pool-e2e-quick / pool-e2e / testenv ——功能全部并入上表 7 个。
+tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）。

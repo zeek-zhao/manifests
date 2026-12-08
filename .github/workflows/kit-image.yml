@@ -1,0 +1,74 @@
+# kit-image.yml — 第2件事：kit 统一运行镜像
+# FROM 第1件事的基础镜像，叠加 pool-tools；记录 digest 供后续所有链固定引用。
+name: kit-image
+on:
+  workflow_dispatch:
+  push:
+    paths: ["Dockerfile.testenv", "tools/**", "requirements.txt"]
+  workflow_run:
+    workflows: [base-testenv]
+    types: [completed]
+  workflow_call:
+    outputs:
+      kit_ref:
+        description: "kit 镜像引用（含 digest 固定 tag）"
+        value: ${{ jobs.build.outputs.kit_ref }}
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: kit-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ !github.event.workflow_run || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      kit_ref: ${{ steps.ref.outputs.kit_ref }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 等待基础镜像就绪（复用/触发 base-testenv）
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 基础镜像由 base-testenv 维护（指纹不变则复用），kit 只需引用其 testenv tag
+          echo "base_ref=ghcr.io/${GITHUB_REPOSITORY}/testenv:testenv" >> "$GITHUB_OUTPUT"
+
+      - name: 登录 ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送 kit 镜像
+        id: ref
+        run: |
+          BASE="${{ steps.base.outputs.base_ref }}"
+          REF=ghcr.io/${GITHUB_REPOSITORY}/kit
+          DATE_TAG=$(date -u +%Y%m%d)
+          # kit Dockerfile 未单独存在时用内联构建：基础镜像 + tools 拷贝
+          cat > /tmp/Dockerfile.kit <<'EOF'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          COPY tools/ /opt/pool-tools/
+          COPY requirements.txt /opt/pool-tools/requirements.txt
+          RUN pip3 install --no-cache-dir -r /opt/pool-tools/requirements.txt || true
+          ENV PYTHONPATH=/opt/pool-tools POOL_TOOLS=/opt/pool-tools
+          WORKDIR /work
+          CMD ["bash"]
+          EOF
+          docker build -f /tmp/Dockerfile.kit \
+            --build-arg BASE_IMAGE="$BASE" \
+            -t "$REF:$DATE_TAG" -t "$REF:latest" .
+          docker push "$REF:$DATE_TAG"
+          docker push "$REF:latest"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$REF:$DATE_TAG" 2>/dev/null || echo "$REF:$DATE_TAG")
+          echo "kit_ref=${DIGEST%%@*}@$DATE_TAG" >> "$GITHUB_OUTPUT"
+          echo "kit digest: $DIGEST"

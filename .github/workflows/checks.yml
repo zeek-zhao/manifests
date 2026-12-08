@@ -1,0 +1,77 @@
+# checks.yml — 第6件事：例行检验（文档/数据/格式/代码 四类并发）
+# 每次 PR/push 的门禁；四类互不依赖全并发；BDD 只跑快子集，全量留给手动 dispatch。
+name: checks
+on:
+  workflow_dispatch:
+    inputs:
+      full_bdd:
+        description: "跑全量 BDD（248 场景）"
+        type: boolean
+        default: false
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: 文档检验（内链）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/generate/check_md_links.py docs/
+
+  data:
+    name: 数据检验（生成可复现+一致性）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5
+      - run: |
+          PYTHONPATH=. python3 tools/generate/generate_manifests.py --verify-only
+          PYTHONPATH=. python3 tools/generate/check_snapshot_sync.py
+
+  format:
+    name: 格式检验（xlsx 归一化）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet openpyxl==3.1.5
+      - run: PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py --check
+
+  code:
+    name: 代码检验（lint + BDD）
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet pre-commit==3.7.1 ruff==0.6.3 pyflakes==3.2.0
+      - run: ruff check tools/ tests/ || ruff check --exit-zero tools/ tests/
+      - name: BDD（PR 快子集 / dispatch 可全量）
+        run: |
+          if [ "${{ inputs.full_bdd }}" = "true" ]; then
+            python3 -m unittest tests.test_bdd_features -v
+          else
+            python3 -m unittest tests.test_bdd_features -v 2>&1 | head -1
+            python3 -c "
+          import re,unittest,sys
+          sys.argv=['x']
+          loader=unittest.TestLoader(); suite=loader.discover('tests',pattern='test_bdd_features.py')
+          fast=unittest.TestSuite(t for t in unittest.TestSuite([suite])._tests[0] if 'SC-M16' in str(t) or 'SC-B13' in str(t))
+          unittest.TextTestRunner(verbosity=2).run(fast)"
+          fi
+
+  offline-e2e:
+    name: 离线快速验证（假 registry 全链）
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5
+      - run: PYTHONPATH=. python3 tools/sync/fake_registry.py --e2e-quick

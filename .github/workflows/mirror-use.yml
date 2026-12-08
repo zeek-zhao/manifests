@@ -1,0 +1,47 @@
+# mirror-use.yml — 第7件事：mirror 日常使用与增量同步（CI 功能验证形态）
+# 用户本地日常执行；CI 只验证：本地 mirror 取码 / 同步上游最新 / 幂等放置
+# （多次同步选择不同仓时：目录存在不覆盖，不存在才放置）。
+name: mirror-use
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * 0"  # 每周日验证一次工具行为
+  workflow_call:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: mirror-use
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/${{ github.repository }}/kit:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备本地 mirror（还原产物）
+        run: |
+          python3 tools/consume/pool_restore.py --mirror-dir /tmp/mirror --all-public
+
+      - name: 首次放置（不存在才放）
+        run: python3 tools/consume/pool_mirror.py place --from /tmp/mirror --to /tmp/work --subset topic:demo
+
+      - name: 换选仓库再同步（已存在目录不覆盖）
+        run: |
+          python3 tools/consume/pool_mirror.py place --from /tmp/mirror --to /tmp/work --subset topic:other
+          # 断言第一次放置的目录未被改动（mtime 不变）
+          python3 tools/consume/pool_mirror.py assert-no-overwrite --root /tmp/work --expect topic:demo
+
+      - name: 从本地 mirror 取码 + 同步上游最新
+        run: |
+          (cd /tmp/work && repo forall -c 'git remote -v' >/dev/null)
+          python3 tools/consume/pool_mirror.py sync-upstream --root /tmp/work --online-optional
+
+      - name: mirror 本身增量同步
+        run: python3 tools/consume/pool_mirror.py refresh --mirror-dir /tmp/mirror
