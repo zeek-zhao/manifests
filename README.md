@@ -37,7 +37,7 @@ repo sync -j30
 - `manifests/generated/`：生成后的 repo XML 清单（`by-platform/`、`by-owner/`、`by-language/`、`by-topic/` 四维；可见性用 `repo sync -g visibility-public/visibility-private` 派生，不再单列 by-visibility 文件）；`manifests/examples/` 为最小示例；共享 `_remotes.xml`/`_base.xml`
 - `tools/`：按五条链分层——`generate/`（生成校验）/ `sync/`（GitHub 事实同步）/ `build/`（镜像构建）/ `consume/`（还原落位）/ `common/`（共享库）/ `tests/`（单测）；统一配置经 `common/pool_config.py`
 - `manifests/`：生成物根目录（repo XML 清单）
-- `docs/`：ISO 文档分类（`00-guide` 手册 / `10-task` 任务书含 `archive/` 归档 / `20-design` 设计 / `30-plan` 计划 / `40-log` 日志 / `50-report` 报告 / `60-reference` 参考），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`
+- `docs/`：活跃两层——`00-guide/`（5 份使用手册 GUIDE）+ `20-design/`（1 份设计 DSN-overview）；历史文档全部归档在 `90-archive/`（按原子目录分层存放 + 生成的 catalog.md，不删除仅供追溯），命名 `<类型>-<日期>-<序号>-<主题>-v<版本>.md`
 
 ## 生成与校验
 

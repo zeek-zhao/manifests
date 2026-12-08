@@ -9,3 +9,5 @@ out/
 pool-tools/
 # B12/§3.2：push_fast.sh 运行日志不进 git（避免脚本把自身日志 commit）
 logs/
+# B23 清理：本地密钥目录整体不入库（真实密钥只存本地，权限 600/700）
+.secrets/

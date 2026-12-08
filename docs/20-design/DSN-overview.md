@@ -1,5 +1,14 @@
 # 整体设计说明 · manifests 多仓库代码分发工程
 
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | %s |
+| 版本 | v1.0 |
+| 日期 | 2026-12-08 |
+| 编制 | AI Agent (zeek.zhao) |
+| 审核 | {{USER_NAME}} |
+| 状态 | 生效中 |
+
 ## 1. 工程定位
 
 把分散在多个平台（GitHub/Gitee/GitLab/yoctoproject）的仓库，用一份 Excel 作为事实源，生成统一清单，并通过两条路径可靠分发到使用者机器。
@@ -44,11 +53,10 @@ flowchart TD
     P -- public --> T{topic}
     T -- 有 --> TB[topic 桶<br/>14 个]
     T -- 无 --> OB[other 桶<br/>15 仓]
-    PB --> CHK{桶体积 > 5GB?}
+    PB --> CHK{桶体积 > 8GB?}
     TB --> CHK
     OB --> CHK
-    CHK -- 是 --> SPLIT[摘出最大仓独立成桶]
-    SPLIT -- 单仓仍超限 --> SOLO[全量独立桶<br/>允许 > 5GB 例外]
+    CHK -- 是 --> WARN[仅记录告警<br/>不自动拆桶]
     CHK -- 否 --> OK[按桶构建分发]
 ```
 
@@ -125,7 +133,7 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 1. Excel 是唯一人工数据源，运行时只读快照。
 2. `image` 是机器列，私有仓进 `private` 桶，公开仓按 topic，无 topic 进 `other`。
 3. 组与分发包解耦；清单按所选组 include 拼装。
-4. 分桶超 5GB 摘最大仓独立；单仓超限全量独立（不浅克隆）。
+4. 分桶超 8GB 仅告警、不自动拆桶（B20/R08）；单仓超 `repo_max_gb=8GB` 构建报错 rc=10（`big-<仓名>` 桶豁免）。
 5. 不产出锁版本清单、不做固定 SHA（清单只描述范围，版本由快照与内容摘要确定）。
 6. 落位真身落 `.repo/project-objects`，③② 两阶段共用同一分片。
 7. 每周刷新，只保留最新 2 版，`stable` 指向最新。
@@ -137,3 +145,11 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 - [一键还原使用指南](../../00-guide/GUIDE-restore-oneclick.md)
 - [Excel 到清单的更新流程](../../00-guide/GUIDE-excel-to-manifest.md)
 - [配置参考](../../00-guide/GUIDE-config-reference.md)
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更说明 | 编制 |
+|---|---|---|---|
+| v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |

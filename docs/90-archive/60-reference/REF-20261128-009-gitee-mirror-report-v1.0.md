@@ -6,7 +6,7 @@
 | 日期 | 2026-11-28 |
 | 作者 | zeek.zhao（Agent 代笔） |
 | 关联 | TSK-20261128-016 |
-| 状态 | **已执行（v1.1 追加 §9）** |
+| 状态 | 已执行（v1.0 统一口径；§9 为执行记录） |
 
 ## 1. 方法与证据等级
 
@@ -91,7 +91,7 @@
 - **私有仓**：AllOpenOS/linux0.11_note 匿名不可读，建议用户人工确认该行可见性；其余 27 行 gitee 匿名可拉取。
 - 替换不删除任何行；检出路径不变，已有本地 `repo sync` 目录无需重建。
 
-## 9. 执行记录（v1.1 追加）
+## 9. 执行记录
 
 - **用户决策**（对话确认）：「abc 同意 was666/as-editor 删除 不需要了」→ A(12)+B(4)+C(2，imx6ull_NoosProgramProject→100askTeam/100ask_imx6ull_NoosProgramProject、stm32mp157-m4→100askTeam/STM32MP157-M4_Examples) 共 **18 行替换**；**was666/as-editor 行删除**（C3 其余两项仍执行替换）。
 - **执行结果**（迁移脚本一次通过，0 错误）：replaced=18/18、deleted=1/1；branch/仓库属性/仓库大小(MB)/language/description 均按 GitHub API 刷新（gin-quasar-admin/datav-vue/vxe-table branch=main，其余 master）；path/groups/topic/知识列未动。

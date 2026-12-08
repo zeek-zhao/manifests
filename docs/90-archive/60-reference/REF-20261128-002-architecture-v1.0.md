@@ -1,5 +1,14 @@
 # manifests 设计文档
 
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | REF-20261128-002 |
+| 版本 | v1.0 |
+| 日期 | 2026-11-28 |
+| 编制 | AI Agent (zeek.zhao) |
+| 审核 | {{USER_NAME}} |
+| 状态 | 已归档（历史文档，仅供追溯） |
+
 ## 目标
 
 `manifests` 是一个独立的 manifest 生成工程，用于替代旧的手工维护方式。它需要满足以下目标：
@@ -145,7 +154,7 @@ manifests/
 
 ## 附录：镜像池工具链模块边界（2026-12-04 刷新）
 
-> 本附录为后续镜像池工具链的模块边界补充；上文"协议测试依赖 SSH key"为早期历史描述，**当前口径已全站 HTTPS、SSH 退役**（见 §6）。整体设计以 [DSN-20261204-002 项目总览](../20-design/DSN-20261204-002-project-overview-v1.0.md) 为准。
+> 本附录为后续镜像池工具链的模块边界补充；上文"协议测试依赖 SSH key"为早期历史描述，**当前口径已全站 HTTPS、SSH 退役**（见 §6）。整体设计以 [DSN-overview 项目总览](../../20-design/DSN-overview.md)（原 DSN-20261204-002 已并入现行总览） 为准。
 
 后期新增的镜像池工具链已按**五条链 + common** 物理分层到 `tools/` 子目录（原平铺布局已退役；四本角色手册见 `docs/00-guide/` 的 M1~M4）：
 
@@ -157,4 +166,4 @@ manifests/
 
 **两条消费路径**：标准 repo（清单 XML → repo init/sync）与镜像池（ghcr 加密镜像 → 一键还原 → `projects/<origin>.git` → 本地 mirror → repo XML）。凭证分层：JWE 私钥（解加密层，仅 private 仓需要）与 GitHub 凭证（`GH_PAT` 构建/packages；`GH_TOKEN` REST API）互不可替代；还原拉镜像默认不需要 PAT。
 
-**import 口径**：脚本裸名 import + 顶部 bootstrap 注入各 chain 目录到 `sys.path`，兼容仓库内多目录与 kit 扁平分发两种布局。`pool_build`→`pool_restore` 的下载函数复用属短期跨链依赖，后续可下沉到 `common/`（见 DSN-002 §6）。详细命令见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) 与 [M4 配置手册](../00-guide/GUIDE-20261204-007-config-reference-v1.0.md)。
+**import 口径**：脚本裸名 import + 顶部 bootstrap 注入各 chain 目录到 `sys.path`，兼容仓库内多目录与 kit 扁平分发两种布局。`pool_build`→`pool_restore` 的下载函数复用属短期跨链依赖，后续可下沉到 `common/`（见 DSN-002 §6）。详细命令见 [跨脚本工具链手册](../00-guide/GUIDE-20261204-003-toolchain-handbook-v1.0.md) 与 [配置参考](../../00-guide/GUIDE-config-reference.md)（原 GUIDE-20261204-007 已归档并由现行配置参考取代）。

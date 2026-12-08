@@ -1,5 +1,14 @@
 # Excel 到清单的更新流程
 
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | %s |
+| 版本 | v1.0 |
+| 日期 | 2026-12-08 |
+| 编制 | AI Agent (zeek.zhao) |
+| 审核 | {{USER_NAME}} |
+| 状态 | 生效中 |
+
 面向维护者：改 `config/data/manifests.xlsx` → 重新生成清单 → 通过门禁 → 发布更新。
 
 ## 1. 单一事实来源
@@ -73,3 +82,11 @@ CI 流程：按 `image` 维度出矩阵 → 逐分发包 fetch（仅 `heads`/`ta
 - [一键还原使用指南](GUIDE-restore-oneclick.md)
 - [配置参考](GUIDE-config-reference.md)
 - [整体设计](../../20-design/DSN-overview.md)
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更说明 | 编制 |
+|---|---|---|---|
+| v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |

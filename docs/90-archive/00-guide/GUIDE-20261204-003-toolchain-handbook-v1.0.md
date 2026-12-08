@@ -4,13 +4,14 @@
 | 版本 | v1.0 |
 | 日期 | 2026-12-04 |
 | 编制 | AI Agent (zeek.zhao) |
-| 状态 | 生效中 |
+| 审核 | {{USER_NAME}} |
+| 状态 | 已归档（历史文档，仅供追溯） |
 
 # 跨脚本工具链手册
 
 本手册把分散在 `tools/`（按 generate/sync/build/consume/common 五条链分层）的生成、同步、构建、消费脚本串成两条链（构建链 / 消费链），并给出每个脚本的输入输出与关键命令。所有可调参数集中在 [`config/config.yaml`](../../../config/config.yaml)，脚本统一经 `tools/common/pool_config.py` 读取——**禁止在脚本内重复定义同类常量**。
 
-> **精简说明**：配置字典表见 [M4 工程配置手册](GUIDE-20261204-007-config-reference-v1.0.md)；凭证分层口径见 [README 凭证口径表](../../README.md#凭证口径表哪个环节需要哪种凭证)。本手册只讲脚本级命令链。
+> **精简说明**：配置字典表见 [配置参考](../../00-guide/GUIDE-config-reference.md)（原 GUIDE-20261204-007 已归档并由现行配置参考取代）；凭证分层口径见 [README](../../README.md)。本手册只讲脚本级命令链。
 
 ## 1. 生成校验链（Excel → XML）
 
@@ -36,7 +37,7 @@ python3 tools/generate/check_md_links.py
 
 | 脚本 | 职责 | 关键命令 |
 |---|---|---|
-| `sync_self_repos.py` | 自有仓事实同步：branch/description/visibility/size/path；消失仓删行，新知识列不覆盖 | `[--xlsx F] [--dry-run]`，需 `GH_TOKEN` |
+| `sync_self_repos.py` | 自有仓事实同步：branch/description/visibility/size/path（历史口径：size 列已退役）；消失仓删行，新知识列不覆盖 | `[--xlsx F] [--dry-run]`，需 `GH_TOKEN` |
 | `autofill_repos.py` | 新仓空字段自动填充 | `[--repo owner/repo.git] [--xlsx F] [--dry-run]` |
 | `stats_report.py` | 拉 GitHub 指标刷新动态统计 sheet 与图表 | `[--xlsx F]`，需 `GH_TOKEN` |
 

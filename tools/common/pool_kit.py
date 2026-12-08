@@ -33,11 +33,11 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
 {manifest_section}
 
 三、先出计划（零下载）
-  python3 pool-installer.sh --dry-run --group robot,vue
+  bash pool-installer.sh --dry-run --group robot,vue
   # 输出：组数/仓数/所需分桶与体积/是否需私钥/落位目录；确认后再执行
 
 四、还原与落位（零交互、可重放、可续跑）
-  python3 pool-installer.sh --group smoke --yes [--key-dir ~/.secrets]
+  bash pool-installer.sh --group esp --yes [--key-dir ~/.secrets]
   # 业务逻辑在 pool_orchestrator.py：plan → apply（按 image 路由逐桶落位，
   # PoolState 命中跳过）→ verify（落位覆盖计划，缺漏即失败）。
   # 编排内部调用 pool_restore.py（解密+sha256 对账）与 pool_mirror.py（落位）。
@@ -54,7 +54,7 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
 
 FAQ：
 Q1  提示"位于加密层，需 --key"？
-A1  该仓属私有分桶，向管理员索取 JWE 私钥后加 --key <私钥> 再执行。
+A1  该仓属私有分桶，向管理员索取 JWE 私钥后加 --key-dir <私钥目录> 再执行。
 Q2  是否需要 GitHub 令牌（PAT）？
 A2  还原与拉取默认匿名、不需要 PAT；仅在回推代码或克隆远端清单时按 GitHub 惯例注入。
 

@@ -1,5 +1,14 @@
 # 配置参考
 
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | %s |
+| 版本 | v1.0 |
+| 日期 | 2026-12-08 |
+| 编制 | AI Agent (zeek.zhao) |
+| 审核 | {{USER_NAME}} |
+| 状态 | 生效中 |
+
 `config/config.yaml` 是运行时唯一权威配置源。所有脚本统一经 `tools/common/pool_config.py` 读取；环境变量覆写**只在 pool_config 发生**，工具内不得重复定义同类常量。PyYAML 不可用时回退内置默认值（离线工具集场景）。
 
 ## 1. 逐项字典
@@ -29,8 +38,8 @@
 |---|---|---|---|
 | `owner.name` | `zeek-zhao` | 脚本/分发包名/鉴权共用主体（env `POOL_OWNER`） | 改它同时切换分发包名与主体 |
 | `retention.keep_versions` | `2` | 每桶保留最新 2 个版本，`stable` 指向最新 | 改大保留更多历史版本，占用更多空间 |
-| `thresholds.image_split_gb` | `5` | 分桶超过该值摘出最大仓独立成分发包 | 调小拆分更激进、分发包更多；调大则单桶更大 |
-| `thresholds.big_repo_mb` | `500` | 旧版大仓阈值，仅供遗留代码兼容，**无需修改** | 新版按 `image_split_gb` 拆分 |
+| `thresholds.image_split_gb` | `8` | 桶体积告警阈值（GB，仅告警不自动拆桶） | 调小告警更敏感；只告警，不改变分桶结构 |
+| `thresholds.repo_max_gb` | `8` | B20/R08：单仓硬上限（GB），超限构建报错 rc=10；`big-<仓名>` 桶豁免 | 调小更早拦截超大仓；豁免桶不受限 |
 
 ### concurrency / retry / build
 
@@ -104,3 +113,11 @@
 - [一键还原使用指南](GUIDE-restore-oneclick.md)
 - [Excel 到清单的更新流程](GUIDE-excel-to-manifest.md)
 - [整体设计](../../20-design/DSN-overview.md)
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更说明 | 编制 |
+|---|---|---|---|
+| v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |

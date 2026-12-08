@@ -1,5 +1,14 @@
 # repo 下载与同步指南
 
+| 文档属性 | 内容 |
+|---|---|
+| 编号 | %s |
+| 版本 | v1.0 |
+| 日期 | 2026-12-08 |
+| 编制 | AI Agent (zeek.zhao) |
+| 审核 | {{USER_NAME}} |
+| 状态 | 生效中 |
+
 面向只走标准 `repo` 流程的使用者：用 `repo init/sync` 按清单维度下载代码。若机器能正常访问代码托管平台且不需要一键还原，从这本开始即可。
 
 > 离线/受限网络、需要用一键脚本还原的读者，请看 [一键还原使用指南](GUIDE-restore-oneclick.md)。
@@ -131,3 +140,11 @@ repo forall -c 'git status'             # 对所有仓执行命令
 - [Excel 到清单的更新流程](GUIDE-excel-to-manifest.md)
 - [配置参考](GUIDE-config-reference.md)
 - [整体设计](../../20-design/DSN-overview.md)
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更说明 | 编制 |
+|---|---|---|---|
+| v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |
