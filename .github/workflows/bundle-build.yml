@@ -108,6 +108,8 @@ jobs:
           ADDR=/run/containerd/containerd.sock
           ENC=/tmp/pool-ci-bin/ctr-enc
           for img in ${IMAGES//,/ }; do
+            python3 tools/build/pool_build.py --stage build --image "$img" \
+              --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT"
             python3 tools/build/pool_scan.py --ctx out/pool --snapshot "$SNAPSHOT"
             python3 tools/build/pool_build.py --stage encrypt --image "$img" \
               --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" \
