@@ -57,10 +57,10 @@ jobs:
           cat > /tmp/Dockerfile.kit <<'EOF'
           ARG BASE_IMAGE
           FROM ${BASE_IMAGE}
-          COPY tools/ /opt/pool-tools/
+          COPY tools/ /opt/pool-tools/tools/
           COPY requirements.txt /opt/pool-tools/requirements.txt
           RUN pip3 install --no-cache-dir -r /opt/pool-tools/requirements.txt || true
-          ENV PYTHONPATH=/opt/pool-tools POOL_TOOLS=/opt/pool-tools
+          ENV PYTHONPATH=/opt/pool-tools POOL_TOOLS=/opt/pool-tools/tools
           WORKDIR /work
           CMD ["bash"]
           EOF

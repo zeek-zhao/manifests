@@ -72,3 +72,17 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
 - 数据门禁放宽：私有仓 image 允许 `mirror-*` 例外桶（原仅 private）。
 - 不存在的上游仓：行内备注后直接删除（当前已删 wsdjeg/vim-galore-zh_cn，上游 master 已消失）。
 - 试点：fron-backframe / fron-backframe-refactor 归 group-mirror-vue，129 仓全量 default.xml repo init+sync 通过。
+
+## 附录2：骨架执行记录（2026-12-09，扩大化第 1 批）
+
+- docker 镜像（第 7 件）：Dockerfile.testenv 增加 repo launcher；kit 内联构建修正 COPY 布局
+  （tools/ → /opt/pool-tools/tools/，PYTHONPATH=/opt/pool-tools）。本地构建 local-testenv/local-kit
+  验证：kit 内 tools.* 全模块 import OK、repo launcher 可用。
+- bundle-build（第 2/3 件）骨架：job sync（kit 容器，ai+tools 两组 repo 一次同步，13 仓 rc=0
+  实测通过；github.com 统一 insteadOf x-access-token 认证）+ job build-push（[self-hosted,
+  pool-build] 构建机执行 encrypt→push→meta——runner 容器无 docker/ctr-enc，加密打包必须在
+  构建机）。sync 组 ≠ 打包桶：sync_groups=ai,tools；build_images=tools,mirror-vue。
+- 快照统一：ci_matrix 默认与 bundle-build 均用 config/data/snapshot.json；删除
+  manifests-excel-snapshot.json 双快照。
+- 待填：构建机 runner 注册；restore/mirror-use 随产物落 ghcr 后接真演练（当前 workflow 已按
+  mirror_place 真实 CLI 参数就绪）。

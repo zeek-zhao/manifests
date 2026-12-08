@@ -18,7 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl git git-lfs jq openssl python3 uuid-runtime bash \
     && rm -rf /var/lib/apt/lists/* \
     && git config --system --add safe.directory '*' \
-    && git lfs install --skip-smudge --system
+    && git lfs install --skip-smudge --system \
+    && curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo \
+    && chmod a+x /usr/local/bin/repo
 
 WORKDIR /work
 COPY welcome.txt /opt/testenv/welcome.txt

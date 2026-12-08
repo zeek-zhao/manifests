@@ -36,7 +36,7 @@ def _yaml_groups():
 
 
 def _snapshot_repos(snapshot_path=None):
-    snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
+    snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "snapshot.json")
     try:
         return json.loads(Path(snap).read_text(encoding="utf-8")).get("repositories", [])
     except Exception:
@@ -92,7 +92,7 @@ def verify_groups(snapshot_path=None):
     raspberrypi/rk 历史问题）。返回 (每组建数 dict, 空组列表)。
     """
     groups = _yaml_groups()
-    snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
+    snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "snapshot.json")
     data = json.loads(Path(snap).read_text(encoding="utf-8"))
     counts = {g: 0 for g in groups}
     for r in data.get("repositories", []):
