@@ -98,3 +98,16 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
   - 试点桶：tools（public 直发）+ mirror-vue（2 仓 private 加密）——即「一两小仓加密+不加密」；
     跑通后改 inputs 默认值即可批量扩全量。
 - gh CLI 本机未装；dispatch 用 REST API + gh_token。
+
+### 骨架全绿实录（run 48147445146，2026-12-09 04:00 前后）
+
+- 全链 SUCCESS：sync（kit 容器 13 仓）→ build-push（ubuntu-latest 托管 runner，
+  setup-imgcrypt.sh 现场编译 ctr-enc/ctd-decoder + 静态 ctr；tools 3 仓 public 直发、
+  mirror-vue 2 仓 jwe.pub 加密，META_OK payloads=2，PUSH_OK/PULL_VERIFY 双桶 OK）
+  → restore-verify（tools 匿名 RESTORE_OK×3；mirror-vue 凭 JWE 私钥解密 RESTORE_OK×2）。
+- 本轮修跑记录（12 次 dispatch 迭代）：openpyxl 缺失 / git identity / sync sha256 需
+  单进程 --stage all / secret 名 GH_PAT / scan ctx=桶目录 / GENPAYLOAD_DIR=imgcrypt/cmd +
+  main.go 复制 / verify-postpush 按 PUBLISHED_TAGS_FILE+IMAGES 限定 / 私钥 PEM 直落 /
+  restore 凭据 GH_PAT / meta 显式 -meta-<date>。详见各 commit。
+- 批量扩展方式：workflow_dispatch inputs（sync_groups / build_images）逐桶放量，
+  跑通即改默认值；解密校验需逐桶加对应还原步骤（私钥同一把）。
