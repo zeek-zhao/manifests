@@ -587,22 +587,47 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
 done
 else
   echo "输入：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出"
+  # B23/P0：交互分支必须先渲染编号菜单——此前菜单循环只在非交互分支执行，交互用户面对裸提示词。
+  # 菜单序 = MENU_TSV（sorted）= AVAILABLE_GROUPS（cut -f1）= 解析源序，四者同源、编号不漂移；
+  # 菜单纯本地渲染（MENU_TSV 已有行数据），零网络。
+  _IDX=0
+  if [ -s "$MENU_TSV" ]; then
+    while IFS=$'\t' read -r _mg _mc _ms _mp; do
+      _IDX=$((_IDX+1))
+      _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
+      printf '%d) %-16s %4s 仓  %8s MB  %s\n' "$_IDX" "$_mg" "$_mc" "$_ms" "$_priv"
+    done < "$MENU_TSV"
+  elif [ -s "$TOOLS_DIR/.groups.txt" ]; then
+    while read -r _mg; do
+      _IDX=$((_IDX+1)); printf '%d) %s\n' "$_IDX" "$_mg"
+    done < "$TOOLS_DIR/.groups.txt"
+  fi
   while :; do
     ask "选择组编号: " picks
     # 回车=退出（EOF 由 ask 处理 usage+exit 0）
     [ -z "$picks" ] && { echo "退出。"; exit 0; }
-    # all：仅公开组（menu.tsv 第4列私有仓数=0）；逗号统一转空格。
+    # all：仅公开组（menu.tsv 第4列私有仓数=0）。交互解析器契约是数字编号，故展开为
+    # 菜单行号（NR=展示序=解析序），名称仅用于展示——B23/P0：此前展开组名喂给数字解析器必报「无效编号」。
     if [ "$picks" = "all" ] || [ "$picks" = "ALL" ]; then
-      picks="$(awk -F'\t' '$4==0{print $1}' "$MENU_TSV" | paste -sd' ' -)"
+      picks="$(awk -F'\t' '$4==0{print NR}' "$MENU_TSV" | paste -sd' ' -)"
       [ -n "$picks" ] || { echo "没有可选公开组"; continue; }
-      echo "all → 仅公开组：${picks// /,}"
+      echo "all → 仅公开组：$(awk -F'\t' '$4==0{printf "%s,", $1}' "$MENU_TSV" | sed 's/,$//')"
     fi
     _pn="$(printf '%s' "$picks" | tr ',' ' ')"
-    SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$_PYPATH" python3 -c 'import sys
+    # B23/P0：交互解析与菜单单一数据源——优先 MENU_TSV 首列（展示序=解析序），快照不可读
+    # 的回退分支才用 .groups.txt；TSV 行取首列、纯文本行取整行，两态兼容。
+    _GROUPS_SRC="$MENU_TSV"; [ -s "$MENU_TSV" ] || _GROUPS_SRC="$TOOLS_DIR/.groups.txt"
+    # B23/P0：命令替换容错——任何解析异常都给人类可读错误+非交互指引+exit 2，禁止裸 traceback
+    #（此前 .groups.txt 缺失时 FileNotFoundError 直穿 set -euo pipefail 整体终止）。
+    if ! SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$_PYPATH" python3 -c 'import sys
 from pool_installer import parse_group_selection
-groups = [l.strip() for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
+groups = [l.split("\t")[0].strip() for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
 r, e = parse_group_selection(sys.argv[1], groups)
-print("\n".join(r) if r else "ERR:" + (e or "未知错误"))' "$_pn" "$TOOLS_DIR/.groups.txt")
+print("\n".join(r) if r else "ERR:" + (e or "未知错误"))' "$_pn" "$_GROUPS_SRC" 2>"$TOOLS_DIR/.sel.err"); then
+      echo "组选择解析失败（清单源 $_GROUPS_SRC 不可读或解析异常），请重试，或改用 --group <组名> --yes 非交互执行" >&2
+      tail -1 "$TOOLS_DIR/.sel.err" 2>/dev/null >&2 || true
+      exit 2
+    fi
     case "$SEL_JSON" in ERR:*) echo "${SEL_JSON#ERR:}"; continue ;; *) break ;; esac
   done
   mapfile -t SELECTED <<< "$SEL_JSON"

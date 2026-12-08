@@ -5180,3 +5180,182 @@ def then_b21_l4(ctx):
     assert "hostedtoolcache" in e2e, "L4 host 侧未释放预装 toolcache（F-90：run 47892782554 最大仓 autoware2020-course read-tree ENOSPC 实锤）"
     assert "read-tree" in e2e and ".f90-retry.txt" in e2e, "L4 缺 F-90 检出失败诊断（read-tree 干跑）与自动重试"
     assert "needs: [prepare, consume, consume-l4]" in e2e, "cleanup 未依赖 consume-l4（ci tag 可能提前清理）"
+
+
+# ---------------------------------------------------------------- B23（交互选组 PTY 真实接线）
+_B23_STATE = {}  # 进程级共享：{"dir": PTY 工作目录}
+
+
+def _b23_workdir():
+    import tempfile
+    if "dir" not in _B23_STATE:
+        _B23_STATE["dir"] = tempfile.mkdtemp(prefix="b23-pty-")
+    return _B23_STATE["dir"]
+
+
+def _b23_parse_menu(text):
+    """菜单行形如：1) esp                 2 仓       0.0 MB  公开组"""
+    rows = []
+    for m in re.finditer(r"^(\d+)\)\s+(\S+)\s+(\d+) 仓\s+(\S+) MB\s+(.+)$", text, re.M):
+        rows.append({"idx": int(m.group(1)), "group": m.group(2), "repos": int(m.group(3)),
+                     "size": m.group(4), "tail": m.group(5).strip()})
+    return rows
+
+
+def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900):
+    """真实伪终端驱动安装器；inputs=[(触发文本, 键入), ...] 按出现次数推进，返回 (全文, rc)。"""
+    import os as _os
+    import pty as _pty
+    import select as _select
+    import signal as _signal
+    import time as _time
+    pid, fd = _pty.fork()
+    if pid == 0:
+        try:
+            _os.chdir(cwd)
+            _os.environ["TERM"] = "dumb"
+            _os.execvp(script_args[0], script_args)
+        except Exception:
+            _os._exit(127)
+    buf = b""
+    sent = 0
+    seen = [0] * len(inputs)
+    deleted = not delete_source
+    deadline = _time.time() + timeout
+    while True:
+        r, _, _ = _select.select([fd], [], [], 10)
+        if fd in r:
+            try:
+                chunk = _os.read(fd, 65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                break
+            buf += chunk
+        text = buf.decode("utf-8", "replace")
+        if sent < len(inputs):
+            trig, payload = inputs[sent]
+            cnt = text.count(trig)
+            if cnt > seen[sent]:
+                if not deleted:
+                    ms = _os.path.join(cwd, "pool-tools", ".menu.tsv")
+                    if _os.path.exists(ms):
+                        _os.remove(ms)
+                    deleted = True
+                seen[sent] = cnt
+                _os.write(fd, payload.encode("utf-8"))
+                sent += 1
+        if _time.time() > deadline:
+            try:
+                _os.kill(pid, _signal.SIGKILL)
+            except Exception:
+                pass
+            break
+    try:
+        _os.close(fd)
+    except OSError:
+        pass
+    _, status = _os.waitpid(pid, 0)
+    return buf.decode("utf-8", "replace"), _os.waitstatus_to_exitcode(status)
+
+
+def _b23_run(ctx, payload, delete_source=False):
+    import ast
+    import os as _os
+    import unittest as _unittest
+    pairs = [(a, b) for a, b in ast.literal_eval(payload)]
+    ctx["b23_dir"] = _b23_workdir()
+    args = ["bash", str(_ROOT / "tools" / "consume" / "pool-installer.sh"),
+            "--landing-root", _os.path.join(ctx["b23_dir"], "landing")]
+    out, rc = _pty_drive(args, pairs, ctx["b23_dir"], delete_source=delete_source)
+    if "bootstrap 失败" in out:
+        raise _unittest.SkipTest("ghcr 不可达，PTY 场景跳过（%s）" % out[-200:])
+    ctx["pty_out"], ctx["pty_rc"] = out, rc
+    ctx["b23_menu"] = _b23_parse_menu(out)
+
+
+@step("when", r"PTY 驱动安装器 输入序列 (\[.+\])")
+def when_b23_pty(ctx, payload):
+    _b23_run(ctx, payload)
+
+
+@step("when", r"PTY 驱动安装器 删除解析源后输入 (\[.+\])")
+def when_b23_pty_del(ctx, payload):
+    _b23_run(ctx, payload, delete_source=True)
+
+
+@step("then", r"PTY 全程无 Traceback 且退出码为 (\d+)")
+def then_b23_no_traceback(ctx, rc):
+    assert "Traceback" not in ctx["pty_out"], "出现裸 traceback：%s" % ctx["pty_out"][-800:]
+    assert ctx["pty_rc"] == int(rc), "退出码 %s != %s，输出尾部：%s" % (
+        ctx["pty_rc"], rc, ctx["pty_out"][-500:])
+
+
+@step("then", r"PTY 选中组与菜单首行同源")
+def then_b23_single_same_source(ctx):
+    menu = ctx["b23_menu"]
+    assert menu, "交互分支未打印编号菜单（用户看不到可选组）"
+    first = menu[0]["group"]
+    assert ("当前组: %s" % first) in ctx["pty_out"], "SELECTED(%s) 与菜单首行不一致" % first
+
+
+@step("then", r"PTY 落位回执与池内仓数一致")
+def then_b23_landing(ctx):
+    import os as _os
+    mm = _os.path.join(ctx["b23_dir"], "landing", "mirror-manifest.txt")
+    assert _os.path.isfile(mm), "mirror-manifest.txt 不存在"
+    lines = [l for l in open(mm, encoding="utf-8").read().splitlines() if l.strip()]
+    want = ctx["b23_menu"][0]["repos"]
+    assert len(lines) == want and "落位完成" in ctx["pty_out"], "落位 %d 行 != 菜单仓数 %d" % (len(lines), want)
+
+
+@step("then", r"PTY 多组选择与菜单第 (\d+),(\d+) 行同源")
+def then_b23_multi(ctx, a, b):
+    menu = ctx["b23_menu"]
+    assert menu, "交互分支未打印编号菜单"
+    want = [menu[int(a) - 1]["group"], menu[int(b) - 1]["group"]]
+    line = [l for l in ctx["pty_out"].splitlines() if l.startswith("已选 2 组：")]
+    assert line, "未找到已选汇总行"
+    got = [t.split("（")[0] for t in line[0].split("：", 1)[1].split()]
+    assert got == want, "多组解析 %s != 菜单行 %s、%s" % (got, want[0], want[1])
+
+
+@step("then", r"PTY 越界编号有可读提示且菜单重问两次")
+def then_b23_reprompt(ctx):
+    assert ctx["pty_out"].count("选择组编号") >= 2, "越界编号未重问（可能直接崩溃）"
+    assert "越界" in ctx["pty_out"] or "无效" in ctx["pty_out"], "无可读错误提示"
+
+
+@step("then", r"PTY all 展开仅含公开组")
+def then_b23_all(ctx):
+    m = re.search(r"all → 仅公开组：([\w,，]+)", ctx["pty_out"])
+    assert m, "未找到 all 展开行"
+    expanded = [g for g in re.split("[,，]", m.group(1)) if g]
+    assert expanded, "all 未展开任何组"
+    public = [r["group"] for r in ctx["b23_menu"] if r["tail"] == "公开组"]
+    assert set(expanded) <= set(public), "展开含非公开组：%s" % expanded
+
+
+@step("then", r"PTY 解析失败提示可读且含非交互指引")
+def then_b23_readable(ctx):
+    assert "组选择解析失败" in ctx["pty_out"], "无可读解析失败提示"
+    assert "--group" in ctx["pty_out"], "未含非交互指引"
+
+
+@step("then", r"交互解析直读 MENU_TSV 首列且回退 .groups.txt")
+def then_b23_static_source(ctx):
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert '_GROUPS_SRC="$MENU_TSV"' in s, "解析源未优先 MENU_TSV（单一数据源缺失）"
+    assert '[ -s "$MENU_TSV" ] || _GROUPS_SRC=' in s, "MENU_TSV 为空时未回退 .groups.txt"
+    assert 'split("\\t")[0]' in s, "未按首列取组名（TSV/纯文本两态兼容）"
+
+
+@step("then", r"交互命令替换带容错且失败可读退出 2")
+def then_b23_static_guard(ctx):
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "if ! SEL_JSON=$(" in s, "命令替换未加容错（set -e 会裸退）"
+    assert "组选择解析失败" in s, "无可读失败提示"
+    i = s.find("if ! SEL_JSON=$(")
+    j = s.find("组选择解析失败", i)
+    k = s.find("exit 2", j)
+    assert i >= 0 and j > i and k > j, "容错分支顺序异常"
