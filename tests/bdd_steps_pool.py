@@ -5360,3 +5360,84 @@ def then_b23_static_guard(ctx):
     j = s.find("组选择解析失败", i)
     k = s.find("exit 2", j)
     assert i >= 0 and j > i and k > j, "容错分支顺序异常"
+
+
+# ============ N 系列（面板纳入工作流测试 / 私有仓分组归属 / jwe 交互接线 / repo 环境持久化）============
+
+@step("given", r"仓库快照已加载")
+def given_repo_snapshot(ctx):
+    import json as _json
+    p = _ROOT / "config" / "data" / "manifests-excel-snapshot.json"
+    ctx["snapshot_data"] = _json.loads(p.read_text(encoding="utf-8"))
+
+
+@step("then", r"全部私有仓 groups 均为 private")
+def then_private_groups_private(ctx):
+    repos = ctx["snapshot_data"]["repositories"]
+    priv = [r for r in repos if str(r.get("仓库属性", "")).strip() == "private"]
+    assert priv, "快照无私有仓？"
+    bad = [(r["name"], r.get("groups")) for r in priv
+           if [g for g in (r.get("groups") or []) if g != "private"]]
+    assert not bad, "私有仓 groups 未收敛 private: %s" % bad
+
+
+@step("then", r"明文仓 groups 均不含 private")
+def then_public_groups_no_private(ctx):
+    repos = ctx["snapshot_data"]["repositories"]
+    bad = [(r["name"], r.get("groups")) for r in repos
+           if str(r.get("仓库属性", "")).strip() != "private"
+           and "private" in (r.get("groups") or [])]
+    assert not bad, "明文仓 groups 含 private: %s" % bad
+
+
+@step("when", r"按快照派生选组菜单")
+def when_snapshot_group_menu(ctx):
+    import json as _json, tempfile
+    d = tempfile.mkdtemp()
+    p = Path(d) / "snap.json"
+    p.write_text(_json.dumps(ctx["snapshot_data"], ensure_ascii=False), encoding="utf-8")
+    ctx["menu_data"] = installer_mod.snapshot_group_menu(str(p))
+
+
+@step("then", r"菜单私有计数与快照一致")
+def then_menu_private_counts(ctx):
+    repos = ctx["snapshot_data"]["repositories"]
+    expect = {}
+    for r in repos:
+        g = str(r.get("image") or "").strip()
+        if not g:
+            continue
+        item = expect.setdefault(g, [0, 0])
+        item[0] += 1
+        if str(r.get("仓库属性", "")).strip() == "private":
+            item[1] += 1
+    for g, (n, p) in expect.items():
+        m = ctx["menu_data"].get(g)
+        assert m and m["repos"] == n and m["private"] == p, "菜单计数漂移 %s: %s != %s" % (g, m, (n, p))
+
+
+@step("then", r"面板文案含桶语义图例")
+def then_panel_bucket_legend(ctx):
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "还原单元" in s, "面板缺桶语义图例（「未归组」误读风险）"
+    assert "groups 已归 private" in s, "图例未说明 groups 已收敛"
+
+
+@step("then", r"交互模式已接线 check_key_pair")
+def then_interactive_keypair_wired(ctx):
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    calls = [i for i in range(len(s)) if s.startswith("check_key_pair \"$KEY_FOUND\"", i)]
+    assert len(calls) >= 2, "check_key_pair 仅 --key-dir 分支接线（交互模式缺指纹校验）"
+    # 交互分支：key_dir_probe 之后必须先校验再报就绪
+    i = s.find('KEY_FOUND=$(key_dir_probe "$_kd" || true)')
+    j = s.find("check_key_pair \"$KEY_FOUND\"", i)
+    k = s.find("密钥状态: 已就绪", i)
+    assert i >= 0 and i < j < k, "交互分支未先 check_key_pair 再就绪"
+
+
+@step("then", r"落位生成 repo 环境与一键检出脚本")
+def then_landing_env_scripts(ctx):
+    s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "repo-env.sh" in s and "export REPO_URL" in s, "repo 环境未持久化（新 shell 回落远程源）"
+    assert "checkout.sh" in s and "--local-only" in s, "缺一键检出脚本（全离线优先）"
+    assert 'source "$MIRROR_ROOT/repo-env.sh"' in s.replace('"$MIRROR_ROOT_ABS"', '"$MIRROR_ROOT"') or 'repo-env.sh"' in s

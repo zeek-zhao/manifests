@@ -651,6 +651,9 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
 done
 else
   echo "输入：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出"
+  # N7/F4（用户裁定）：菜单按镜像桶（还原单元）展示——私有仓 groups 已收敛为 private，
+  # 但加密还原按桶拉取，故桶行仍显示私有计数；此处加图例消除「未归组」误读。
+  echo "说明: 下列为镜像桶（还原单元）；「含 N 私有仓」= groups 已归 private 的仓按所在桶加密还原，非未归组"
   # B23/P0：交互分支必须先渲染编号菜单——此前菜单循环只在非交互分支执行，交互用户面对裸提示词。
   # 菜单序 = MENU_TSV（sorted）= AVAILABLE_GROUPS（cut -f1）= 解析源序，四者同源、编号不漂移；
   # 菜单纯本地渲染（MENU_TSV 已有行数据），零网络。
@@ -801,7 +804,11 @@ if [ "$_NEED_KEY" = 1 ]; then
       ask "请输入 key 文件完整路径（回车=跳过全部加密仓）: " _kd
       [ -n "$_kd" ] || { echo "未提供密钥——将跳过加密仓"; break; }
       KEY_FOUND=$(key_dir_probe "$_kd" || true)
-      [ -n "$KEY_FOUND" ] && { echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）"; break; }
+      if [ -n "$KEY_FOUND" ]; then
+        # N6（用户裁定）：交互模式同样做私钥↔公钥指纹前置校验（FAIL 即中止，语义与 --key-dir 一致）。
+        if ! check_key_pair "$KEY_FOUND"; then exit 2; fi
+        echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）"; break
+      fi
       echo "该路径未找到 jwe.key / key.txt，无效，请重新输入（或回车跳过）"
     done
   fi
@@ -927,3 +934,44 @@ echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> �
 echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/.repo/project-objects/<owner>/<仓>.git"
 echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
 echo "完成。落位产物: $MIRROR_ROOT_ABS/.repo/project-objects/ + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"
+
+# ---- N 系列（F2/F6）：repo 环境持久化 + 一键检出脚本 ----
+# F2：REPO_URL 只在安装器进程内 export 不够——用户在新 shell 里 repo init 仍会从
+# googleapis/清华拉 git-repo 源码。生成 env 文件，source 一次即永久本地源。
+cat > "$MIRROR_ROOT_ABS/repo-env.sh" <<ENVEOF
+# 由 pool-installer.sh 自动生成（$(date +%F)）：source 本文件后 repo init/sync 使用本地源
+export REPO_URL="${REPO_URL:-}"
+# 私有仓拉取/回推免交互（先 export GH_TOKEN=<你的PAT> 再 source，token 不落盘）：
+if [ -n "\${GH_TOKEN:-}" ]; then
+  export GIT_CONFIG_COUNT=2
+  export GIT_CONFIG_KEY_0="url.https://x-access-token:\${GH_TOKEN}@github.com/.insteadOf"
+  export GIT_CONFIG_VALUE_0="https://github.com/"
+  export GIT_CONFIG_KEY_1="url.https://x-access-token:\${GH_TOKEN}@github.com/.insteadOf"
+  export GIT_CONFIG_VALUE_1="git@github.com:"
+fi
+ENVEOF
+# F6：一键检出（本地清单 + 本地对象，--local-only 全离线；失败回落在线 sync）
+cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
+#!/usr/bin/env bash
+# 由 pool-installer.sh 自动生成：一键检出工作区（先 source repo-env.sh）
+set -euo pipefail
+MIRROR_ROOT="$MIRROR_ROOT_ABS"
+BRANCH="$_MBRANCH"
+DEST="\${1:-./workspace}"
+source "\$MIRROR_ROOT/repo-env.sh"
+mkdir -p "\$DEST" && cd "\$DEST"
+repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default.xml \
+  --reference="\$MIRROR_ROOT/.repo/project-objects" --no-clone-bundle
+repo sync -j4 --local-only || { echo "本地 sync 失败，回落在线拉取…" >&2; repo sync -j4; }
+echo "检出完成: \$DEST（全离线优先；GH_TOKEN 未设时私有仓会在在线回落阶段失败）"
+CKEOF
+chmod +x "$MIRROR_ROOT_ABS/checkout.sh"
+echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"
+echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"
+echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
+if [ -n "${REPO_URL:-}" ]; then
+  echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/.repo/project-objects 加速"
+else
+  echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
+fi
+echo "提示: 清单 remote 默认 https 源；checkout.sh 已用 --local-only 全离线优先，失败自动回落在线"

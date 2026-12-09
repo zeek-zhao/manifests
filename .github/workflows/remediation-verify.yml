@@ -1,0 +1,92 @@
+# remediation-verify.yml — N 系列整改自动化验证（LOG-20261209-002）
+# 目的：面板/分组归属/jwe 接线/repo 环境持久化纳入工作流测试，防同类问题复发。
+# 与 checks.yml 分工：checks 跑全仓四类门禁；本工作流专跑 N 系列整改面（含数据归属审计）。
+name: remediation-verify
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/consume/**"
+      - "tools/common/pool_installer.py"
+      - "tests/bdd_steps_pool.py"
+      - "features/n_series_remediation.feature"
+      - "config/data/manifests-excel-snapshot.json"
+      - ".github/workflows/remediation-verify.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/consume/**"
+      - "tools/common/pool_installer.py"
+      - "tests/bdd_steps_pool.py"
+      - "features/n_series_remediation.feature"
+      - "config/data/manifests-excel-snapshot.json"
+      - ".github/workflows/remediation-verify.yml"
+
+concurrency:
+  group: remediation-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    name: 私有仓分组归属审计（数据层）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 快照私有仓 groups 必须全为 private；明文仓不得含 private
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          d = json.load(open("config/data/manifests-excel-snapshot.json"))
+          repos = d["repositories"]
+          priv = [r for r in repos if str(r.get("仓库属性", "")).strip() == "private"]
+          assert priv, "快照无私有仓"
+          bad = [(r["name"], r.get("groups")) for r in priv
+                 if [g for g in (r.get("groups") or []) if g != "private"]]
+          if bad:
+              sys.exit("私有仓 groups 未收敛 private: %s" % bad)
+          bad2 = [(r["name"],) for r in repos
+                  if str(r.get("仓库属性", "")).strip() != "private"
+                  and "private" in (r.get("groups") or [])]
+          if bad2:
+              sys.exit("明文仓 groups 含 private: %s" % bad2)
+          print("归属审计 OK: %d 私有仓 groups 全为 private，明文仓零混入" % len(priv))
+          EOF
+
+  panel:
+    name: 面板回归（菜单计数/图例/接线）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 语法检查
+        run: bash -n tools/consume/pool-installer.sh
+      - name: N 系列 BDD 场景（SC-N8-01…05）
+        run: |
+          python3 -m unittest tests.test_bdd_features -v 2>&1 | tee /tmp/bdd.log | grep "SC-N8"
+          [ "$(grep -c 'SC-N8.*ok$' /tmp/bdd.log)" -eq 5 ] || { echo "SC-N8 未全部通过"; exit 1; }
+      - name: --list-only 面板渲染冒烟（退役桶剔除 + 纯本地零网络）
+        run: |
+          cd tools/consume && bash pool-installer.sh --list-only 2>&1 | head -20
+          # 退役桶不得出现在可选列表
+          ! bash pool-installer.sh --list-only 2>/dev/null | grep -qw smoke
+
+  interactive-keypair:
+    name: jwe 交互接线静态验证
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: check_key_pair 必须双路径接线（--key-dir + 交互）
+        run: |
+          n=$(grep -c 'check_key_pair "\$KEY_FOUND"' tools/consume/pool-installer.sh)
+          [ "$n" -ge 2 ] || { echo "check_key_pair 接线数=$n（需 ≥2：--key-dir + 交互）"; exit 1; }
+          # 交互分支：probe 之后必须先校验再报就绪
+          awk '/KEY_FOUND=\$\(key_dir_probe "\$_kd"/{f=1} f&&/check_key_pair/{print "交互接线 OK"; ok=1; exit} END{exit !ok}' tools/consume/pool-installer.sh
+      - name: repo-env/checkout 生成逻辑存在（F2/F6）
+        run: |
+          grep -q "repo-env.sh" tools/consume/pool-installer.sh
+          grep -q "export REPO_URL" tools/consume/pool-installer.sh
+          grep -q "checkout.sh" tools/consume/pool-installer.sh
+          grep -q '\-\-local-only' tools/consume/pool-installer.sh
+          echo "F2/F6 静态检查 OK"
