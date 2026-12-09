@@ -14,16 +14,16 @@ on:
     inputs:
       sync_groups:
         description: "repo 同步组（逗号分隔）"
-        default: "ai,tools,esp,openharmony,raspberrypi,qt"
+        default: "ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
       build_images:
         description: "打包 image 桶（逗号分隔）"
-        default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt"
+        default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
   schedule:
     - cron: "0 3 * * 1"  # 每周一 11:00 北京时间
   workflow_call:
     inputs:
-      sync_groups: { type: string, default: "ai,tools,esp,openharmony,raspberrypi,qt" }
-      build_images: { type: string, default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt" }
+      sync_groups: { type: string, default: "ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
+      build_images: { type: string, default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
 
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
       - name: 组装 manifest 根并按组一次同步（失败即红）
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-          GROUPS: ${{ inputs.sync_groups || 'ai,tools,esp,openharmony,raspberrypi,qt' }}
+          GROUPS: ${{ inputs.sync_groups || 'ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
         run: |
           # 私有仓克隆需要 token：github.com 统一改写为 x-access-token 认证
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
@@ -81,9 +81,9 @@ jobs:
   build-push:
     needs: sync
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     env:
-      IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt' }}
+      IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
       GH_PAT: ${{ secrets.GH_PAT }}       # cred_ghcr_env_name 默认读 GH_PAT
       POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
       GENPAYLOAD_DIR: /tmp/imgcrypt-src/imgcrypt/cmd  # genpayload go run 须在含 go.mod 的 imgcrypt 树内
@@ -158,7 +158,7 @@ jobs:
 
       - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK）
         env:
-          RESTORE_IMAGES: "tools,esp,openharmony,raspberrypi,qt"
+          RESTORE_IMAGES: "tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
         run: |
           TAG=$(date -u +%Y%m%d)
           for img in ${RESTORE_IMAGES//,/ }; do
