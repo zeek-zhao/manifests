@@ -53,6 +53,7 @@ lists:
     - esp
     - linux
     - log
+    - mirror-vue                    # B12 例外桶（fron-backframe×2 加密）；活跃桶集合=快照 image−retired 应为 14，此前漏列致安装器无选择路径
     - openharmony
     - other                         # B7-2/D4：公开无 topic 兜底镜像/组
     - private
