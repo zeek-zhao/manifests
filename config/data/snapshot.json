@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:f4e8e9cb6b992f8ae0b83ac0aadeb4b69ff72d5adca45a9819f8135d890eee1b",
-  "generated_at": "2026-12-09T00:35:58Z",
+  "source_digest": "sha256:0f317c547dd3b27c66ebf9fc53f2e72a5bfcbc9585f53f8cc4d55d0a75677cb4",
+  "generated_at": "2026-12-09T00:46:54Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -2253,7 +2253,7 @@
       "name": "wsdjeg/vim-galore-zh_cn.git",
       "path": "tools/vim/vim-galore-zh_cn",
       "branch": "master",
-      "platform": "gitlab",
+      "platform": "github",
       "仓库属性": "public",
       "topic": "tools",
       "groups": [

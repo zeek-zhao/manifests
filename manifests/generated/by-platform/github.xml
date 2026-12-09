@@ -118,4 +118,5 @@
     <project path="project/HuiYan" remote="github_https" groups="zeek,github,visibility-public" name="zeek-zhao/HuiYan.git" dest-branch="main" revision="refs/heads/main" />
     <project path="project/OmniGame" remote="github_https" groups="zeek,github,visibility-public" name="zeek-zhao/OmniGame.git" dest-branch="main" revision="refs/heads/main" />
     <project path="project/agent-harness" remote="github_https" groups="zeek,github,visibility-public" name="zeek-zhao/agent-harness.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="tools/vim/vim-galore-zh_cn" remote="github_https" groups="tools,github,visibility-public" name="wsdjeg/vim-galore-zh_cn.git" dest-branch="master" revision="refs/heads/master" />
 </manifest>
