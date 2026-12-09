@@ -7,7 +7,7 @@
 | 日期 | 2026-12-08 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | 待审（审核通过后方可实施） |
-| 状态 | 草稿 |
+| 状态 | 草稿（**已过时**：本 ci.yml 全套设计未落地，被《DSN-ci-seven-things》CI 七件事设计取代） |
 | 审查基线 | 新拉代码目录 /home/jenkins/zeek_work/manifests-review-20261208（main @ 385fe47，只读未改） |
 | 关联 | 健康检查报告（reports-manifests-health-review-20261208.md）、WF-0 设计（reports-ci-excel-generate-and-local-sync-v1.md）、并发套件初版（reports-ci-validation-design-v1.md） |
 

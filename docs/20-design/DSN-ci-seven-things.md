@@ -1,6 +1,6 @@
 # DSN-ci-seven-things — CI 七件事架构设计（2026-12-08）
 
-状态：设计定稿，workflow 已落地于 `.github/workflows/`（7 个独立 CI）。
+状态：设计定稿，workflow 已落地于 `.github/workflows/`。七件事对应 7 个独立 CI；其后新增 2 个工作流（`consumer-kit.yml`＝消费套件 kit 打包主线，`remediation-verify.yml`＝N 系列整改验证），现共 9 个工作流。
 本文取代旧的多工作流分散设计（ci/consumer-kit/excel-*/group-pool/pool-*/pool-e2e*/testenv 共 10 个旧 workflow 已删除）。
 
 ## 镜像血缘（一切基于 kit）
@@ -81,9 +81,11 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
 - bundle-build（第 2/3 件）骨架：job sync（kit 容器，ai+tools 两组 repo 一次同步，13 仓 rc=0
   实测通过；github.com 统一 insteadOf x-access-token 认证）+ job build-push（[self-hosted,
   pool-build] 构建机执行 encrypt→push→meta——runner 容器无 docker/ctr-enc，加密打包必须在
-  构建机）。sync 组 ≠ 打包桶：sync_groups=ai,tools；build_images=tools,mirror-vue。
-- 快照统一：ci_matrix 默认与 bundle-build 均用 config/data/snapshot.json；删除
-  manifests-excel-snapshot.json 双快照。
+  构建机。注：此 build-push 构建机方式已被附录3（GitHub 托管 runner，全 ubuntu-latest）取代，
+  历史记录保留）。sync 组 ≠ 打包桶：sync_groups=ai,tools；build_images=tools,mirror-vue。
+- 快照统一：现状为统一使用 `config/data/manifests-excel-snapshot.json`（ci_matrix.py 默认路径
+  已指向它）；原 `config/data/snapshot.json` 已改名退役。本条早期记录的「删除
+  manifests-excel-snapshot.json 双快照」与现状相反，已按事实修正。
 - 待填：构建机 runner 注册；restore/mirror-use 随产物落 ghcr 后接真演练（当前 workflow 已按
   mirror_place 真实 CLI 参数就绪）。
 

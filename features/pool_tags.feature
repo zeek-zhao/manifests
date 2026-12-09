@@ -26,8 +26,8 @@
   @SC-M17-04
   场景: 双工作流切换日期 tag 体系
     当 检查工作流 tag 逻辑
-    那么 group-pool 使用 date -u +%Y%m%d 生成 tag
-    而且 group-pool 不再使用 run 号默认 tag
+    那么 bundle-build 使用 date -u +%Y%m%d 生成 tag
+    而且 bundle-build 不再使用 run 号默认 tag
     而且 consumer-kit 构建并推送 manifests:kit 固定 tag
 
   @SC-M17-06

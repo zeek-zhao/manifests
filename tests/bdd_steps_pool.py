@@ -513,13 +513,13 @@ def when_check_workflows(ctx):
     _M17["wf"] = {"gp": gp, "ck": ck}
 
 
-@step("then", r"group-pool 使用 date -u \+%Y%m%d 生成 tag")
+@step("then", r"bundle-build 使用 date -u \+%Y%m%d 生成 tag")
 def then_gp_date(ctx):
     # P2-7 后 tag 生成下沉 tools/generate/ci_matrix.py（当日 UTC 逻辑在脚本内，SC-M35-10 已测）
-    assert "tools/generate/ci_matrix.py plan" in _M17["wf"]["gp"], "group-pool 未调用 ci_matrix（P2-7 下沉后断言）"
+    assert "tools/generate/ci_matrix.py plan" in _M17["wf"]["gp"], "bundle-build 未调用 ci_matrix（P2-7 下沉后断言）"
 
 
-@step("then", r"group-pool 不再使用 run 号默认 tag")
+@step("then", r"bundle-build 不再使用 run 号默认 tag")
 def then_gp_no_run(ctx):
     assert "run-${GITHUB_RUN_NUMBER}" not in _M17["wf"]["gp"]
 
@@ -5189,35 +5189,6 @@ def then_b21_refs(ctx):
     assert ci["pool_stable"] is None and ci["meta_stable"] is None
     assert prod["pool_stable"] and prod["meta_stable"]
     assert prod["pool_stable"].endswith(":private")
-
-
-# ---------------------------------------------------------------- B21（TSK-038-C3/C4）
-
-@step("given", r"审视 pool-e2e 工作流")
-def given_b21_l4(ctx):
-    ctx["b21_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e.yml").read_text(encoding="utf-8")
-
-
-@step("when", r"检查 L4 容器链布线")
-def when_b21_l4(ctx):
-    ctx["b21_l4"] = ctx["b21_e2e"]
-
-
-@step("then", r"l4 输入存在且隐含 full 且 consume-l4 作业挂 testenv 全链且 cleanup 依赖它")
-def then_b21_l4(ctx):
-    e2e = ctx["b21_l4"]
-    assert re.search(r"[ \t]+l4:[ \t]*$", e2e, re.M) and "type: boolean" in e2e, "缺 l4 dispatch 输入"
-    assert 'inputs.l4 }}' + '" = "true"' in e2e or '${{ inputs.l4 }}" = "true"' in e2e, "l4 未联动 MODE=full"
-    assert "consume-l4:" in e2e, "缺 consume-l4 作业"
-    assert "testenv" in e2e and "docker run" in e2e, "L4 未跑 testenv 容器"
-    assert "L4_CONTAINER_PASS" in e2e, "L4 无通过标记"
-    assert "--check-checkout" in e2e and "--check-encryption" in e2e, "L4 缺加密/检出断言"
-    assert "/ws/tools/tests/e2e_assert.py" in e2e, "L4 容器内断言须用 /ws 绝对路径（F-86）"
-    assert "mirror-manifest.txt" in e2e, "L4 断言须以 mirror-manifest.txt 落位真值为准（F-80g）"
-    assert "LAND_PATHS" not in e2e and "repo sync -j4" in e2e, "L4 workspace 须整表 sync（file:// 清单自带池内外区分；selective 枚举 cut 取列歧义在 run 47883957793 全部 not found，F-89）"
-    assert "hostedtoolcache" in e2e, "L4 host 侧未释放预装 toolcache（F-90：run 47892782554 最大仓 autoware2020-course read-tree ENOSPC 实锤）"
-    assert "read-tree" in e2e and ".f90-retry.txt" in e2e, "L4 缺 F-90 检出失败诊断（read-tree 干跑）与自动重试"
-    assert "needs: [prepare, consume, consume-l4]" in e2e, "cleanup 未依赖 consume-l4（ci tag 可能提前清理）"
 
 
 # ---------------------------------------------------------------- B23（交互选组 PTY 真实接线）

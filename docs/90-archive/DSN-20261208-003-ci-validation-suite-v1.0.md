@@ -5,7 +5,7 @@
 | 日期 | 2026-12-08 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | 待审 |
-| 状态 | 草稿 |
+| 状态 | 草稿（**已过时**：被《DSN-ci-seven-things》CI 七件事设计取代） |
 
 # GitHub CI 验证工作流设计（简单版 v1）
 

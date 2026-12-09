@@ -72,7 +72,7 @@ CI 流程：按 `image` 维度出矩阵 → 逐分发包 fetch（仅 `heads`/`ta
 
 | 方式 | 触发条件 |
 |---|---|
-| push 自动 | 命中 `group-pool.yml`、`config/config.yaml`、`tools/build/**`、`tools/common/**` 等 |
+| push 自动 | 现载体为两个工作流：`checks.yml`（数据/格式/代码检验，push 到 main 即触发）与 `consumer-kit.yml`（kit 打包，命中 `.github/workflows/consumer-kit.yml`、`config/**`、`tools/**`、`manifests/generated/**` 时触发） |
 | 定时 | 每周一次刷新分发包，只保留最新 2 版 |
 | workflow_dispatch | 手动指定分发包与 tag |
 
