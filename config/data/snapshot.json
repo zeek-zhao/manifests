@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:0f317c547dd3b27c66ebf9fc53f2e72a5bfcbc9585f53f8cc4d55d0a75677cb4",
-  "generated_at": "2026-12-09T02:08:49Z",
+  "source_digest": "sha256:07a0ad9b99ae92600e03402f154e8e0567b75d39ae7c47fb1b172bf23e5cd292",
+  "generated_at": "2026-12-09T03:01:45Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -617,7 +617,7 @@
     {
       "name": "ROBOTIS-GIT/hls_lfcd_lds_driver.git",
       "path": "robot/ROBOTIS-GIT/hls_lfcd_lds_driver",
-      "branch": "master",
+      "branch": "main",
       "platform": "github",
       "仓库属性": "public",
       "topic": "robot",
@@ -634,7 +634,7 @@
     {
       "name": "ROBOTIS-GIT/turtlebot3_msgs.git",
       "path": "robot/ROBOTIS-GIT/turtlebot3_msgs",
-      "branch": "master",
+      "branch": "main",
       "platform": "github",
       "仓库属性": "public",
       "topic": "robot",
@@ -651,7 +651,7 @@
     {
       "name": "ROBOTIS-GIT/turtlebot3_simulations.git",
       "path": "robot/ROBOTIS-GIT/turtlebot3_simulations",
-      "branch": "master",
+      "branch": "main",
       "platform": "github",
       "仓库属性": "public",
       "topic": "robot",
