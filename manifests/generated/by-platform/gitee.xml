@@ -10,5 +10,4 @@
     <project path="qemu/qemu" remote="gitee_https" groups="other,gitee,visibility-public" name="weidongshan/qemu.git" dest-branch="master" revision="refs/heads/master" />
     <project path="raspberrypi/pico-micropython" remote="gitee_https" groups="raspberrypi,gitee,visibility-public" name="weidongshan/pico-micropython.git" dest-branch="master" revision="refs/heads/master" />
     <project path="vue/vue-big-screen-plugin" remote="gitee_https" groups="vue,gitee,visibility-public" name="MTrun/vue-big-screen-plugin.git" dest-branch="master" revision="refs/heads/master" />
-    <project path="todo/alpu" remote="gitee_https" groups="linux,zeek,gitee,visibility-public" name="zeek-zhao/alpu.git" dest-branch="master" revision="refs/heads/master" />
 </manifest>

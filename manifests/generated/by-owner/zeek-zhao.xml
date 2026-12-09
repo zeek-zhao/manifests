@@ -41,7 +41,6 @@
         <linkfile src="." dest="sample/go-sample/docker" />
     </project>
     <project path="project/src800-bootloader" remote="github_https" groups="zeek,github,visibility-private" name="zeek-zhao/src800-bootloader.git" dest-branch="main" revision="refs/heads/main" />
-    <project path="todo/alpu" remote="gitee_https" groups="linux,zeek,gitee,visibility-public" name="zeek-zhao/alpu.git" dest-branch="master" revision="refs/heads/master" />
     <project path="blog/ai-obsidian" remote="github_https" groups="blog,zeek,github,visibility-private" name="zeek-zhao/ai-obsidian.git" dest-branch="main" revision="refs/heads/main" />
     <project path="blog/hexo-engine" remote="github_https" groups="blog,zeek,github,visibility-public" name="zeek-zhao/hexo-engine.git" dest-branch="main" revision="refs/heads/main" />
     <project path="blog/zeek-zhao.github.io" remote="github_https" groups="blog,zeek,github,visibility-public" name="zeek-zhao/zeek-zhao.github.io.git" dest-branch="main" revision="refs/heads/main" />
