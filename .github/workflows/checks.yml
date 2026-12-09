@@ -33,11 +33,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5
       - run: |
-          # 七件事口径：快照现产校验可复现（生成两次比对一致），再校验工作簿一致性
+          # 七件事口径：快照现产校验可复现（生成两次比对一致，归一化 generated_at 后比对），再校验工作簿一致性
           PYTHONPATH=. python3 tools/generate/generate_manifests.py --excel --skip-deleted --export-json /tmp/snap1.json
           PYTHONPATH=. python3 tools/generate/generate_manifests.py --excel --skip-deleted --export-json /tmp/snap2.json
-          diff <(python3 -c "import json;print(json.dumps(json.load(open('/tmp/snap1.json')),sort_keys=True))") \
-               <(python3 -c "import json;print(json.dumps(json.load(open('/tmp/snap2.json')),sort_keys=True))")
+          diff <(python3 -c "import json;d=json.load(open('/tmp/snap1.json'));d.pop('generated_at',None);print(json.dumps(d,sort_keys=True))") \
+               <(python3 -c "import json;d=json.load(open('/tmp/snap2.json'));d.pop('generated_at',None);print(json.dumps(d,sort_keys=True))")
           PYTHONPATH=. python3 tools/generate/validate_manifests_xlsx.py
 
   format:
