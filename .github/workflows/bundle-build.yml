@@ -49,7 +49,7 @@ jobs:
       - name: 生成 repo manifest + 快照（跳过已删除仓库）
         run: |
           PYTHONPATH=. python3 tools/generate/generate_manifests.py \
-            --excel --skip-deleted --export-json config/data/snapshot.json
+            --excel --skip-deleted --export-json config/data/manifests-excel-snapshot.json
 
       - name: 组装 manifest 根并按组一次同步（失败即红）
         env:
@@ -75,7 +75,7 @@ jobs:
           name: manifest-snapshot
           path: |
             manifests/
-            config/data/snapshot.json
+            config/data/manifests-excel-snapshot.json
           retention-days: 7
 
   build-push:
@@ -87,7 +87,7 @@ jobs:
       GH_PAT: ${{ secrets.GH_PAT }}       # cred_ghcr_env_name 默认读 GH_PAT
       POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
       GENPAYLOAD_DIR: /tmp/imgcrypt-src/imgcrypt/cmd  # genpayload go run 须在含 go.mod 的 imgcrypt 树内
-      SNAPSHOT: config/data/snapshot.json
+      SNAPSHOT: config/data/manifests-excel-snapshot.json
     steps:
       - uses: actions/checkout@v4
 

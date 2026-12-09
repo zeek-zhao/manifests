@@ -60,7 +60,7 @@ jobs:
           from pathlib import Path
           sys.path[:0] = [str(Path("tools")), *map(str, Path("tools").iterdir())]
           from pool_config import kit_files
-          generated = {"ctd-decoder", "README.txt", "checksums.txt"}
+          generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle"}
           bad = []
           for name in kit_files():
               if name in generated:
@@ -103,12 +103,12 @@ jobs:
           # P1：打包清单唯一权威源 = config.yaml kit.files；workflow 从它派生 cp，
           # 不再手写枚举。ctd-decoder/README.txt/checksums.txt 为构建期产物，跳过源 cp。
           python3 - <<'PY'
-          import sys, shutil
+          import sys, shutil, subprocess
           from pathlib import Path
           for d in [Path("tools")] + [p for p in Path("tools").iterdir() if p.is_dir()]:
               if str(d) not in sys.path: sys.path.insert(0, str(d))
           import pool_config
-          generated = {"ctd-decoder", "README.txt", "checksums.txt"}
+          generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle"}
           data_dir = Path(pool_config.SNAPSHOT).parent
           for name in pool_config.kit_files():
               if name in generated:
@@ -118,6 +118,16 @@ jobs:
                   raise SystemExit("kit 源文件未找到: %s" % name)
               shutil.copy(str(src), str(Path("kit") / name))
           shutil.copy("/tmp/imgcrypt-out/ctd-decoder", "kit/ctd-decoder")
+          # N1（用户裁定）：git-repo 启动器随 kit 分发——清华镜像 --mirror 后打 bundle
+          # （单文件，checksums 可覆盖）。消费者侧 installer 先 clone bundle 为本地
+          # mirror，再 REPO_URL=file://<mirror>，repo init 不再访问外网清华源。
+          if not Path("kit/git-repo.bundle").exists():
+              subprocess.run(["git", "clone", "-q", "--mirror",
+                              "https://mirrors.tuna.tsinghua.edu.cn/git/git-repo",
+                              "/tmp/git-repo-mirror.git"], check=True)
+              subprocess.run(["git", "-C", "/tmp/git-repo-mirror.git", "bundle",
+                              "create", str(Path("kit/git-repo.bundle").resolve()), "--all"],
+                             check=True)
           PY
           # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发（源路径从 config.yaml owner_xml 派生）
           OWNER_XML_SRC=$(python3 -c 'import sys; from pathlib import Path; sys.path[:0]=[str(Path("tools")),*map(str,Path("tools").iterdir())]; import pool_config; print(pool_config._g("kit","owner_xml","manifests/generated/by-owner/{owner}.xml").format(owner=__import__("os").environ["POOL_OWNER"]))')

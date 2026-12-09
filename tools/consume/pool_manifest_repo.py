@@ -62,9 +62,27 @@ def _include_name(group: str) -> str:
 
 
 def _fetch_base(landing_root: str) -> str:
-    """绝对路径占位：<landing>/.repo/project-objects/（B10/P1-2 由生成时注入）。"""
+    """绝对路径占位：<landing>/.repo/project-objects/（B10/P1-2 由生成时注入；仅离线模式用）。"""
     root = Path(str(landing_root)).expanduser().resolve()
     return "file://%s/.repo/project-objects/" % root
+
+
+# N5：本地清单 remote 默认指向各平台 https 源（用户裁定：default.xml 默认 https，
+# 本地 project-objects 通过 repo --reference 加速，不再写死本机 file:// 路径）。
+REMOTE_FETCHES = {
+    "github_https": "https://github.com/",
+    "gitee_https": "https://gitee.com/",
+    "gitlab_https": "https://gitlab.com/",
+    "yoctoproject_https": "https://git.yoctoproject.org/git/",
+}
+
+
+def _fetch_map(offline: bool = False, landing_root: str = "") -> dict:
+    """remote→fetch 映射；https 默认，offline=True 时回落本地池 file://（N5）。"""
+    if not offline:
+        return dict(REMOTE_FETCHES)
+    base = _fetch_base(landing_root)
+    return {n: base for n in REMOTE_NAMES}
 
 
 def read_existing_groups(default_xml: Path) -> list:
@@ -80,13 +98,14 @@ def read_existing_groups(default_xml: Path) -> list:
     return sorted(set(names))
 
 
-def _render_default_xml(groups: list, fetch: str) -> str:
-    """default.xml：四原名 remote 内联 + 只 include 选中组（按组名排序）。"""
+def _render_default_xml(groups: list, fetch: str, fetch_map: dict = None) -> str:
+    """default.xml：四原名 remote 内联（N5：默认各平台 https，offline 时本地池）+ 只 include 选中组。"""
+    fm = fetch_map or {n: fetch for n in REMOTE_NAMES}
     lines = [XML_DECL,
-             "<!-- 本地清单仓（B10）：repo init -u file://<landing>/manifest 可用；remote fetch 绝对路径生成时注入 -->",
+             "<!-- 本地清单仓（B10/N5）：repo init -u file://<landing>/manifest 可用；remote 默认 https 源，离线加速走 repo --reference=<landing>/.repo/project-objects -->",
              "<manifest>"]
     for name in REMOTE_NAMES:
-        lines.append('    <remote name="%s" fetch="%s" />' % (name, fetch))
+        lines.append('    <remote name="%s" fetch="%s" />' % (name, fm[name]))
     lines.append('    <default remote="%s" sync-j="4" />' % DEFAULT_REMOTE)
     for g in sorted(set(groups)):
         lines.append('    <include name="%s" />' % _include_name(g))
@@ -293,6 +312,20 @@ def _check_cross_group_dup(inc: Path, union: list) -> list:
     return dups
 
 
+def _check_remotes(inc: Path, union: list) -> list:
+    """N5/用户裁定：分片 project 的 remote= 必须是四原名之一（private/esp 等非法
+    remote 是旧版清单残留的实锤问题），生成期直接拦截。返回违规列表。"""
+    bad = []
+    for g in union:
+        f = inc / ("group-%s.xml" % g)
+        if not f.is_file():
+            continue
+        for m in re.finditer(r'<project\b[^>]*\bremote="([^"]+)"', f.read_text(encoding="utf-8")):
+            if m.group(1) not in REMOTE_NAMES:
+                bad.append("group-%s.xml remote=%s" % (g, m.group(1)))
+    return bad
+
+
 def ensure_manifest_repo(landing_root: str, groups: list,
                          kit_dir: str = "", snapshot: dict = None) -> dict:
     """生成/追加 <landing>/manifest/ 本地清单仓（幂等并集）。
@@ -321,6 +354,7 @@ def ensure_manifest_repo(landing_root: str, groups: list,
     reused = sorted(set(union) & set(existing))
 
     fetch = _fetch_base(landing_root)
+    fmap = _fetch_map(offline=False)          # N5：默认 https 源；本地加速走 --reference
     created_files = []
 
     # 分片：仅新建缺失的；已存在的一个字节不动（mtime 不变）。
@@ -381,7 +415,11 @@ def ensure_manifest_repo(landing_root: str, groups: list,
     if dups:
         raise RuntimeError("多组并集存在重复 project（去重未生效，内部缺陷）：\n  "
                            + "\n  ".join(dups[:10]))
-    new_default = _render_default_xml(union, fetch)
+    bad_remotes = _check_remotes(inc, union)
+    if bad_remotes:
+        raise RuntimeError("分片存在未定义 remote（只允许 %s）：\n  " % "/".join(REMOTE_NAMES)
+                           + "\n  ".join(bad_remotes[:10]))
+    new_default = _render_default_xml(union, fetch, fmap)
     if not default_xml.exists() or default_xml.read_text(encoding="utf-8") != new_default:
         _atomic_write(default_xml, new_default)
         if "default.xml" not in created_files:

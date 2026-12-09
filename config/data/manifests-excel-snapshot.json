@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:07a0ad9b99ae92600e03402f154e8e0567b75d39ae7c47fb1b172bf23e5cd292",
-  "generated_at": "2026-12-09T03:01:45Z",
+  "source_digest": "sha256:1979f517f4f4c8fe0f4e5d328b613f1bd70c0103e07466cf5380ec8c603db393",
+  "generated_at": "2026-12-09T07:35:19Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -1149,7 +1149,7 @@
       "仓库属性": "public",
       "topic": "linux",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单",
@@ -1166,7 +1166,7 @@
       "仓库属性": "private",
       "topic": "linux",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "SWD NAS 服务平台文档中心",
@@ -1183,7 +1183,7 @@
       "仓库属性": "private",
       "topic": "linux",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Prometheus + Grafana + Uptime Kuma 监控栈部署文档",
@@ -1200,8 +1200,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "vue",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发）",
@@ -1218,7 +1217,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "fron-backframe 的可持续重构工程",
@@ -1235,7 +1234,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "企业级研发效能平台（Vue3 + Go，五大领域整合）",
@@ -1252,7 +1251,7 @@
       "仓库属性": "private",
       "topic": "linux",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库）",
@@ -1269,7 +1268,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Conan 包管理器 demo / 部署 / 笔记",
@@ -1286,8 +1285,7 @@
       "仓库属性": "private",
       "topic": "linux",
       "groups": [
-        "linux",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Linux 驱动开发练习与模板工程",
@@ -1304,8 +1302,7 @@
       "仓库属性": "private",
       "topic": "linux",
       "groups": [
-        "linux",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "STM32F407 + FreeRTOS 模板工程与测试例程",
@@ -1322,8 +1319,7 @@
       "仓库属性": "private",
       "topic": "qt",
       "groups": [
-        "qt",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Qt 学习代码（聊天 / MDI / 事件系统等示例）",
@@ -1340,8 +1336,7 @@
       "仓库属性": "private",
       "topic": "robot",
       "groups": [
-        "robot",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "ROS 项目代码",
@@ -1358,8 +1353,7 @@
       "仓库属性": "private",
       "topic": "robot",
       "groups": [
-        "robot",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "机器人项目",
@@ -1376,7 +1370,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系）",
@@ -1393,7 +1387,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Yocto/Poky 定制发行版（Vela，DISTRO=vela）",
@@ -1410,7 +1404,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Obsidian 笔记库（obsidian / markdown 双分支挂载）",
@@ -1427,7 +1421,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Obsidian 笔记附件库（图片等静态资源）",
@@ -1444,7 +1438,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Obsidian 插件示例工程",
@@ -1461,8 +1455,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "smoke",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "数据库示例工程",
@@ -1479,8 +1472,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "smoke",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Vue 示例工程",
@@ -1497,7 +1489,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Rust 示例工程",
@@ -1514,8 +1506,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "smoke",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "standard-version 语义化版本管理演示",
@@ -1532,7 +1523,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "base-sample",
@@ -1549,7 +1540,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "python-sample",
@@ -1566,7 +1557,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Go 示例工程",
@@ -1583,7 +1574,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Java 示例工程",
@@ -1600,8 +1591,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "ai",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "AI 知识整理示例工程（catalog 中挂 python-sample 子路径）",
@@ -1618,8 +1608,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "devops",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Jenkins 共享库（现行版本）",
@@ -1636,7 +1625,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "C++ 示例工程",
@@ -1653,7 +1642,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "各语言学习练习",
@@ -1670,8 +1659,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "smoke",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "产品示例工程",
@@ -1688,8 +1676,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "smoke",
-        "zeek"
+        "private"
       ],
       "linkfiles": [
         {
@@ -1723,7 +1710,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "SRC800 bootloader 项目",
@@ -1733,24 +1720,6 @@
       "image": "private"
     },
     {
-      "name": "zeek-zhao/alpu.git",
-      "path": "todo/alpu",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux",
-        "zeek"
-      ],
-      "linkfiles": [],
-      "description": "未知（待补充）；待定",
-      "purpose": "待整理条目（据名称与分组推断，内容待核）",
-      "标签分类": "",
-      "note": "待确认：gitee 条目，未纳入本次 GitHub 盘点",
-      "image": "zeek"
-    },
-    {
       "name": "zeek-zhao/ai-obsidian.git",
       "path": "blog/ai-obsidian",
       "branch": "main",
@@ -1758,8 +1727,7 @@
       "仓库属性": "private",
       "topic": "blog",
       "groups": [
-        "blog",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库",
@@ -1776,8 +1744,7 @@
       "仓库属性": "public",
       "topic": "blog",
       "groups": [
-        "blog",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io",
@@ -1794,8 +1761,7 @@
       "仓库属性": "public",
       "topic": "blog",
       "groups": [
-        "blog",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "个人主页 / 博客产物仓库（Hexo 构建产物自动发布）",
@@ -1812,8 +1778,7 @@
       "仓库属性": "private",
       "topic": "blog",
       "groups": [
-        "blog",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路",
@@ -1830,8 +1795,7 @@
       "仓库属性": "private",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端）",
@@ -1848,8 +1812,7 @@
       "仓库属性": "private",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集",
@@ -1866,8 +1829,7 @@
       "仓库属性": "private",
       "topic": "app",
       "groups": [
-        "app",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发）",
@@ -1884,8 +1846,7 @@
       "仓库属性": "private",
       "topic": "app",
       "groups": [
-        "app",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签",
@@ -1902,8 +1863,7 @@
       "仓库属性": "public",
       "topic": "app",
       "groups": [
-        "app",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储",
@@ -1920,8 +1880,7 @@
       "仓库属性": "public",
       "topic": "devops",
       "groups": [
-        "devops",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus",
@@ -1938,8 +1897,7 @@
       "仓库属性": "private",
       "topic": "devops",
       "groups": [
-        "devops",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排",
@@ -1956,7 +1914,7 @@
       "仓库属性": "private",
       "topic": "",
       "groups": [
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase",
@@ -1973,8 +1931,7 @@
       "仓库属性": "public",
       "topic": "linux",
       "groups": [
-        "linux",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。",
@@ -1991,7 +1948,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0",
@@ -2008,8 +1965,7 @@
       "仓库属性": "public",
       "topic": "robot",
       "groups": [
-        "robot",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "中国大学MOOC《机器人操作系统入门》课程代码示例",
@@ -2026,8 +1982,7 @@
       "仓库属性": "private",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "",
@@ -2044,8 +1999,7 @@
       "仓库属性": "public",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "",
@@ -2062,8 +2016,7 @@
       "仓库属性": "public",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "",
@@ -2080,8 +2033,7 @@
       "仓库属性": "private",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "",
@@ -2098,8 +2050,7 @@
       "仓库属性": "private",
       "topic": "ai",
       "groups": [
-        "ai",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "",
@@ -2116,8 +2067,7 @@
       "仓库属性": "private",
       "topic": "tools",
       "groups": [
-        "tools",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "",
@@ -2134,8 +2084,7 @@
       "仓库属性": "public",
       "topic": "devops",
       "groups": [
-        "devops",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library）",
@@ -2152,8 +2101,7 @@
       "仓库属性": "public",
       "topic": "robot",
       "groups": [
-        "robot",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "《古月 · ROS入门21讲》课件&源码",
@@ -2170,8 +2118,7 @@
       "仓库属性": "public",
       "topic": "app",
       "groups": [
-        "app",
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环",
@@ -2188,8 +2135,7 @@
       "仓库属性": "private",
       "topic": "tools",
       "groups": [
-        "tools",
-        "zeek"
+        "private"
       ],
       "linkfiles": [],
       "description": "WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除）",
@@ -2206,7 +2152,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "",
@@ -2223,7 +2169,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow",
@@ -2240,7 +2186,7 @@
       "仓库属性": "public",
       "topic": "",
       "groups": [
-        "zeek"
+        "public"
       ],
       "linkfiles": [],
       "description": "",

@@ -34,7 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # C-1：路径与数据起始行以 config.yaml 为权威源，经 pool_config 读取；保留 PROJECT_ROOT 绝对化。
 from pool_config import (WORKBOOK as _CFG_WORKBOOK, SNAPSHOT as _CFG_SNAPSHOT,
                          MANIFEST_ROOT as _CFG_MANIFEST_ROOT, DATA_START_ROW as _CFG_DATA_ROW,
-                         REPO_SYNC_J as _CFG_SYNC_J, retired_images as _cfg_retired_images)  # noqa: E402
+                         REPO_SYNC_J as _CFG_SYNC_J, retired_images as _cfg_retired_images,
+                         OWNER as _CFG_OWNER)  # noqa: E402  (N7：自有仓 groups 收敛)
 MANIFEST_ROOT = PROJECT_ROOT / _CFG_MANIFEST_ROOT
 DEFAULT_XLSX = PROJECT_ROOT / _CFG_WORKBOOK
 DEFAULT_SNAPSHOT = PROJECT_ROOT / _CFG_SNAPSHOT
@@ -128,9 +129,10 @@ def derive_groups(repo: Dict, self_owner: str) -> List[str]:
     D5：owner 组名 ZEEK（slug zeek）为普通组，不再用 owner-<name> / 特殊 0 编号。
     """
     groups = list(repo.get("groups") or [])
+    # N7（用户裁定）：自有仓 groups 只保留 public/private 顶层组——不再补 zeek/other；
+    # 其余组不得包含 owner 自有仓。
     if self_owner and get_owner(str(repo.get("name") or "")) == self_owner:
-        if "zeek" not in groups:
-            groups.append("zeek")
+        return unique([g for g in groups if g in ("public", "private")])
     if not groups and "other" not in groups:
         groups.append("other")
     return unique(groups)
@@ -408,6 +410,11 @@ def build_groups(config: Dict, repo: Dict, protocol: str) -> List[str]:
     visibility-private；空值跳过。
     """
     repo_groups = repo.get("groups", [])
+    # N7（用户裁定）：owner 自有仓 groups 只保留 public/private 两个顶层组，
+    # platform/topic 派生组一律不再挂到自有仓（其余组不得包含我的仓库）。
+    if str(repo.get("name") or "").startswith(_CFG_OWNER + "/"):
+        visibility = (repo.get("仓库属性") or "").strip()
+        return unique([visibility] if visibility else repo_groups)
     derived = [repo["platform"], repo["topic"]]
     visibility = (repo.get("仓库属性") or "").strip()
     if visibility:
@@ -539,10 +546,13 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
     for repo in config.get("repositories", []):
         project = build_project_entry(config, repo)
         owner = get_owner(repo["name"])
-        if repo["platform"]:
+        # N7（用户裁定）：自有仓不进 by-topic/by-platform 主题分片——其余组不得包含
+        # 我的仓库；自有仓只出现在 by-owner 与 by-group（public/private）分片。
+        is_own = owner == _CFG_OWNER
+        if repo["platform"] and not is_own:
             by_platform[repo["platform"]].append(project)
         topic_slug = slugify(repo["topic"])
-        if topic_slug:
+        if topic_slug and not is_own:
             by_topic[topic_slug].append(project)
         if owner in config.get("owners", {}):
             by_owner[owner].append(project)
@@ -712,6 +722,26 @@ def write_plan(root: Path, plan: Dict[str, str]) -> None:
         target = root / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+    _remove_orphans(root, plan)
+
+
+def _remove_orphans(root: Path, plan: Dict[str, str]) -> None:
+    """N7：删除 plan 之外的退役生成物（by-topic 退役分片 / 桶组变化后的 include 分片）。
+
+    生成器只覆写不删除会留下旧口径文件（如 group-zeek.xml、by-topic/ai.xml），
+    消费方 include 它们即回归旧分组。仅清理纯生成目录，不碰人工维护路径。
+    """
+    generated_dirs = (
+        root / "manifests/include",
+        root / "manifests/generated/by-topic",
+    )
+    for directory in generated_dirs:
+        if not directory.is_dir():
+            continue
+        for target in sorted(directory.glob("*.xml")):
+            relative = str(target.relative_to(root))
+            if relative not in plan:
+                target.unlink()
 
 
 def check_plan(root: Path, plan: Dict[str, str]) -> Tuple[bool, List[str]]:

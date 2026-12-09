@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="remotes/remotes-public.xml" />
-    <include name="include/group-ai.xml" />
-    <include name="include/group-app.xml" />
-    <include name="include/group-blog.xml" />
-    <include name="include/group-devops.xml" />
     <include name="include/group-esp.xml" />
     <include name="include/group-linux.xml" />
     <include name="include/group-log.xml" />
     <include name="include/group-mirror-vue.xml" />
     <include name="include/group-openharmony.xml" />
     <include name="include/group-other.xml" />
+    <include name="include/group-private.xml" />
+    <include name="include/group-public.xml" />
     <include name="include/group-qt.xml" />
     <include name="include/group-raspberrypi.xml" />
     <include name="include/group-rk.xml" />
@@ -18,5 +16,4 @@
     <include name="include/group-smoke.xml" />
     <include name="include/group-tools.xml" />
     <include name="include/group-vue.xml" />
-    <include name="include/group-zeek.xml" />
 </manifest>

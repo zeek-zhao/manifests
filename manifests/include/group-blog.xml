@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<manifest>
-    <project path="blog/ai-obsidian" remote="github_https" groups="blog,zeek,github,visibility-private" name="zeek-zhao/ai-obsidian.git" dest-branch="main" revision="refs/heads/main" />
-    <project path="blog/hexo-engine" remote="github_https" groups="blog,zeek,github,visibility-public" name="zeek-zhao/hexo-engine.git" dest-branch="main" revision="refs/heads/main" />
-    <project path="blog/zeek-zhao.github.io" remote="github_https" groups="blog,zeek,github,visibility-public" name="zeek-zhao/zeek-zhao.github.io.git" dest-branch="main" revision="refs/heads/main" />
-    <project path="blog/pagepipe" remote="github_https" groups="blog,zeek,github,visibility-private" name="zeek-zhao/PagePipe.git" dest-branch="main" revision="refs/heads/main" />
-</manifest>

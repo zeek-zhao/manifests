@@ -201,10 +201,43 @@ for c in curl python3; do
 done
 command -v git >/dev/null || echo "警告: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"
 echo "OK: curl/python3（kit 解包走 registry API）"
+# N3（用户裁定）：私有仓拉取/更新/回推统一 gh token（env 注入，不落盘、不碰全局 gitconfig、无 ssh key）。
+# repo sync 的子进程 git 读 GIT_CONFIG_* 环境即可完成 github.com 的凭据替换；
+# ghcr 拉取链另有 GH_PAT 兜底（pool_restore），此处一并打通：GH_TOKEN 未设时提示。
+if [ -n "${GH_TOKEN:-}" ]; then
+  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+  GIT_CONFIG_COUNT=2
+  GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"
+  GIT_CONFIG_VALUE_0="https://github.com/"
+  GIT_CONFIG_KEY_1="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"
+  GIT_CONFIG_VALUE_1="git@github.com:"
+  echo "OK: gh token 已注入（env GIT_CONFIG，私有仓 github.com 拉取/回推免 ssh）"
+elif [ "${NEED_KEY:-0}" != "1" ]; then
+  echo "提示: 未设 GH_TOKEN——私有仓 repo sync 将失败；export GH_TOKEN=<PAT> 后重跑"
+fi
+# N1（用户裁定）：kit 内置 git-repo bundle → 本地 mirror → REPO_URL 指本地，
+# repo init 的 "Downloading Repo source from 清华镜像" 变为本地拉取（零外网）。
+REPO_LAUNCH_MIRROR="$TOOLS_DIR/repo-mirror.git"
+if [ -f "$TOOLS_DIR/git-repo.bundle" ]; then
+  if [ ! -d "$REPO_LAUNCH_MIRROR" ]; then
+    if git clone -q --mirror "$TOOLS_DIR/git-repo.bundle" "$REPO_LAUNCH_MIRROR" 2>/dev/null; then
+      echo "OK: repo 启动器本地 mirror 就绪（file://$REPO_LAUNCH_MIRROR，来自 kit 内 git-repo.bundle）"
+    else
+      echo "警告: git-repo.bundle 展开失败，repo init 将回落外网源" >&2
+    fi
+  else
+    echo "OK: repo 启动器本地 mirror 已存在（复用）"
+  fi
+  [ -d "$REPO_LAUNCH_MIRROR" ] && export REPO_URL="file://$REPO_LAUNCH_MIRROR"
+fi
 # B13/P0-4：repo 前置墙——repo init 第一步要拉 git-repo 源码，墙外环境报
 # "double check your --repo-rev setting"，用户常误以为是 manifest 问题。这里提前自检并给可直接复制的两行命令。
 if command -v repo >/dev/null 2>&1; then
-  echo "OK: repo（$(repo --version 2>/dev/null | head -1)）"
+  echo "OK: repo（$(repo --version 2>/dev/null | head -1)）${REPO_URL:+（源=本地 mirror）}"
+elif [ -n "${REPO_URL:-}" ]; then
+  echo "提示: 未找到 repo 命令。本地 mirror 已就绪，安装启动器一行即可（零外网）：" >&2
+  echo "  REPO_URL=$REPO_URL bash -c 'mkdir -p ~/bin && curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo && export PATH=\$HOME/bin:\$PATH'" >&2
+  echo "  （repo 脚本本体仍取自 googleapis；其引用的 git-repo 源码将走上面本地 mirror。）" >&2
 else
   echo "提示: 未找到 repo（② 检出需要）。国内请按以下两行安装/配置，再重跑本安装器：" >&2
   echo '  1) curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo' >&2
@@ -223,6 +256,33 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   { [ -f "$p/jwe.key" ] || [ -f "$p/key.txt" ]; } && { echo "$p"; return 0; }
   return 1
 }
+
+# N6（用户裁定，可选功能）：私钥↔公钥匹配前置校验。
+# jwe.pub 不进 kit——它内置于加密桶的 -meta 镜像层（管理员亦可离线分发）。
+# 本地已有 jwe.pub（如从 meta 导出）则比对指纹；没有则打印导出方法后跳过（可选语义）。
+# 依赖 openssl；私钥为 PKCS8。
+check_key_pair() {  # $1=私钥所在目录 → 0 匹配/跳过，非 0 不匹配
+  local keydir="$1"
+  local pub="$keydir/jwe.pub"
+  local priv=""
+  [ -f "$keydir/jwe.key" ] && priv="$keydir/jwe.key"
+  [ -z "$priv" ] && [ -f "$keydir/key.txt" ] && priv="$keydir/key.txt"
+  [ -n "$priv" ] || { echo "KEYPAIR_SKIP: 未找到私钥文件"; return 0; }
+  if [ ! -f "$pub" ]; then
+    echo "KEYPAIR_SKIP: 本地无 jwe.pub（公钥在加密桶 <桶>-meta 镜像层内，文件名 jwe.pub）"
+    echo "  导出方法: python3 $TOOLS_DIR/pool_restore.py --list --meta <桶>-meta（人工从 meta 层取 jwe.pub）或向管理员索取后放入 $keydir/jwe.pub；跳过前置校验，还原时试解兜底"
+    return 0
+  fi
+  command -v openssl >/dev/null || { echo "KEYPAIR_SKIP: 无 openssl，跳过校验"; return 0; }
+  local a b
+  a=$(openssl pkey -in "$priv" -pubout -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+  b=$(openssl pkey -pubin -in "$pub" -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+  [ -n "$b" ] || { echo "KEYPAIR_SKIP: jwe.pub 无法解析（格式异常），跳过前置校验"; return 0; }
+  if [ -z "$a" ]; then echo "KEYPAIR_FAIL: 私钥无法解析（非 PKCS8？）" >&2; return 2; fi
+  if [ "$a" = "$b" ]; then echo "KEYPAIR_OK: 私钥/公钥指纹匹配（${a:0:12}…），继续拉取 image"; return 0; fi
+  echo "KEYPAIR_FAIL: 私钥与 jwe.pub 不匹配（priv ${a:0:12}… vs pub ${b:0:12}…）——中止，不拉取 image" >&2
+  return 2
+}
 KEY_FOUND=""
 # K-3/K-5：key 询问后移到选组之后——仅还原范围含加密仓时才问，交互模式必问完整路径（空输入重问）。
 # JWE 私钥（还原 ghcr 加密层）与 GitHub PAT（拉取私有包/克隆 manifest/回推）是两类不同凭证，分层处理。
@@ -230,6 +290,10 @@ KEY_FOUND=""
 if [ -n "$KEY_DIR_ARG" ]; then
   KEY_FOUND=$(key_dir_probe "$KEY_DIR_ARG" || true)
   [ -n "$KEY_FOUND" ] || { echo "错误：--key-dir 指定路径未找到 jwe.key / key.txt"; exit 1; }
+  # N6：可选前置校验——本地有 jwe.pub 即比对，不匹配直接中止（在拉 image 之前）
+  if ! check_key_pair "$KEY_FOUND"; then
+    exit 2
+  fi
 fi
 
 echo "== [2/5] 镜像源（自动探测直连，失败才列代理；无需输入任何 URL）=="
@@ -853,7 +917,13 @@ if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
 fi
 echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
-echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
+if [ -n "${REPO_URL:-}" ]; then
+  echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL）；检出建议加 --reference=$MIRROR_ROOT_ABS/.repo/project-objects 加速"
+else
+  echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
+fi
+echo "提示: 清单 remote 默认 https 源；离线加速: repo init -u file://$MIRROR_ROOT_ABS/manifest -b main --reference=$MIRROR_ROOT_ABS/.repo/project-objects --no-clone-bundle"
+echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"
 echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/.repo/project-objects/<owner>/<仓>.git"
 echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
 echo "完成。落位产物: $MIRROR_ROOT_ABS/.repo/project-objects/ + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"
