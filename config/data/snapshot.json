@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:38f9c2841d78c99414787df23a290592b2d863022a577ac85a8f71c9ebfba322",
-  "generated_at": "2026-12-08T16:38:47Z",
+  "source_digest": "sha256:f4e8e9cb6b992f8ae0b83ac0aadeb4b69ff72d5adca45a9819f8135d890eee1b",
+  "generated_at": "2026-12-09T00:35:58Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -2248,6 +2248,23 @@
       "标签分类": "",
       "note": "",
       "image": "zeek"
+    },
+    {
+      "name": "wsdjeg/vim-galore-zh_cn.git",
+      "path": "tools/vim/vim-galore-zh_cn",
+      "branch": "master",
+      "platform": "gitlab",
+      "仓库属性": "public",
+      "topic": "tools",
+      "groups": [
+        "tools"
+      ],
+      "linkfiles": [],
+      "description": "Vim 中文教程（vim-galore 中文翻译）；gitlab 托管",
+      "purpose": "Vim 学习资料",
+      "标签分类": "元工具与工程流程",
+      "note": "",
+      "image": "tools"
     }
   ],
   "remotes": {
