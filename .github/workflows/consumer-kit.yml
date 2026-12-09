@@ -46,7 +46,7 @@ jobs:
             --excel --skip-deleted --export-json config/data/manifests-excel-snapshot.json
           test -f config/data/manifests-excel-snapshot.json
 
-      - name: BDD 门禁（场景红则告警不阻断——TODO: BDD 套件与七件事重构脱节，修齐后恢复阻断）
+      - name: "BDD 门禁（场景红则告警不阻断；TODO：BDD 套件与七件事重构脱节，修齐后恢复阻断）"
         run: |
           python3 -m unittest tests.test_bdd_features -v || echo "::warning::BDD 旧场景引用已删除的 workflow（group-pool/pool-e2e 等），已知脱节问题，暂不阻断 kit 构建"
 
