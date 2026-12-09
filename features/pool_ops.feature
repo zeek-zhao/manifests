@@ -21,7 +21,7 @@
   @SC-M22-03
   场景: 消费侧巡检流水线齐全
     当 审视巡检 workflow 文本
-    那么 巡检 workflow 含 "schedule:" 且含 "pool_restore.py" 且含 "upload-artifact"
+    那么 巡检 workflow 含 "schedule:" 且含 "pool_restore.py" 且含 "precheck"
 
   @SC-M22-04
   场景: 根 README 含镜像池入口
@@ -29,11 +29,11 @@
     那么 根 README 入口含 "ghcr.io" 与 "restore-oneclick"
 
   @SC-M22-05
-  场景: CI 编译缓存就位
+  场景: CI 构建缓存/复用就位
     当 审视构建 workflow 缓存配置
-    那么 group-pool 含 "actions/cache" 且 consumer-kit 含 "actions/cache"
+    那么 consumer-kit 含 "actions/cache" 且 base-testenv 含 "hashFiles"
 
   @SC-M22-06
   场景: 单条 installer 全链 E2E（无容器依赖基准）
     当 审视端到端 workflow 文本
-    那么 端到端覆盖有 docker 与无 docker 两条全链
+    那么 端到端覆盖无容器依赖的消费全链

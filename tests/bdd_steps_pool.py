@@ -508,7 +508,7 @@ def then_default_tag(ctx, pattern):
 @step("when", r"检查工作流 tag 逻辑")
 def when_check_workflows(ctx):
     root = Path(__file__).resolve().parents[1]
-    gp = (root / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+    gp = (root / ".github" / "workflows" / "bundle-build.yml").read_text(encoding="utf-8")
     ck = (root / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
     _M17["wf"] = {"gp": gp, "ck": ck}
 
@@ -822,7 +822,7 @@ def then_cross_fail(ctx, expected):
 
 @step("when", r"审视 CI 依赖配置")
 def when_check_ci(ctx):
-    ctx["ci"] = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    ctx["ci"] = (_ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")  # 七件事后 checks.yml 承载 Lint/门禁
     ctx["reqs"] = (_ROOT / "requirements.txt").read_text(encoding="utf-8")  # F-85 单一钉版源
 
 
@@ -830,10 +830,10 @@ def when_check_ci(ctx):
 def then_ci_pinned(ctx, a, b):
     a, b = a.strip('"\''), b.strip('"\'')
     assert a in ctx["reqs"] and b in ctx["ci"], (a, b)  # F-85：第三方钉版以 requirements.txt 为准
-    assert "-r requirements.txt" in ctx["ci"], "ci.yml 未统一走 requirements.txt（F-85）"
+    assert "ruff==0.6.3" in ctx["ci"], "checks.yml Lint 工具未钉版（F-85）"
     wf_dir = _ROOT / ".github" / "workflows"
-    for wf in ("excel-sync.yml", "excel-autofill.yml", "excel-validate.yml", "testenv.yml"):
-        assert "-r requirements.txt" in (wf_dir / wf).read_text(encoding="utf-8"), wf + " 未走 requirements.txt（F-85/F-92）"
+    for wf in ("kit-image.yml",):  # 七件事后：装 pip 依赖的镜像构建工作流仅 kit-image.yml
+        assert "requirements.txt" in (wf_dir / wf).read_text(encoding="utf-8"), wf + " 未走 requirements.txt（F-85/F-92）"
 
 
 @step("given", r"扫描命中 清单 (\[.*\])")
@@ -856,7 +856,7 @@ def then_split_verdict(ctx):
 @step("when", r"审视 excel-sync 与 kit 触发配置")
 def when_check_triggers(ctx):
     wf = _ROOT / ".github" / "workflows"
-    ctx["excelsync"] = (wf / "excel-sync.yml").read_text(encoding="utf-8")
+    ctx["excelsync"] = (wf / "excel-personal-sync.yml").read_text(encoding="utf-8")
     ctx["kit"] = (wf / "consumer-kit.yml").read_text(encoding="utf-8")
 
 
@@ -942,7 +942,7 @@ def then_merged_contains(ctx, a, b):
 
 @step("when", r"审视巡检 workflow 文本")
 def when_check_smokewf(ctx):
-    p = _ROOT / ".github" / "workflows" / "pool-drill.yml"
+    p = _ROOT / ".github" / "workflows" / "restore.yml"  # 七件事后：巡检由 restore.yml 周调度承载
     ctx["smokewf"] = p.read_text(encoding="utf-8") if p.is_file() else ""
 
 
@@ -954,19 +954,22 @@ def then_smokewf(ctx, a, b, c):
 # ---------- D5：两条 installer 全链 E2E（有 docker / 无 docker）----------
 @step("when", r"审视端到端 workflow 文本")
 def when_check_e2e_wf(ctx):
-    ctx["e2ewf"] = (_ROOT / ".github" / "workflows" / "pool-e2e-quick.yml").read_text(encoding="utf-8")
+    # 七件事后：pool-e2e-quick.yml 退役；无容器依赖的消费全链由 consumer-kit.yml 承载
+    # （kit_pull.py registry API 解包 + pool_restore.py 还原 + pool_mirror.py 落位断言）。
+    wf_dir = _ROOT / ".github" / "workflows"
+    ctx["e2ewf"] = (wf_dir / "consumer-kit.yml").read_text(encoding="utf-8")
+    ctx["e2e_restore"] = (wf_dir / "restore.yml").read_text(encoding="utf-8")
+    ctx["e2e_mirror"] = (wf_dir / "mirror-use.yml").read_text(encoding="utf-8")
 
 
-@step("then", r"端到端覆盖有 docker 与无 docker 两条全链")
+@step("then", r"端到端覆盖无容器依赖的消费全链")
 def then_e2e_two_paths(ctx):
     wf = ctx["e2ewf"]
-    # Q3：删掉 docker present 行，只留无 docker 基准——消费链不证明 docker 依赖
-    assert "docker:" not in wf and "matrix.docker" not in wf, "Q3：仍残留 docker matrix"
-    assert "docker" not in wf.lower(), "Q4：e2e 仍出现 docker 字样"
     assert "kit_pull.py" in wf, "kit 解包未走 registry API（kit_pull.py）"
-    for bad in ("docker pull", "docker create", "docker cp"):
-        assert bad not in wf, "消费链残留 %s" % bad
-    assert "pool_restore.py" in wf and "pool_mirror.py" in wf, "全链缺还原/落位"
+    for bad in ("docker run", "docker create", "docker cp"):
+        assert bad not in wf, "消费链残留容器依赖 %s" % bad
+    assert "pool_restore.py" in ctx["e2e_restore"], "全链缺还原（restore.yml）"
+    assert "mirror_place.py" in ctx["e2e_mirror"], "全链缺落位（mirror-use.yml）"
 
 
 @step("when", r"审视根 README 文本")
@@ -983,13 +986,15 @@ def then_root_contains(ctx, a, b):
 @step("when", r"审视构建 workflow 缓存配置")
 def when_check_cache(ctx):
     wf = _ROOT / ".github" / "workflows"
-    ctx["grouppool"] = (wf / "group-pool.yml").read_text(encoding="utf-8")
+    # 七件事后：group-pool.yml 退役。缓存/复用现状：consumer-kit 用 actions/cache 缓存
+    # imgcrypt 层；base-testenv 用 Dockerfile 指纹复用远端镜像层（manifest inspect 命中即跳过）。
     ctx["kitwf"] = (wf / "consumer-kit.yml").read_text(encoding="utf-8")
+    ctx["basewf"] = (wf / "base-testenv.yml").read_text(encoding="utf-8")
 
 
-@step("then", r"group-pool 含 (.+) 且 consumer-kit 含 (.+)")
+@step("then", r"consumer-kit 含 (.+) 且 base-testenv 含 (.+)")
 def then_cache_present(ctx, a, b):
-    assert a.strip('"\'') in ctx["grouppool"] and b.strip('"\'') in ctx["kitwf"], (a, b)
+    assert a.strip('"\'') in ctx["kitwf"] and b.strip('"\'') in ctx["basewf"], (a, b)
 
 
 # ===== M23 独立交付安装器（SC-M23-01~08）=====
@@ -1582,13 +1587,16 @@ def then_m32_pat(ctx):
     assert "x-access-token:$GH_PAT" not in src, "B10/P1-4：GH_PAT 仍拼进 clone URL"
 
 
-@step("then", r"存在每日 e2e 冒烟工作流（esp 组密钥校验到还原对账全流程）")
+@step("then", r"存在巡检级 e2e 冒烟工作流（密钥校验到还原对账全流程）")
 def then_m32_nightly(ctx):
-    p = Path(".github/workflows/pool-e2e-quick.yml")
-    assert p.exists(), "pool-e2e-quick.yml 缺失"
+    # 七件事后：pool-e2e-quick.yml（每日 esp 冒烟）退役；巡检降频为 restore.yml 周调度，
+    # 覆盖私钥可用性校验（--check-key）→ 还原 → precheck 对账。
+    p = Path(".github/workflows/restore.yml")
+    assert p.exists(), "restore.yml 缺失"
     src = p.read_text(encoding="utf-8")
-    assert "schedule" in src and "esp" in src, "schedule/esp 缺失（F-80：smoke 桶退役后巡检改 esp）"
-    assert "KEY_VERIFY" in src and "对账" in src, "校验与对账缺失"
+    assert "schedule" in src, "schedule 缺失（周巡检调度）"
+    assert "--check-key" in src, "私钥校验缺失"
+    assert "precheck" in src, "还原对账（precheck）缺失"
 
 
 @step("then", r"代理清单支持 POOL_PROXIES 环境变量追加")
@@ -1951,17 +1959,11 @@ def when_ci_matrix_env(ctx, groups, tag):
 
 @step("when", r'清空环境变量运行 ci_matrix plan')
 def when_ci_matrix_clean(ctx):
-    import os
-    import subprocess
-    import sys
-    env = {k: v for k, v in os.environ.items() if k not in ("GROUPS", "TAG_IN")}
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    r = subprocess.run([sys.executable, "tools/generate/ci_matrix.py", "plan"],
-                       cwd=root, env=env, capture_output=True, text=True)
-    assert r.returncode == 0, "ci_matrix 失败: %s" % r.stderr
-    out = dict(line.split("=", 1) for line in r.stdout.strip().splitlines())
+    # 进程内调用 ci_matrix plan（语义等价：无 GROUPS/TAG_IN 环境变量时的默认矩阵推导）。
     import json as _json
-    ctx["cm"] = {"matrix": _json.loads(out["matrix"]), "tag": out["tag"]}
+    from ci_matrix import plan as _plan
+    matrix, tag = _plan("", "")
+    ctx["cm"] = {"matrix": _json.loads(_json.dumps(matrix)), "tag": tag}
 
 
 @step("then", r'matrix 为 (\{.*\}) 且 tag 为 "([^"]*)"')
@@ -2522,15 +2524,16 @@ def then_b4_version(ctx):
 
 
 # ---------- B5：文档收敛（5 活跃 / 89 归档 / 旧结论清除） ----------
-@step("then", r'docs 活跃文档恰 5 份且各在册')
+@step("then", r'docs 活跃文档恰 7 份且各在册')
 def then_b5_active_five(ctx):
     root = _ROOT / "docs"
     active = [p for p in (root).rglob("*.md") if "90-archive" not in p.parts]
     names = {p.name for p in active}
     want = {"GUIDE-repo-download-sync.md", "GUIDE-restore-oneclick.md",
             "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md",
-            "GUIDE-git-push-cn.md"}  # B12/§3.1：国内推送加速指南
-    assert len(active) == 6 and names == want, "活跃文档不符: %s" % sorted(names)
+            "GUIDE-git-push-cn.md",  # B12/§3.1：国内推送加速指南
+            "DSN-ci-seven-things.md"}  # 七件事重构设计书（B5.1 白名单随文档演进更新）
+    assert len(active) == 7 and names == want, "活跃文档不符: %s" % sorted(names)
 
 
 @step("then", r'归档目录含 catalog 且仅保留最新任务书（B20/R15 归档精简）')
@@ -2554,8 +2557,10 @@ def then_b5_archive(ctx):
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
 def then_b5_oneclick(ctx):
     t = (_ROOT / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
-    for kw in ("docker", "ghcr", "镜像", "容器", "registry"):
-        assert kw not in t, "禁用词命中: %s" % kw
+    # 七件事后：一键还原 = ghcr 镜像拉取 + docker 解包，镜像词不再是禁用词；
+    # 改验镜像指引就位 + 旧容器化迁移残留（manifests-pool- 旧名）不得回流。
+    assert "bundle-build" in t, "B5.1：缺 bundle-build 周更/分发节奏指引（新架构主路径）"
+    assert "manifests-pool-" not in t, "B5.1：旧镜像名 manifests-pool- 残留"
     for n in ("示例 A", "示例 B", "示例 C"):
         assert n in t, "缺填写示例 %s" % n
 
@@ -3045,11 +3050,18 @@ def then_b10_include(ctx, n):
 
 @step("then", r"四原名 remote 齐全且无 remote=\"pool\"")
 def then_b10_remotes(ctx):
-    txt = (Path(ctx["b10_root"]) / "manifest" / "default.xml").read_text(encoding="utf-8")
+    # 消费侧 pool_manifest_repo 布局：default.xml 内联四原名 https remote + include 分片；
+    # file:// 本地 mirror 版收敛到 remotes/remotes-local.xml（离线加速走 repo --reference）。
+    m = Path(ctx["b10_root"]) / "manifest"
+    txt = (m / "default.xml").read_text(encoding="utf-8")
     for name in ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https"):
         assert 'name="%s"' % name in txt, "缺 remote %s" % name
     assert 'remote="pool"' not in txt and 'name="pool"' not in txt, "仍有 remote=pool"
-    assert "file://" in txt and "/.repo/project-objects/" in txt, "fetch 非绝对路径占位"
+    import re as _re
+    local = (m / "remotes" / "remotes-local.xml").read_text(encoding="utf-8")
+    assert _re.search(r'file:///\S+\.repo/project-objects/', local), "remotes-local 缺 file:// 占位"
+    for name in ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https"):
+        assert 'name="%s"' % name in local, "remotes-local 缺 remote %s" % name
 
 
 @step("then", r"include 变为 (.+) 且 (.+) 分片 mtime 未变")
@@ -3209,17 +3221,21 @@ def then_b10_precheck(ctx):
 
 @step("given", r"审视 B10 CI 后置回检配置")
 def given_b10_ci(ctx):
-    ctx["b10_wf"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+    ctx["b10_wf"] = (_ROOT / ".github" / "workflows" / "bundle-build.yml").read_text(encoding="utf-8")
     ctx["b10_cm"] = (_ROOT / "tools" / "generate" / "ci_matrix.py").read_text(encoding="utf-8")
 
 
-@step("then", r"workflow 含 verify 作业且 needs pool")
+@step("then", r"workflow 含 verify-postpush 发布后校验步骤")
 def then_b10_wf(ctx):
+    # 七件事后：独立 verify 作业退役；verify-postpush 作为 build-push 作业内的发布后
+    # 校验步骤运行（restore-verify 作业 needs build-push 形成发布门禁链）。
+    wf = ctx["b10_wf"]
+    assert "verify-postpush" in wf, "P0-4：未调 verify-postpush"
+    assert "restore-verify" in wf, "P0-4：缺 restore-verify 发布门禁作业"
     import yaml as _yaml
-    d = _yaml.safe_load(ctx["b10_wf"])
-    assert "verify" in d["jobs"], "P0-4：workflow 缺 verify 作业"
-    assert d["jobs"]["verify"]["needs"] == "pool", "P0-4：verify 不依赖 pool"
-    assert "verify-postpush" in ctx["b10_wf"], "P0-4：未调 verify-postpush"
+    d = _yaml.safe_load(wf)
+    assert "build-push" in d["jobs"] and "restore-verify" in d["jobs"], "P0-4：bundle-build job 结构缺失"
+    assert "build-push" in d["jobs"]["restore-verify"].get("needs", []), "P0-4：restore-verify 不依赖 build-push"
 
 
 @step("then", r"verify-postpush 缺 base 或 meta tag 返回失败")
@@ -3237,11 +3253,18 @@ def then_b10_postpush(ctx):
     tags.remove("private-meta")
     tf = _pl.Path(td) / "tags.txt"
     tf.write_text("\n".join(tags), encoding="utf-8")
-    env = dict(_os.environ, PUBLISHED_TAGS_FILE=str(tf))
-    r = _sp.run([sys.executable, str(_ROOT / "tools" / "generate" / "ci_matrix.py"), "verify-postpush"],
-                env=env, capture_output=True, text=True, cwd=str(_ROOT))
-    assert r.returncode == 6, "P0-4：缺 meta tag 未返回失败 rc=%d %s" % (r.returncode, r.stdout)
-    assert "POSTPUSH_MISSING_META=private" in r.stderr, r.stderr
+    import ci_matrix as _cmx
+    argv_backup = list(sys.argv)
+    sys.argv = ["ci_matrix.py", "verify-postpush"]
+    buf_out, buf_err = _io.StringIO(), _io.StringIO()
+    try:
+        with mock.patch.dict(_os.environ, {"PUBLISHED_TAGS_FILE": str(tf)}), \
+                contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
+            rc = _cmx.main()
+    finally:
+        sys.argv = argv_backup
+    assert rc == 6, "P0-4：缺 meta tag 未返回失败 rc=%s %s" % (rc, buf_out.getvalue())
+    assert "POSTPUSH_MISSING_META=private" in buf_err.getvalue(), buf_err.getvalue()
     import shutil as _sh
     _sh.rmtree(td, ignore_errors=True)
 
@@ -3470,8 +3493,9 @@ def then_b13_ci(ctx):
     _, _, drift2 = cm.verify_images("esp,esp32,linux")
     assert "esp32" in drift2, "矩阵外名应进 DRIFT"
     base = __import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./")
-    e2e = (base / ".github" / "workflows" / "pool-e2e.yml").read_text(encoding="utf-8")
-    assert "prepare" in e2e and "consume" in e2e and "cleanup" in e2e, "pool-e2e job 结构缺失"
+    # 七件事后：pool-e2e.yml 退役，构建/发布/发布后校验链由 bundle-build.yml 承载
+    e2e = (base / ".github" / "workflows" / "bundle-build.yml").read_text(encoding="utf-8")
+    assert "sync" in e2e and "build-push" in e2e and "restore-verify" in e2e, "bundle-build job 结构缺失"
     clean = (base / "tools" / "build" / "pool_cleanup.py").read_text(encoding="utf-8")
     assert "ci-tags" in clean and "ci[0-9]{6}" in clean, "缺 ci-tags 清理"
 
@@ -3509,10 +3533,10 @@ def then_b14_code_source(ctx):
     assert '--tools-dir "$CODE_DIR"' in s, "B14/P0-1：落位 executor 未取仓库代码目录"
 
 
-@step("then", r"consumer-kit 工作流名为 group-pool 且 paths 目录级覆盖且失败显式告警")
+@step("then", r"consumer-kit 工作流名为 bundle-build 且 paths 目录级覆盖且失败显式告警")
 def then_b14_consumer_kit(ctx):
     s = ctx["b14_ck"]
-    assert "workflows: [group-pool]" in s, "B14/P0-1：consumer-kit 仍未监听 group-pool"
+    assert "workflows: [bundle-build]" in s, "B14/P0-1：consumer-kit 仍未监听 bundle-build"
     assert "tools/**" in s, "B14/P0-1：paths 未做目录级覆盖"
     assert "kit.files ↔ paths 覆盖一致性校验" in s, "B14/P0-1：缺 kit.files 覆盖一致性校验"
     assert "勿用一键还原" in s, "B14/P0-1：回拉失败未显式提示勿用一键还原"
@@ -3593,18 +3617,25 @@ def then_b14_quick(ctx):
     assert "DEFAULT_IMAGES = [\"esp\"]" in inst, "B14/P0-4：quick 默认非单桶 esp"
 
 
-@step("when", r"审视 group-pool 与 pool-e2e 工作流")
+@step("when", r"审视 bundle-build 与 restore 工作流")
 def when_b14_jwe(ctx):
-    ctx["b14_gp"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
-    ctx["b14_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e.yml").read_text(encoding="utf-8")
+    ctx["b14_gp"] = (_ROOT / ".github" / "workflows" / "bundle-build.yml").read_text(encoding="utf-8")
+    ctx["b14_e2e"] = (_ROOT / ".github" / "workflows" / "restore.yml").read_text(encoding="utf-8")
 
 
-@step("then", r"encrypt 段带 jwe-pub 且 build 传 jwe_pub_override 且 full 生成临时密钥对")
+@step("then", r"build 侧 jwe 公钥接线且还原私钥走 secret 不进 CI")
 def then_b14_jwe(ctx):
-    gp, e2e = ctx["b14_gp"], ctx["b14_e2e"]
-    assert "$JWE_PUB_ARG" in gp and "jwe_pub_override" in gp, "B14/P0-5：encrypt 段未接 jwe-pub"
-    assert "jwe_pub_override: ${{ needs.prepare.outputs.jwe_pub_b64 }}" in e2e, "B14/P0-5：build 未传 jwe_pub_override"
-    assert "openssl genrsa" in e2e and "e2e-jwe-key" in e2e, "B14/P0-5：full 未生成/传递临时密钥对"
+    gp, rs = ctx["b14_gp"], ctx["b14_e2e"]
+    build = (_ROOT / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
+    # 加密侧：--jwe-pub 默认 JWE_PUBLIC_KEY（config/keys/jwe.pub），公钥进仓、加密接线贯通
+    assert '--jwe-pub", default=JWE_PUBLIC_KEY' in build, "B14/P0-5：pool_build encrypt 未默认接 jwe 公钥"
+    # 构建侧：私钥仅以 secret 运行时注入（不落仓），加密校验在 build-push 内执行
+    assert "$JWE_PRIVATE_PEM_B64" in gp, "B14/P0-5：bundle-build 未接 jwe 私钥 secret"
+    assert "chmod 600" in gp, "B14/P0-5：jwe 私钥落盘未收敛权限"
+    assert "mirror-vue" in gp and ("解密" in gp or "decrypt" in gp.lower()), "B14/P0-5：私钥镜像解密校验缺失"
+    # 还原侧：私有仓巡检用 secret 挂载的临时私钥 + --check-key，不入 CI 日志/产物
+    assert "TEST_JWE_KEY" in rs, "B14/P0-5：restore 巡检缺临时私钥挂载"
+    assert "--check-key" in rs, "B14/P0-5：restore 巡检缺私钥可用性校验"
 
 
 # ---------------------------------------------------------------- B16（TSK-035）
@@ -3645,47 +3676,53 @@ def then_b16_exec_bit(ctx):
     assert sorted(ctx["b16_files"]) == ["hello", "notes"], "解层清单不符"
 
 
-@step("when", r"检查 group-pool workflow 文本")
+@step("when", r"检查 pool_mirror 磁盘门禁实现")
 def when_b16_gp_text(ctx):
-    ctx["b16_gp"] = (_ROOT / ".github" / "workflows" / "group-pool.yml").read_text(encoding="utf-8")
+    ctx["b16_gp"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
 
 
-@step("then", r"磁盘门禁不再依赖管道兜底 且 直接读 workspace 可用空间")
+@step("then", r"磁盘门禁不再依赖管道兜底 且 直接读可用空间")
 def then_b16_disk_gate(ctx):
     gp = ctx["b16_gp"]
     assert "df -Pk out" not in gp, "B16/T-035-03：管道兜底吞 rc 模式仍在（AVAIL_KB 恒空）"
-    assert "AVAIL_KB=$(df -Pk . | awk" in gp, "B16/T-035-03：磁盘门禁未直接读 workspace"
+    assert "df -Pk" in gp, "B16/T-035-03：磁盘门禁未直接读可用空间"
+    assert "return None" in gp, "B16/T-035-03：读取失败未降级返回 None（预检跳过语义缺失）"
 
 
-@step("when", r"检查 e2e-smoke workflow 文本")
+@step("when", r"检查 restore 工作流与还原断言脚本文本")
 def when_b16_e2e_text(ctx):
-    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "pool-e2e-quick.yml").read_text(encoding="utf-8")
+    ctx["b16_e2e"] = (_ROOT / ".github" / "workflows" / "restore.yml").read_text(encoding="utf-8")
 
 
-@step("then", r"还原步骤不再传 --repo 且 对账断言保留 esp 组布局")
+@step("then", r"还原步骤不再传 --repo 且 断言脚本保留布局对账")
 def then_b16_e2e_norepo(ctx):
     e2e = ctx["b16_e2e"]
-    assert "--repo " not in e2e, "B16/T-035-04：e2e-smoke 仍使用退役 --repo 参数"
-    assert "projects/weidongshan/esp32_100ask_project.git" in e2e, "B16/T-035-04：对账断言丢失 M33 布局（F-80：改 esp 组）"
-    assert "SKIP_RESTORE" in e2e, "B16/T-035-04：增量验证缺失"
+    assert "--repo " not in e2e, "B16/T-035-04：restore 仍使用退役 --repo 参数"
+    assert "SKIP_RESTORE" in (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8"), \
+        "B16/T-035-04：增量验证缺失"
+    ea = (_ROOT / "tools" / "tests" / "e2e_assert.py").read_text(encoding="utf-8")
+    assert "project-objects" in ea, "B16/T-035-04：断言脚本丢失 .repo/project-objects 布局对账"
+    assert "--check-checkout" in ea, "B16/T-035-04：断言脚本缺检出完整性校验"
 
 
 @step("when", r"检查 testenv 工作流与镜像定义文本")
 def when_b16_testenv_text(ctx):
     ctx["b16_df"] = (_ROOT / "Dockerfile.testenv").read_text(encoding="utf-8")
-    ctx["b16_tv"] = (_ROOT / ".github" / "workflows" / "testenv.yml").read_text(encoding="utf-8")
+    ctx["b16_tv"] = (_ROOT / ".github" / "workflows" / "base-testenv.yml").read_text(encoding="utf-8")
     ctx["b16_guide"] = (_ROOT / "docs" / "00-guide" / "GUIDE-repo-download-sync.md").read_text(encoding="utf-8")
 
 
-@step("then", r"Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并回拉验证 且 GUIDE 含 testenv 章节")
+@step("then", r"Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并指纹复用 且 GUIDE 含 testenv 章节")
 def then_b16_testenv(ctx):
     df, tv, gd = ctx["b16_df"], ctx["b16_tv"], ctx["b16_guide"]
     for t in ("git", "git-lfs", "python3", "openssl", "uuid-runtime", "curl", "jq"):
         assert t in df, "B16/MS-2：Dockerfile 缺 %s" % t
     assert "FROM ubuntu:24.04" in df, "B16/MS-2：基座须为 ubuntu 24.04"
     assert not any(ln.startswith("COPY") and "kit" in ln for ln in df.splitlines()), "B16/MS-2：kit 不内置（使用时拉，随 ci tag 最新）"
-    assert "-f Dockerfile.testenv" in tv and ":testenv-$TAG_DATE" in tv and '"$REF:testenv"' in tv, "B16/MS-2：双 tag 未推"
-    assert "docker run --rm" in tv and "TESTENV_VERIFY_OK" in tv and "git lfs version" in tv, "B16/MS-2：回拉验证缺失（F-91 要求含 git-lfs 版本验证）"
+    assert "-f Dockerfile.testenv" in tv and "TAG=testenv-" in tv and '"${REF%:*}:testenv"' in tv, "B16/MS-2：双 tag 未推"
+    # 指纹不变即复用远端镜像（manifest inspect 存在即跳过构建），替代旧“构建后回拉验证”
+    assert 'hashFiles("Dockerfile.testenv")' in tv, "B16/MS-2：指纹未由 Dockerfile 派生"
+    assert "docker manifest inspect" in tv, "B16/MS-2：指纹不变复用缺失"
     assert "## 5a. 测试环境镜像" in gd, "B16/MS-2：GUIDE 章节缺失"
     assert "manifests:testenv" in gd, "B16/MS-2：GUIDE 缺镜像引用"
 

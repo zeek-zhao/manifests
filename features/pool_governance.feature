@@ -44,9 +44,9 @@
   @SC-M21-07
   场景: excel-sync 自动触发与 kit 自动刷新齐全
     当 审视 excel-sync 与 kit 触发配置
-    那么 excel-sync 含 "config/data/manifests.xlsx" 与 "schedule:" 且 kit 含 "workflow_run" 与 "[pool]"
+    那么 excel-sync 含 "validate_manifests_xlsx.py" 与 "schedule:" 且 kit 含 "workflow_run" 与 "[bundle-build]"
 
   @SC-M21-08
   场景: 组构建成功自动刷新 kit
     当 审视 consumer-kit 触发配置
-    那么 kit 含 "workflow_run" 且含 "[pool]" 且含 "completed"
+    那么 kit 含 "workflow_run" 且含 "[bundle-build]" 且含 "completed"

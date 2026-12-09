@@ -8,7 +8,7 @@
   场景: SC-B14-01 installer 执行代码来源仓库优先且打印 git sha
     当 审视 installer 与 consumer-kit 工作流
     那么 installer 仓库代码优先且打印代码来源与 sha 且 kit 仅兜底
-    而且 consumer-kit 工作流名为 group-pool 且 paths 目录级覆盖且失败显式告警
+    而且 consumer-kit 工作流名为 bundle-build 且 paths 目录级覆盖且失败显式告警
 
   @SC-B14-02
   场景: SC-B14-02 退役桶遗留 tag 不再被判矩阵外漂移
@@ -29,6 +29,6 @@
     而且 quick 默认单桶 esp
 
   @SC-B14-05
-  场景: SC-B14-05 jwe 公钥入参真接线到 build encrypt 段
-    当 审视 group-pool 与 pool-e2e 工作流
-    那么 encrypt 段带 jwe-pub 且 build 传 jwe_pub_override 且 full 生成临时密钥对
+  场景: SC-B14-05 jwe 公私钥接线贯通（公钥加密入仓，私钥仅 secret 运行时注入）
+    当 审视 bundle-build 与 restore 工作流
+    那么 build 侧 jwe 公钥接线且还原私钥走 secret 不进 CI

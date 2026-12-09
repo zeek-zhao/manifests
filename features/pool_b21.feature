@@ -31,8 +31,6 @@
   场景: SC-R06-4 ci 临时 tag 构建不覆盖生产固定 tag
     当 以 ci tag 与正式 tag 解析推送引用
     那么 ci tag 的固定引用为空 且 正式 tag 保留固定引用
-  @SC-R13-2
-  场景: SC-R13-2 pool-e2e L4 容器链就绪（B21/R13：testenv 容器内消费链全验）
-    假如 审视 pool-e2e 工作流
-    当 检查 L4 容器链布线
-    那么 l4 输入存在且隐含 full 且 consume-l4 作业挂 testenv 全链且 cleanup 依赖它
+  # SC-R13-2 已移除：其唯一载体 .github/workflows/pool-e2e.yml（l4 输入 + consume-l4 作业）
+  # 随七件事重构退役；testenv 镜像链改由 base-testenv/kit-image 供镜像、restore.yml 周巡检消费，
+  # L4 容器内全链布线断言已无现存对象，待 L4 链有新载体时以新场景重建。

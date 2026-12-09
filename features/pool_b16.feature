@@ -11,19 +11,19 @@
     那么 hello 具有执行位 notes 没有 且 清单恰为 hello notes
 
   @SC-B16-02
-  场景: SC-B16-02 group-pool 磁盘门禁取值可靠（T-035-03：管道吞 rc 根因）
-    当 检查 group-pool workflow 文本
-    那么 磁盘门禁不再依赖管道兜底 且 直接读 workspace 可用空间
+  场景: SC-B16-02 磁盘门禁取值可靠（T-035-03：门禁实现直读可用空间、失败降级）
+    当 检查 pool_mirror 磁盘门禁实现
+    那么 磁盘门禁不再依赖管道兜底 且 直接读可用空间
 
   @SC-B16-03
-  场景: SC-B16-03 e2e-smoke 整组还原（T-035-04：--repo 退役参数移除）
-    当 检查 e2e-smoke workflow 文本
-    那么 还原步骤不再传 --repo 且 对账断言保留 esp 组布局
+  场景: SC-B16-03 e2e 还原链（T-035-04：--repo 退役参数移除）
+    当 检查 restore 工作流与还原断言脚本文本
+    那么 还原步骤不再传 --repo 且 断言脚本保留布局对账
 
   @SC-B16-04
   场景: SC-B16-04 testenv 工具镜像三件套（MS-2：零依赖容器 + kit 用时拉）
     当 检查 testenv 工作流与镜像定义文本
-    那么 Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并回拉验证 且 GUIDE 含 testenv 章节
+    那么 Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并指纹复用 且 GUIDE 含 testenv 章节
 
   @SC-B16-05
   场景: SC-B16-05 多组还原去重（MS-3：分片 image 维度 + 跨分片重复守门）

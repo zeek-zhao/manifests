@@ -54,5 +54,5 @@
   @SC-B10-08
   场景: SC-B10-08 CI 后置回拉校验缺 tag 即失败（P0-4）
     假如 审视 B10 CI 后置回检配置
-    那么 workflow 含 verify 作业且 needs pool
+    那么 workflow 含 verify-postpush 发布后校验步骤
     而且 verify-postpush 缺 base 或 meta tag 返回失败
