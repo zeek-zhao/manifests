@@ -130,3 +130,11 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
   （补录 repos 表）；平台误标 gitlab（gitlab.com 需鉴权 401）实为 github 托管（修正）。
 - 遗留 P2：mixed.xml（by-language 视图）该行仍标 gitlab_https 未随生成刷新；
   check_snapshot_sync.py 依赖的 manifests-excel-snapshot.json 不存在（本地执行报 FileNotFoundError）。
+
+## 附录 C：全量放量与使用场景演练实录（2026-12-09，batch3/batch4）
+
+- batch3（log/other/rk/vue/linux）run 48210697447 全绿；batch4（robot/zeek/private，41 私仓加密桶）run 48217736921 全绿。至此活跃桶 14 个全部发布（tools/mirror-vue/esp/openharmony/raspberrypi/qt/log/other/rk/vue/linux/robot/zeek/private）。
+- 数据修复：alpu 登记不可达名单（gitee 私有 403，CI 无 gitee 凭据）；ROBOTIS 三仓分支 master→main。
+- 人工使用场景演练（mirror-drill/mirror-drill2）：非交互一键安装✓、交互编号选组（pty 驱动）✓、--dry-run/--plan-only✓、--list-only✓、幂等二次运行✓、多组并集✓、单仓 git clone file://✓、回推 set-url✓、ws repo sync 增量✓、缺桶友好报错✓、加密组 mirror-vue 带 --key-dir 实装 2 仓解密落位✓、private 组 39 仓实装✓。
+- P1 修复：①consumer-kit.yml 在七件事重构中被误删且无替代，kit 快照冻结旧口径（mirror-vue 不可达）→ 复活并接线现产快照（run 48232684159 绿）；②config lists.groups 漏 mirror-vue（13→14）；③restore-verify 通用化（RESTORE_IMAGES 跟随 inputs，加密桶自动带 meta+key）；④checks 数据检验 --verify-only 已退役 → 现产快照复现校验；⑤BDD SC-M19-05 快照全集补 mirror-vue。
+- 遗留（P2）：BDD 套件仍引用已删 workflow（consumer-kit 门禁暂降级为告警）；例外桶仓（fron-backframe×2）在组口径 private 菜单中被计为"构建侧降级 WARN"语义不准；体积列退役后 dry-run 体积恒 0.0 MB；--plan-only JSON 混在日志行中不便机读；--group 传桶名与 Excel 组名语义差异未在帮助中显式说明。
