@@ -34,5 +34,5 @@
 
 ## 3. 遗留
 
-- git-repo.bundle 的 CI 端到端验证待 consumer-kit 镜像重建后确认（本次仅本地模拟）。
-- bundle-build 全量重跑待 push 后 CI 验证。
+- ~~git-repo.bundle 的 CI 端到端验证~~ 已完成：consumer-kit run 48256328869 success，kit 镜像含 git-repo.bundle（checksums 校验 OK）；本地删 kit 重取后全链路实测通过（bundle→本地 mirror→REPO_URL、KEYPAIR_OK、mirror-vue 还原完成）。
+- bundle-build 周更（周一 cron）将自动以新快照命名跑全量；桶数量与基础镜像未变，按 N5 裁定不手动触发。
