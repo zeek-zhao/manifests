@@ -119,3 +119,14 @@ tools/ 代码全部保留复用（新 workflow 直接调用既有 CLI 入口）�
 - 结果：三个 job 全 success，RESTORE_OK 14 条
   （tools 5 / esp 2 / openharmony 2 / raspberrypi 1 / qt 2 / mirror-vue 解密 2）。
 - 累计覆盖：6/14 桶；待放量：log,vue,other,rk,linux,robot,zeek,private(39 仓加密大桶殿后)。
+
+### 使用 mirror 打通（2026-12-09，远端 /home/jenkins/mirror-drill 实演练）
+- 流路：pool-installer.sh --group tools --yes（零仓库克隆，bootstrap 拉 kit → plan→apply→verify
+  → 裸仓落位 .repo-mirror/.repo/project-objects/ → 本地清单仓 manifest/ commit）
+  → repo init -u file://.../manifest --reference=... && repo sync 全绿零网络。
+- 结果：落位 4/4（tools 桶含 vim-galore-zh_cn），ws 检出 4 仓 HEAD 与构建侧 fetch 记录一致
+  （vim-galore 618d368、vim-fast c5c216a、PowerVim 534610f、docker-compose 95a152e）。
+- 根因修复 2 件：vim-galore-zh_cn 仅在动态统计表+清单 xml、repos 表缺失 → 池/清单 4v3 漂移
+  （补录 repos 表）；平台误标 gitlab（gitlab.com 需鉴权 401）实为 github 托管（修正）。
+- 遗留 P2：mixed.xml（by-language 视图）该行仍标 gitlab_https 未随生成刷新；
+  check_snapshot_sync.py 依赖的 manifests-excel-snapshot.json 不存在（本地执行报 FileNotFoundError）。
