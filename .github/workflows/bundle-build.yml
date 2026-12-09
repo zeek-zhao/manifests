@@ -156,18 +156,29 @@ jobs:
             echo "::warning::未配置 secret JWE_PRIVATE_PEM_B64，跳过 mirror-vue 解密校验"
           fi
 
-      - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK）
+      - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK；加密桶需私钥）
         env:
-          RESTORE_IMAGES: "tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
+          RESTORE_IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
+          ENCRYPTED_IMAGES: "mirror-vue,private"
         run: |
           TAG=$(date -u +%Y%m%d)
           for img in ${RESTORE_IMAGES//,/ }; do
+            EXTRA=""
+            case ",$ENCRYPTED_IMAGES," in
+              *",$img,"*)
+                if [ "$KEY_SET" = "1" ]; then
+                  EXTRA="--meta ghcr.io/${{ github.repository_owner }}/manifests:$img-meta-$TAG --key /tmp/jwe.key"
+                else
+                  echo "::warning::$img 为加密桶且无私钥，跳过还原校验"; continue
+                fi ;;
+            esac
             PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
               --image "ghcr.io/${{ github.repository_owner }}/manifests:$img-$TAG" \
+              $EXTRA \
               --decoder /tmp/pool-ci-bin/ctd-decoder --out "restore/$img" --fresh
           done
 
-      - name: 解密校验（private 桶 mirror-vue，需私钥；未配置则跳过）
+      - name: 解密校验（mirror-vue 专项对账，需私钥；未配置则跳过）
         if: env.KEY_SET == '1'
         run: |
           TAG=$(date -u +%Y%m%d)
