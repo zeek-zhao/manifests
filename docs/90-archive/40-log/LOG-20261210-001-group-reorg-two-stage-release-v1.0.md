@@ -54,3 +54,6 @@ TSK-20261210-009（用户批复「全部同意 A 新建」）：①ghcr 旧 mirr
 - 现象：consumer-kit 连续红于 SC-B23-04「all 展开含 rk」；本地 BDD 241/242 全绿，仅 CI 红。
 - 定位：ghcr `kit:latest` 停在「七桶时代」（桶集合恰为 embedded/linux/log/openharmony/other/qt/rk）。根因是死锁时序——BDD 门禁排在「构建并推送 kit」之前，而门禁经 ghcr 消费 kit:latest；20261209 存量红期间推送被持续阻断，kit 永远无法刷新，门禁永远用旧 kit 测新代码。
 - 修复：`.github/workflows/consumer-kit.yml` 将 BDD 门禁步骤移至「推送 kit → 回拉验证」之后（与镜像管线 push→verify 语义、SC-M21-08 一致）；门禁失败仍标红整个 run。YAML 解析 OK。
+- 追加定位：SC-B23-04 之红与 kit 新旧无关，实为断言正则缺陷 F-84——`([\w,，]+)` 不匹配连字符，
+  展开「embedded,…,qt,rk-bsp,rk-docs,…」在 rk-bsp 处截断成 7 组假红（本地/CI 同源复现）。
+  修复 tests/bdd_steps_pool.py 截取改为行级 `([^\r\n]+)`；单场景 PTY 复测 OK。

@@ -5339,7 +5339,8 @@ def then_b23_reprompt(ctx):
 
 @step("then", r"PTY all 展开仅含公开组")
 def then_b23_all(ctx):
-    m = re.search(r"all → 仅公开组：([\w,，]+)", ctx["pty_out"])
+    # F-84：\w 不匹配连字符，遇 rk-bsp 截断出假红（SC-B23-04）；整行截取到行尾
+    m = re.search(r"all → 仅公开组：([^\r\n]+)", ctx["pty_out"])
     assert m, "未找到 all 展开行"
     expanded = [g for g in re.split("[,，]", m.group(1)) if g]
     assert expanded, "all 未展开任何组"
