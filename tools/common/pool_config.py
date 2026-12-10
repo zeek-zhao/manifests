@@ -10,7 +10,11 @@ from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir()]):
+# 仓库布局下排除 kit 抽取目录 pool-tools（本地测试解包副本，旧版模块会遮蔽 tools/common
+# 权威源——曾致 retired 名单过期连锁 BDD 误红，LOG-20261211-001 §3.1）；kit 扁平布局不受影响
+_kit_dirs = ("pool-tools", "__pycache__")
+for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir()
+                          if p.is_dir() and p.name not in _kit_dirs]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
