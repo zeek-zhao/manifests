@@ -135,6 +135,7 @@ kit:
     - checksums.txt                # 构建期生成（对上列文件 + by-owner XML 做 sha256）
     - manifests-excel-snapshot.json  # P2/T7：数据快照入 kit；installer 清单/owner 过滤改读本地快照（源 config/data/）
     - git-repo.bundle              # N1：git-repo 启动器 bundle（构建期从清华镜像打包，repo init 免外网）
+    - pool-env.sh                  # PLN-20261210-001：全离线激活脚本（MANIFESTS_GIT_DIR 可覆盖，配 manifests-git 镜像）
     - GUIDE-curl-restore.md        # N9：curl 下载→逐步还原指引随 kit 分发（离线可读）
   # Q1/T5：owner 仓名权威源——by-owner XML（与快照 name 列同源，绕开线上 origin 字段缺失导致的
   # 36 vs 62 漏匹配）。构建期按 POOL_OWNER 复制对应文件到 kit/by-owner/<owner>.xml。

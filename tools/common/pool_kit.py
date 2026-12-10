@@ -41,11 +41,11 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
   # 业务逻辑在 pool_orchestrator.py：plan → apply（按 image 路由逐桶落位，
   # PoolState 命中跳过）→ verify（落位覆盖计划，缺漏即失败）。
   # 编排内部调用 pool_restore.py（解密+sha256 对账）与 pool_mirror.py（落位）。
-  # 真身落 .repo/project-objects/<owner>/<repo>.git（D10）。
+  # 真身落 <mirror-root>/<owner>/<repo>.git（PLN-20261210-001 顶层布局）。
 
 五、落位后使用（离线消费终点）
   # 方式 A：直接使用裸仓
-  git clone file://$HOME/mirror/.repo/project-objects/<owner>/<仓>.git
+  git clone file://$HOME/mirror/<owner>/<仓>.git
   # 方式 B：repo 多仓工作流（本地清单已生成在 mirror 根目录）
   repo init -u {image_repo}:<清单> -m default-local.xml --no-clone-bundle
   repo sync --local-only            # 全部从本地落位区取，不出网

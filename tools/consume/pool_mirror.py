@@ -11,7 +11,7 @@
      零二次下载、零双份拷贝（D2）；缺仓 → MIRROR_SKIP 提示，不回源。
 
 B7-5：--repo/--repos 子集已彻底删除（选择单位上移到 orchestrator plan）；
-      --flat 已删除（D10 真身固定落 .repo/project-objects/<owner>/<repo>.git）。
+      --flat 已删除（真身固定落 <root>/<owner>/<repo>.git，PLN-20261210-001 顶层布局）。
 
 用法：
   python3 tools/pool_mirror.py --image ghcr.io/zeek-zhao/manifests:<组> \
@@ -20,7 +20,7 @@ B7-5：--repo/--repos 子集已彻底删除（选择单位上移到 orchestrator
 
   python3 tools/pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror
 
-产物：<mirror-root>/.repo/project-objects/<owner>/<仓>.git（origin 唯一键）
+产物：<mirror-root>/<owner>/<仓>.git（origin 唯一键，repo --mirror 原生布局）
       + mirror-manifest.txt + pool-manifest.xml / default-local.xml（四原名 remote、绝对 fetch）
       （repo init -m default-local.xml 后 repo sync --local-only 即全离线）。
 """
@@ -58,11 +58,11 @@ from pool_config import GHCR_BASE, OWNER, REPO_SYNC_J, MIRROR_JOBS, DECODER as D
 
 
 # ---------------------------------------------------------------- B3：消费层架构（D10/D11/B3.2/B3.3）
-PROJECT_OBJECTS = ".repo/project-objects"  # D10：mirror 真身固定落位前缀
+PROJECT_OBJECTS = ""  # PLN-20261210-001：mirror 真身落 <root>/<owner>/<repo>.git（v1 的 .repo/project-objects 深路径已废弃）
 
 
 def project_objects_path(root, origin):
-    """D10：mirror 真身落 <root>/.repo/project-objects/<owner>/<repo>.git。
+    """PLN-20261210-001：mirror 真身落 <root>/<owner>/<repo>.git（repo --mirror 原生布局）。
 
     origin=owner/repo.git（全链主键，B0）；禁止外层 <组>/<owner>/... 与 flat 平铺。
     """
@@ -128,16 +128,16 @@ class PoolState:
 
 
 # B7-4/D11：本地清单保留分片里的四个 remote 原名（不再造 remote="pool"），
-# 四个 remote 的 fetch 全部指向同一绝对路径 <mirror>/.repo/project-objects。
+# 四个 remote 的 fetch 全部指向同一绝对路径 file://<mirror-root>/。
 LOCAL_REMOTE_NAMES = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
 
 
-def render_local_manifest(origins, fetch_base="file://.repo/project-objects",
+def render_local_manifest(origins, fetch_base="file://<mirror-root>",
                           remotes=None, sync_j=None, with_default=True):
     """B3.7/B7-4/D11：生成本地 remote manifest（② 更新路径用）。
 
-    - fetch_base：file://<abs mirror>/.repo/project-objects（绝对路径，由调用方注入）。
-      默认 `file://.repo/project-objects` 兼容离线 BDD 夹具。
+    - fetch_base：file://<abs mirror-root>（绝对路径占位或真实路径，由调用方注入）。
+      默认 `file://<mirror-root>` 占位，兼容离线 BDD 夹具；真实落位由调用方注入绝对路径。
     - remotes：要声明的 remote 名集合；缺省用 LOCAL_REMOTE_NAMES 四个原名，
       全部 fetch 同一绝对路径。`remote="pool"` 已废弃（B7-4）。
     - with_default：是否写 <default>；分片里 group-*.xml 的 project 自带 remote，故本地
@@ -235,7 +235,7 @@ def _write_xml(rows, fetch_base, xml_out, group):
 
     - 渲染走共享层 pool_manifest（与构建侧单一实现）。
     - remote：四个原名（github_https/gitee_https/gitlab_https/yoctoproject_https），
-      fetch 全部指向同一绝对路径 <mirror>/.repo/project-objects（B7-4：不再造 remote="pool"）。
+      fetch 全部指向同一绝对路径 file://<mirror-root>/（B7-4：不再造 remote="pool"）。
     - project 保留语义字段：path=sem_path、remote=平台原名、groups、dest_branch、revision、linkfiles。
     - default.xml（public remotes）与本地清单唯一差异即 remote 映射（D12）。
     """
@@ -327,14 +327,14 @@ def main(argv=None):
     p.add_argument("--decoder", default=DEFAULT_DECODER, help="ctd-decoder 路径（config.yaml）")
     p.add_argument("--mirror-root", required=True, help="本地 mirror 池根目录")
     p.add_argument("--fetch-base", default=None,
-                   help="本地清单 remote fetch 绝对路径（缺省 file://<mirror-root>/.repo/project-objects）")
+                   help="本地清单 remote fetch 绝对路径（缺省 file://<mirror-root>）")
     p.add_argument("--xml-out", default=None, help="本地清单输出路径（缺省 <root>/default-local.xml）")
     p.add_argument("--fresh", action="store_true", help="强制重建（忽略 PoolState/HEAD 命中）")
     p.add_argument("--jobs", type=int, default=MIRROR_JOBS,
                    help="并行落位线程数（默认 %d，config.yaml）" % MIRROR_JOBS)
     p.add_argument("--min-free-mb", type=int, default=2048,
                    help="B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）")
-    # B7-5：--repos / --flat 已删除（子集按下游 orchestrator 计划传入；落位固定 project-objects）。
+    # B7-5：--repos / --flat 已删除（子集按下游 orchestrator 计划传入；落位固定顶层布局）。
     args = p.parse_args(argv)
 
     if not args.image and not args.from_restore:
@@ -348,7 +348,7 @@ def main(argv=None):
     # B17/P1-3：启动磁盘预检（默认 2GB 水位，--min-free-mb 覆盖）——不足提前阻断，
     # 不下载完才发现盘满；ENOSPC 单仓级识别已有（B13/P1-2）。
     # D10/B7-4：fetch 用绝对路径指向 mirror 真身；默认由 root 派生。
-    fetch_base = args.fetch_base or ("file://%s" % project_objects_path(root, "x.git").rsplit("/x.git", 1)[0])
+    fetch_base = args.fetch_base or ("file://%s" % Path(root).resolve())
     xml_out = args.xml_out or str(root / "default-local.xml")
 
     # ---- 清单来源：在线单镜像 / 在线多镜像 / 离线还原产物 ----
@@ -409,7 +409,7 @@ def main(argv=None):
         return str(entry.get("origin") or entry.get("name") or "").strip()
 
     def _place_one(origin, entry):
-        """单仓落位到 <root>/.repo/project-objects/<owner>/<repo>.git。
+        """单仓落位到 <root>/<owner>/<repo>.git。
 
         B10-1/P0：每个仓一个独立工作子目录 <work>/<sha1(origin)[:12]>/，
         fetch_repo_tar 写死的 tail.tar/meta.tar/enc-layer.bin/plain-layer.bin/

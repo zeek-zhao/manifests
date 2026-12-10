@@ -29,8 +29,8 @@
 当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --mirror-root {tmp}/m1"
 那么 抛出无异常
 而且 落位后 fetch 计数为 2
-而且 落位目录 "{tmp}/m1/.repo/project-objects/a.git" 存在
-而且 落位目录 "{tmp}/m1/.repo/project-objects/b.git" 存在
+而且 落位目录 "{tmp}/m1/a.git" 存在
+而且 落位目录 "{tmp}/m1/b.git" 存在
 当 运行落位命令 参数 "--image ghcr.io/x/y:1 --meta ghcr.io/x/y:1-meta --mirror-root {tmp}/m1"
 那么 抛出无异常
 而且 落位输出含 "SKIP_MIRROR"
@@ -65,7 +65,7 @@
 当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/m4"
 那么 抛出无异常
 而且 落位后 fetch 计数为 0
-而且 落位目录 "{tmp}/m4/.repo/project-objects/zeek-zhao/a.git" 存在
+而且 落位目录 "{tmp}/m4/zeek-zhao/a.git" 存在
 而且 落位目录 "{tmp}/restore/projects/zeek-zhao/a.git" 不存在
 而且 落位输出含 "零下载"
 
@@ -101,7 +101,7 @@
     而且 还原产物目录 pools-manifest 含仓 [{"name": "docker-sample", "head": "{head}", "origin": "zeek-zhao/docker-sample.git", "sem_path": "sample/docker-sample", "branch": "main", "groups": ["smoke"], "linkfiles": [{"src": ".", "dest": "sample/cpp-sample/docker"}, {"src": ".", "dest": "sample/python-sample/docker"}, {"src": ".", "dest": "sample/java-sample/docker"}, {"src": ".", "dest": "sample/go-sample/docker"}]}] projects 齐 语义字段
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm3 --fetch-base file://{tmp}/mm3/"
     那么 落位输出含 "MIRROR_OK"
-    并且 落位目录 "{tmp}/mm3/.repo/project-objects/zeek-zhao/docker-sample.git" 存在
+    并且 落位目录 "{tmp}/mm3/zeek-zhao/docker-sample.git" 存在
     并且 pool-manifest.xml 含 path="sample/docker-sample"
     并且 pool-manifest.xml 含 name="zeek-zhao/docker-sample.git"
     并且 pool-manifest.xml 含 linkfile 4 条

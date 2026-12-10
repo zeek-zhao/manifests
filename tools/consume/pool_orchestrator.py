@@ -254,7 +254,7 @@ def verify(plan_data: Dict, landed_origins: Iterable[str] = None,
     """B4.1/B6 + B9-3/P0-7：校验阶段。
 
     - 传 landing_root（run 真实链路）：stat 磁盘真校验——每个计划 origin 必须有
-      <landing_root>/.repo/project-objects/<owner>/<repo>.git/HEAD 且 git rev-parse HEAD 成功，
+      <landing_root>/<owner>/<repo>.git/HEAD 且 git rev-parse HEAD 成功，
       任一缺失/不可解析即 ok=false 并列入 missing（B9-6 删落位目录回归用例）。
     - 不传 landing_root（CLI verify 子命令 / 假 executor BDD）：退回集合覆盖判定，
       保持向后兼容，绝不拿计划自证计划冒充真校验。

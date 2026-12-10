@@ -3,8 +3,8 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | %s |
-| 版本 | v1.0 |
-| 日期 | 2026-12-08 |
+| 版本 | v1.1 |
+| 日期 | 2026-12-10 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | {{USER_NAME}} |
 | 状态 | 生效中 |
@@ -55,39 +55,47 @@ git config --global user.email "your-email@example.com"
 
 不手工改生成物；要增删仓库或改维度，改 Excel 后按 [Excel 到清单的更新流程](GUIDE-excel-to-manifest.md) 重新生成。
 
-## 3. 标准 init / sync（远端清单）
+## 3. 标准 init / sync（远端清单；含 --mirror 建镜像）
 
 ```bash
 tmpdir=$(mktemp -d); cd "$tmpdir"
 
-# 默认全量
+# 默认全量（确认 manifest）
 repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/default.xml
 
-# 或：只拉自有仓
-repo init -u https://github.com/zeek-zhao/manifests.git -b main \
-  -m manifests/generated/by-owner/zeek-zhao.xml
+# 或：按组过滤（repo 原生 -g，组名见 manifests/include/group-<组>.xml）
+repo init -u https://github.com/zeek-zhao/manifests.git -b main   -m manifests/default.xml -g tools
 
 repo sync -c -j30                       # 全量同步，-j 按 CPU 调
 repo sync -c -j30 sample/docker-sample  # 只同步指定项目
 ```
 
+### 3a. 建本地镜像（repo --mirror 原生三步）
+
+目录 A 即镜像：裸仓真身落 `<A>/<owner>/<repo>.git`（与一键还原落位布局完全一致），消费可直接 `--reference=A`。
+
+```bash
+repo init -u https://github.com/zeek-zhao/manifests.git -b main   -m manifests/default.xml -g tools --mirror=true   # ① 确认 manifest（-g 组过滤）
+repo init --mirror=true                             # ② 切换为镜像模式
+repo sync -c -j8                                    # ③ 同步 → ./<owner>/<repo>.git 裸仓
+```
+
 ## 4. 本地清单离线同步
 
-一键还原（选组一次、零 URL）后，落位根默认是项目根的 `./.repo-mirror/`（`--landing-root` 可改，须在 kit 解包目录之外）。选完组会自动在该目录生成可被 `repo init -u file://...` 使用的**本地清单仓** `./.repo-mirror/manifest/`（`default.xml` + `include/group-<组>.xml` + `remotes/remotes-local.xml`，四个原名 remote 的 fetch 由生成时注入为绝对路径）。再次运行选其它组时对 `default.xml` 的 include 做并集追加，已有分片不动。
+一键还原（选组一次、零 URL）后，落位根默认是项目根的 `./.repo-mirror/`（`--landing-root` 可改，须在 kit 解包目录之外）。落位布局与 `repo --mirror` 原生一致：裸仓真身在 `./.repo-mirror/<owner>/<repo>.git`。选完组会自动在该目录生成可被 `repo init -u file://...` 使用的**本地清单仓** `./.repo-mirror/manifest/`（`default.xml` + `include/group-<组>.xml` + `remotes/remotes-local.xml`，四个原名 remote 的 fetch 由生成时注入为绝对路径）。再次运行选其它组时对 `default.xml` 的 include 做并集追加，已有分片不动。
 
 本地清单初始化**必须**带 `--no-clone-bundle`，避免 `repo` 尝试下载 bundle：
 
 ```bash
 cd "$tmpdir"
-repo init -u file://$PWD/.repo-mirror/manifest -m default.xml \
-  --reference=$PWD/.repo-mirror/.repo/project-objects --no-clone-bundle
+repo init -u file://$PWD/.repo-mirror/manifest -m default.xml   --reference=$PWD/.repo-mirror --no-clone-bundle     # --reference 直接指向镜像根
 repo sync -c -j$(nproc)
 
-# 单仓也可直接本地克隆（裸仓真身在 .repo/project-objects/<owner>/<repo>.git）
-git clone file://$PWD/.repo-mirror/.repo/project-objects/<owner>/<repo>.git
+# 单仓也可直接本地克隆（裸仓真身在 .repo-mirror/<owner>/<repo>.git）
+git clone file://$PWD/.repo-mirror/<owner>/<repo>.git
 ```
 
-> 初次走 `--reference` 复用最小骨架，更新用本地清单 + 本地远端，两者共用同一份项目分片，不需要维护两套。清单仓路径只有 `./.repo-mirror/manifest/` 一处（`default.xml`，不是旧的 `default-local.xml`）。
+> 初次走 `--reference` 复用本地镜像对象，更新用本地清单 + 本地远端，两者共用同一份项目分片，不需要维护两套。清单仓路径只有 `./.repo-mirror/manifest/` 一处（`default.xml`，不是旧的 `default-local.xml`）。
 
 ## 5. 常用命令
 
@@ -148,3 +156,11 @@ repo forall -c 'git status'             # 对所有仓执行命令
 | 版本 | 日期 | 变更说明 | 编制 |
 |---|---|---|---|
 | v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |
+
+
+## 变更记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| v1.1 | 2026-12-10 | PLN-20261210-001：新增 §3a repo --mirror 原生三步；§4 落位布局改顶层 <owner>/<repo>.git（--reference 指镜像根） |
+| v1.0 | 2026-12-08 | 首版 |

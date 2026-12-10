@@ -7,7 +7,7 @@
   @SC-B8-E1
   场景: E1 单选 1 公开组（只拉 1 个公开镜像/落位正确/清单 1 行 include）
     当 E1 单选公开组生成计划
-    那么 计划仅含 1 个公开镜像且落位目录为 project-objects
+    那么 计划仅含 1 个公开镜像且落位目录为顶层镜像布局
 
   @SC-B8-E2
   场景: E2 多选 5 组（无重复弹窗/key 只问一次/镜像集合去重）
@@ -69,9 +69,9 @@
     那么 显式 heads/tags refspec 且无 refs/pull
 
   @SC-B8-E14
-  场景: E14 ③ 最小骨架（仅 project-objects + manifests 时 --reference 成功）
+  场景: E14 ③ 最小骨架（仅镜像仓 + manifests 时 --reference 成功）
     当 审视三是骨架与 repo init 模板
-    那么 骨架仅 project-objects 与 manifests 且带 --reference 与 --no-clone-bundle
+    那么 骨架仅顶层镜像仓与 manifests 且带 --reference 与 --no-clone-bundle
 
   @SC-B8-E15
   场景: E15 ② 更新（本地清单 + repo sync 取到 mirror 新增提交）

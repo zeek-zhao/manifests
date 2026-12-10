@@ -47,7 +47,7 @@ bash pool-installer.sh          # 交互模式；或非交互：bash pool-instal
 
 | 产物 | 用途 |
 |---|---|
-| `.repo-mirror/.repo/project-objects/` | 全部仓裸对象（origin 唯一键） |
+| `.repo-mirror/<owner>/<repo>.git` | 全部仓裸对象（origin 唯一键，repo --mirror 原生布局） |
 | `.repo-mirror/manifest/` | 本地清单仓（default.xml + include/ + remotes/） |
 | `.repo-mirror/repo-env.sh` | **新 shell 先 `source` 它**：repo 启动器走本地源 + 私有仓免交互凭据 |
 | `.repo-mirror/checkout.sh` | **一键检出**：`bash .repo-mirror/checkout.sh ~/ws`（本地清单 + `--local-only` 全离线优先，失败自动回落在线） |
@@ -57,7 +57,7 @@ source .repo-mirror/repo-env.sh
 bash .repo-mirror/checkout.sh ~/ws      # 出可用的 repo 工作区
 ```
 
-单仓直取：`git clone file://$PWD/.repo-mirror/.repo/project-objects/<owner>/<仓>.git`
+单仓直取：`git clone file://$PWD/.repo-mirror/<owner>/<仓>.git`
 
 ## 5. 更新与排错
 

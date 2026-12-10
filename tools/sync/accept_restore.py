@@ -3,7 +3,7 @@
 
 闸门：
   G0 清单可达      拉 image 与 image-meta 清单，打印 digest
-  G1 层拉取+落位    fetch_repo_tar → 解压到 <landing>/.repo/project-objects/<origin>
+  G1 层拉取+落位    fetch_repo_tar → 解压到 <landing>/<origin>
   G2 manifest 仓   repo init -m（需 repo 与网络；--skip-g2 可跳过）
   G3 检出          repo sync --local-only（同上）
   G4 幂等          重跑 fetch（同 out_dir）必须 SKIP_RESTORE，且 HEAD 不变
@@ -132,7 +132,7 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
     gates = []
     landing = Path(landing)
     landing.mkdir(parents=True, exist_ok=True)
-    proj_root = landing / ".repo" / "project-objects"
+    proj_root = landing  # PLN-20261210-001：顶层布局
 
     # G0 清单可达
     try:
@@ -212,7 +212,7 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         gates.append(_gate("G3 检出", False, "环境缺 repo 工具"))
     else:
         # B17/F-80i 教训：--local-only 对 fresh workspace 是 no-op（要求 project 已检出过）。
-        # 正确姿势=remotes 指向 file://<landing>/.repo/project-objects/ 后普通 sync：
+        # 正确姿势=remotes 指向 file://<landing>/ 后普通 sync：
         # 池内仓本地 fetch 秒级完成，池外降级仓失败走 WARN 容错（不阻断验收）。
         landed = _landed_paths(landing)
         rc = subprocess.run(["repo", "sync", "-j4"], cwd=str(landing),

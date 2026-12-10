@@ -35,6 +35,7 @@ config/data/manifests.xlsx（人工维护）
 |---|---|
 | `image` | **机器列**：`仓库属性=private` → `private`；否则取 `topic`（无 topic → `other`）。决定仓库进入哪个分发包。 |
 | `groups_manual` | 仅人工手工分组；派生组（platform/topic/visibility）生成时计算，不回写 Excel（B20/R15 拆分）。 |
+| groups 与 `-g` 过滤 | 生成的 `<project>` 元素带 `groups="..."` 属性（人工组+派生组并集），`repo init -g <组>` 按 repo 原生语义过滤，无需按组单独清单入口。 |
 
 `image` 与分组**解耦**：同一分组的仓库可落在多个分发包，同一分发包也可服务多个分组。分发时按 `image` 分桶，选择分组时只取所需分发包并去重。
 

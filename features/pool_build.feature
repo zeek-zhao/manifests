@@ -86,8 +86,8 @@
   那么 构建层确定性打包且禁 locked.xml 生成与浅仓
 
 @SC-B3-01
-场景: SC-B3-01 mirror 落 project-objects 与多镜像路由（D10/B3.2）
-  那么 mirror 真身落 project-objects 且多镜像路由冲突报错
+场景: SC-B3-01 mirror 落顶层布局与多镜像路由（D10/PLN-20261210-001）
+  那么 mirror 真身落顶层布局且多镜像路由冲突报错
 
 @SC-B3-02
 场景: SC-B3-02 pool-state 缓存与本地清单（B3.3/D11）

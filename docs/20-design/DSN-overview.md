@@ -31,7 +31,7 @@ flowchart LR
     INS --> ORCH[pool_orchestrator<br/>plan→apply→verify]
     ORCH --> RESTORE[pool_restore 还原]
     RESTORE --> MIRROR[pool_mirror 落位]
-    MIRROR --> LOCAL[.repo/project-objects<br/>本地清单]
+    MIRROR --> LOCAL[<landing>/<owner>/<repo>.git<br/>本地清单]
     XML --> REPO[repo init/sync]
     LOCAL --> REPO
 ```
@@ -66,7 +66,7 @@ flowchart TD
 
 ## 4. 落位模型（D10）
 
-分发包解包后的裸仓真身统一落到 `.repo/project-objects/<owner>/<repo>.git`，同时铺好 `.repo/manifests`（清单仓的本地副本）。上层用 `by-path` 软链/清单映射保持按 path 的视图。
+分发包解包后的裸仓真身统一落到 `<landing>/<owner>/<repo>.git`（PLN-20261210-001：与 `repo --mirror` 原生布局一致；v1 的 `.repo/project-objects` 深路径已废弃），同时生成清单仓 `<landing>/manifest/`。消费直接 `--reference=<landing>` 复用本地对象。
 
 ```mermaid
 flowchart TD

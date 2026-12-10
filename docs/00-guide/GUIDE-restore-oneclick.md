@@ -3,8 +3,8 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | %s |
-| 版本 | v1.1 |
-| 日期 | 2026-12-09 |
+| 版本 | v1.2 |
+| 日期 | 2026-12-10 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | {{USER_NAME}} |
 | 状态 | 生效中 |
@@ -121,7 +121,7 @@ stdin 无交互输入（如管道、未指定分组的自动化环境）时，�
 
 ## 7. 产物说明
 
-- 落位目录：默认 `./.repo-mirror/`（`--landing-root` 可改）。裸仓真身在项目根 `./.repo-mirror/.repo/project-objects/<owner>/<repo>.git`（origin 唯一键，单份拷贝）。
+- 落位目录：默认 `./.repo-mirror/`（`--landing-root` 可改）。裸仓真身在 `.repo-mirror/<owner>/<repo>.git`（origin 唯一键，单份拷贝；与 `repo --mirror` 原生布局一致，消费 `--reference` 直接指向落位根）。
 - 本地清单仓：`./.repo-mirror/manifest/`，含 `default.xml`（只 include 选中的组）、`include/group-<组>.xml`、`remotes/remotes-local.xml`（四个原名 remote，fetch 绝对路径由生成时注入）。清单仓生成后**立即 commit**（带固定身份 `pool`，可用 `git -C .../manifest log` 与 `git ls-remote file://.../manifest HEAD` 核对版本），因此 `repo init` 可用。再次选组时对 `default.xml` 做并集追加，已有分片不动、幂等不重复 commit。① 命令里的 `-b <分支>` 为清单仓真实分支（回读，非写死 master/main）。
 
 ## 7.1 repo 前置准备（首次 repo init 需下载 repo 源码）
@@ -136,6 +136,31 @@ export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/gi
 （`REPO_URL` 用清华源，gitee 源需鉴权不可用；repo 源码源不通时不影响本地落位，只影响 ② 检出。）
 - 落位标记：`./.repo-mirror/.landing-root`（记录绝对路径与创建时间），防止误指两个位置造成半套 mirror。
 - 成功输出：结束语给出两条可复制命令（初次检出 / 更新）与被跳过仓汇总。
+
+## 7.2 全离线 Docker 套件（kit + manifests-git 两镜像）
+
+离线机器零外网使用的完整套装（PLN-20261210-001）：
+
+| 镜像 | 内容 | 更新频率 |
+|---|---|---|
+| `ghcr.io/zeek-zhao/manifests:kit` | repo 启动器 + 消费工具链（pool_restore/pool-installer 等） | 低频（代码演进） |
+| `ghcr.io/zeek-zhao/manifests-git:main` | manifests.git 清单仓快照（`/opt/manifests-git/manifests.git`） | 高频（清单变更即重建，按需重拉） |
+| ghcr 组池 | 组镜像数据（restore 按组解包落位） | 按组 |
+
+```bash
+# ① 取物（有网侧 docker save / 离线侧 docker load，或 kit_pull）
+# ② 激活（挂载清单仓 + source 激活脚本）
+docker run -v /srv/manifests-git:/opt/manifests-git ghcr.io/zeek-zhao/manifests-git:main   # 落清单仓
+export MANIFESTS_GIT_DIR=/srv/manifests-git/manifests.git
+source ./pool-kit/pool-env.sh                       # REPO_URL=file://$MANIFESTS_GIT_DIR、REPO_REV=main
+# ③ 按组还原（零网络）
+python3 pool_restore.py --group tools --landing-root /srv/mirror-tools
+# ④ repo 消费（清单=本地 manifests.git，对象=本地镜像根，全程零网络）
+repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
+  --reference=/srv/mirror-tools --no-clone-bundle && repo sync -c -j8
+```
+
+清单更新 = 重拉 `manifests-git` 镜像；kit 不动。
 
 ## 8. 常见问题
 
@@ -160,3 +185,10 @@ export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/gi
 |---|---|---|---|
 | v1.1 | 2026-12-09 | 新增 §1.1 分发内容新鲜度（维护节奏）：周更定时 + 两类人工触发条件（N 系列审核项⑤） | AI Agent (zeek.zhao) |
 | v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |
+
+
+## 变更记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| v1.2 | 2026-12-10 | PLN-20261210-001：§7 产物布局改顶层 <owner>/<repo>.git；新增 §7.2 全离线 Docker 套件（kit + manifests-git） |

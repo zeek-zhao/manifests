@@ -500,9 +500,9 @@ def render_remotes(config: Dict) -> str:
 def render_remotes_local() -> str:
     """B10/P1-2：本地清单 remote 模板——四个原名（github/gitee/gitlab/yoctoproject）。
 
-    fetch 用 `file://.repo/project-objects/` 占位；消费侧 / pool_manifest_repo 生成时注入
-    绝对路径（<landing>/.repo/project-objects/）。禁止 remote="pool"（B7-4/B10 红线）。
-    与 remotes-public.xml 唯一差异即 fetch 指向本地 project-objects。
+    fetch 用 `file://<mirror-root>/` 占位；消费侧 / pool_manifest_repo 生成时注入
+    绝对路径（<landing>/）。禁止 remote="pool"（B7-4/B10 红线）。
+    与 remotes-public.xml 唯一差异即 fetch 指向本地镜像目录。
     """
     names = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
     lines = [
@@ -511,7 +511,7 @@ def render_remotes_local() -> str:
         '<manifest>',
     ]
     for name in names:
-        lines.append('    <remote name="%s" fetch="file://.repo/project-objects/" />' % name)
+        lines.append('    <remote name="%s" fetch="file://<mirror-root>/" />' % name)
     lines.append('    <default remote="%s" sync-j="%d" />' % (names[0], _CFG_SYNC_J))
     lines.append('</manifest>')
     lines.append('')

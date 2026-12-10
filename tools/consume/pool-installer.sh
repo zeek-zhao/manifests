@@ -4,7 +4,7 @@
 # B4：本脚本降为启动器（bootstrap + 参数透传）；业务逻辑 plan→apply→verify 在 pool_orchestrator.py。
 # 完整用法见 -h / --help（与 docs/GUIDE-restore-oneclick 命令示例一致）。
 # B7-5：installer 与底层 pool_restore/pool_mirror 均已删除 --repo/--repos/--flat；
-# 整组还原，落位固定 .repo/project-objects/<owner>/<repo>.git（D10）。
+# 整组还原，落位固定 <mirror-root>/<owner>/<repo>.git（PLN-20261210-001 顶层布局）。
 set -euo pipefail
 # unbound 兜底（M25-01：外部可选变量统一默认值，禁裸引用）
 JWE_KEY="${JWE_KEY:-}"
@@ -489,8 +489,8 @@ case "$(cd "$TOOLS_DIR" 2>/dev/null && pwd || echo "$TOOLS_DIR")" in
     exit 1 ;;
 esac
 # B10-5/P1：落位根内已有仓时，--force 严禁暴力清空——提示数据保留/迁移，绝不 rm -rf。
-if [ "$FORCE" = 1 ] && [ -d "$LANDING_ROOT/.repo/project-objects" ]; then
-  _landed_cnt=$(find "$LANDING_ROOT/.repo/project-objects" -name HEAD -type f 2>/dev/null | wc -l)
+if [ "$FORCE" = 1 ] && [ -d "$LANDING_ROOT/" ]; then
+  _landed_cnt=$(find "$LANDING_ROOT/" -name HEAD -type f 2>/dev/null | wc -l)
   if [ "${_landed_cnt:-0}" -gt 0 ]; then
     echo "提示：落位根 $LANDING_ROOT 已存在 $_landed_cnt 个裸仓；--force 仅重拉工具包，不会删除已落位数据。"
     echo "       如需迁移到新目录请用 --landing-root <dir>（PoolState 命中会跳过未变仓）。"
@@ -912,12 +912,12 @@ echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify + 清单仓 commit �
 
 # ---- B10/P1-1 + P1-9：两条可复制命令 + 被跳过仓汇总（按实际产物，路径只拼一层）----
 echo ""
-echo "落位目录: $MIRROR_ROOT_ABS/.repo/project-objects/（裸仓真身，origin 唯一键）"
+echo "落位目录: $MIRROR_ROOT_ABS/（裸仓真身 <owner>/<repo>.git，origin 唯一键）"
 echo "本地清单仓: $MIRROR_ROOT_ABS/manifest/（default.xml + include/ + remotes/remotes-local.xml）"
 # B13/P1-6：回读清单仓真实分支名填 -b（git 版本不同默认分支可能是 master/main，不写死）。
 _MBRANCH=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('branch','master') or 'master')" "$_MANIFEST_RESULT" 2>/dev/null || echo master)
 echo "① 初次检出（直接读本地清单，零网络）："
-echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH -m default.xml --reference=$MIRROR_ROOT_ABS/.repo/project-objects --no-clone-bundle && repo sync -j4"
+echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH -m default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"
 echo "② 更新（已有工作区）："
 echo "   cd <工作区> && repo sync -j4    # 先重新运行本安装器落位新 tag，清单仓自动追加并集"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
@@ -925,15 +925,15 @@ if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
 fi
 echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then
-  echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL）；检出建议加 --reference=$MIRROR_ROOT_ABS/.repo/project-objects 加速"
+  echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL）；检出建议加 --reference=$MIRROR_ROOT_ABS/ 加速"
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: 清单 remote 默认 https 源；离线加速: repo init -u file://$MIRROR_ROOT_ABS/manifest -b main --reference=$MIRROR_ROOT_ABS/.repo/project-objects --no-clone-bundle"
+echo "提示: 清单 remote 默认 https 源；离线加速: repo init -u file://$MIRROR_ROOT_ABS/manifest -b main --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle"
 echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"
-echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/.repo/project-objects/<owner>/<仓>.git"
+echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"
 echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
-echo "完成。落位产物: $MIRROR_ROOT_ABS/.repo/project-objects/ + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"
+echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"
 
 # ---- N 系列（F2/F6）：repo 环境持久化 + 一键检出脚本 ----
 # F2：REPO_URL 只在安装器进程内 export 不够——用户在新 shell 里 repo init 仍会从
@@ -961,7 +961,7 @@ DEST="\${1:-./workspace}"
 source "\$MIRROR_ROOT/repo-env.sh"
 mkdir -p "\$DEST" && cd "\$DEST"
 repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default.xml \
-  --reference="\$MIRROR_ROOT/.repo/project-objects" --no-clone-bundle
+  --reference="\$MIRROR_ROOT/" --no-clone-bundle
 repo sync -j4 --local-only || { echo "本地 sync 失败，回落在线拉取…" >&2; repo sync -j4; }
 echo "检出完成: \$DEST（全离线优先；GH_TOKEN 未设时私有仓会在在线回落阶段失败）"
 CKEOF
@@ -970,7 +970,7 @@ echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 
 echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"
 echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then
-  echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/.repo/project-objects 加速"
+  echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/ 加速"
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi

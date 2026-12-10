@@ -62,13 +62,13 @@ def _include_name(group: str) -> str:
 
 
 def _fetch_base(landing_root: str) -> str:
-    """绝对路径占位：<landing>/.repo/project-objects/（B10/P1-2 由生成时注入；仅离线模式用）。"""
+    """绝对路径占位：<landing>/（PLN-20261210-001 顶层布局；仅离线模式用）。"""
     root = Path(str(landing_root)).expanduser().resolve()
-    return "file://%s/.repo/project-objects/" % root
+    return "file://%s/" % root
 
 
 # N5：本地清单 remote 默认指向各平台 https 源（用户裁定：default.xml 默认 https，
-# 本地 project-objects 通过 repo --reference 加速，不再写死本机 file:// 路径）。
+# 本地镜像目录通过 repo --reference 加速，不再写死本机 file:// 路径）。
 REMOTE_FETCHES = {
     "github_https": "https://github.com/",
     "gitee_https": "https://gitee.com/",
@@ -102,7 +102,7 @@ def _render_default_xml(groups: list, fetch: str, fetch_map: dict = None) -> str
     """default.xml：四原名 remote 内联（N5：默认各平台 https，offline 时本地池）+ 只 include 选中组。"""
     fm = fetch_map or {n: fetch for n in REMOTE_NAMES}
     lines = [XML_DECL,
-             "<!-- 本地清单仓（B10/N5）：repo init -u file://<landing>/manifest 可用；remote 默认 https 源，离线加速走 repo --reference=<landing>/.repo/project-objects -->",
+             "<!-- 本地清单仓（B10/N5）：repo init -u file://<landing>/manifest 可用；remote 默认 https 源，离线加速走 repo --reference=<landing> -->",
              "<manifest>"]
     for name in REMOTE_NAMES:
         lines.append('    <remote name="%s" fetch="%s" />' % (name, fm[name]))
@@ -394,7 +394,7 @@ def ensure_manifest_repo(landing_root: str, groups: list,
             if _p.is_file():
                 _patch_revisions(_p, heads)
 
-    # remotes-local.xml：四个原名 remote，fetch=本地池 project-objects（file://）。
+    # remotes-local.xml：四个原名 remote，fetch=本地镜像目录顶层（file://<landing>/）。
     # F-81g：每次调用都重写（原"已存在则不重写"是 M22 时代在线 fetch 版的残留——
     # 旧文件 fetch=https://github.com/... 会让池内仓在 sync 时走在线网络，
     # runner 网络抖动即 Failing repos (network) 实锤；file:// 池内秒出、池外自然失败容错）。

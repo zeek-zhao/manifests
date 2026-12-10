@@ -10,7 +10,7 @@
   1 清单仓：log 至少 1 commit；ls-remote -q --symref --exit-code <manifest> HEAD rc=0
   2 清单结构：include 数==组数；每个 include 文件存在；project 五属性齐全；
              remote ∈ 四原名；无 remote="private"/"pool"
-  3 落位：计划内每个 origin 在 <landing>/.repo/project-objects/<origin> 有 HEAD；
+  3 落位：计划内每个 origin 在 <landing>/<origin> 有 HEAD；
           git rev-parse HEAD 与清单 revision 一致；目录数==计划 origin 数
   4 路径一致性（--check-checkout）：repo sync 后每个 path 在 workspace 是 git 仓，
           HEAD 与 mirror 内同 origin 的 HEAD 一致
@@ -123,7 +123,7 @@ def check_landing(landing, groups, snapshot):
     """
     repos = [r for r in _snapshot_repos(snapshot) if any(g in (r.get("groups") or []) for g in groups)]
     origins = sorted({(r.get("origin") or r.get("name") or "").strip() for r in repos if (r.get("origin") or r.get("name"))})
-    obj = landing / ".repo" / "project-objects"
+    obj = landing  # PLN-20261210-001：顶层布局
     mm = landing / "mirror-manifest.txt"
     landed = set()
     if mm.is_file():
@@ -172,7 +172,7 @@ def check_checkout(landing, workspace, groups, snapshot):
             bad.append((path, "工作区缺 git 仓"))
             continue
         ws_head = _git(["-C", str(ws_repo), "rev-parse", "HEAD"]).stdout.strip()
-        mirror_head_file = landing / ".repo" / "project-objects" / origin / "HEAD"
+        mirror_head_file = landing / origin / "HEAD"
         if not mirror_head_file.is_file():
             bad.append((path, "mirror 缺 %s" % origin))
             continue

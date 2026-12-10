@@ -1,0 +1,62 @@
+name: manifests-git
+
+# PLN-20261210-001：manifests.git 独立镜像——清单仓高频变更，与 kit（低频基础工具）拆分，
+# 离线侧按需重拉本镜像即得最新清单快照（kit 不动）。tag=main（总是最新）+ 日期 tag。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "manifests/**"
+      - "config/data/manifests-excel-snapshot.json"
+      - ".github/workflows/manifests-git.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+  # PLN-20261210-001：manifests.git 独立镜像——清单仓高频变更，与 kit（低频基础工具）拆分，
+  # 离线侧按需重拉本镜像即得最新清单快照（kit 不动）。tag=main（总是最新）+ 日期 tag。
+  manifests-git:
+    runs-on: ubuntu-latest
+    env:
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+    steps:
+      - name: 打包 manifests.git（clone --mirror → 极简镜像）
+        run: |
+          set -euxo pipefail
+          mkdir -p pkg && git clone -q --mirror \
+            "https://x-access-token:${{ secrets.GH_PAT }}@github.com/${GITHUB_REPOSITORY}.git" \
+            pkg/manifests.git
+          rm -rf pkg/manifests.git/hooks
+          git -C pkg/manifests.git log -1 --format='%h %s'   # 快照可读性自检
+          {
+            echo 'FROM debian:bookworm-slim'
+            echo 'RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*'
+            echo 'COPY manifests.git /opt/manifests-git/manifests.git'
+            echo 'CMD ["git", "-C", "/opt/manifests-git/manifests.git", "log", "-1", "--oneline"]'
+          } > pkg/Dockerfile
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/manifests-git"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
+          DATE=$(date -u +%Y%m%d)
+          docker build --provenance=false --sbom=false -t "$REF:main" -t "$REF:main-${DATE}" pkg/
+          docker push "$REF:main"
+          docker push "$REF:main-${DATE}"
+
+      - name: 回拉验证（清单仓完整：log/default.xml/include 可读）
+        run: |
+          set -euxo pipefail
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/manifests-git"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
+          docker pull "$REF:main"
+          docker run --rm "$REF:main"
+          ID=$(docker create "$REF:main")
+          docker cp "$ID:/opt/manifests-git/manifests.git" /tmp/mg && docker rm "$ID"
+          test -f /tmp/mg/manifests/default.xml
+          ls /tmp/mg/manifests/include/ | head -3
+          git -C /tmp/mg log -1 --format='MANIFESTS_GIT_OK %h %s'
+          docker system prune -af >/dev/null 2>&1 || true

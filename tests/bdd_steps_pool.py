@@ -1214,7 +1214,7 @@ def step_then_script_has(ctx, a, b):
 @step("then", r"落位询问含 (.+?) 且含 (.+)")
 def step_then_mirron_ask(ctx, a, b):
     s = ctx["script"]
-    # B7-3：落位由 orchestrator 完成；提示行改为"落位目录:"（D10 project-objects）。
+    # B7-3：落位由 orchestrator 完成；提示行改为"落位目录:"（PLN-20261210-001 顶层布局）。
     line = [l for l in s.splitlines() if "落位目录:" in l or "落位目录 " in l]
     assert line, "未找到落位目录提示行"
     a, b = a.strip('"'), b.strip('"')
@@ -2364,11 +2364,11 @@ def then_b1_split_skip(ctx):
 
 
 # ---------- B3：消费层架构（D10/D11/B3.2/B3.3/B3.6） ----------
-@step("then", r'mirror 真身落 project-objects 且多镜像路由冲突报错')
+@step("then", r'mirror 真身落顶层布局且多镜像路由冲突报错')
 def then_b3_route(ctx):
     from pool_mirror import project_objects_path, route_by_image, merge_pools_manifests
     p = project_objects_path("/mirror-root", "zeek-zhao/a.git")
-    assert p.endswith("/.repo/project-objects/zeek-zhao/a.git"), p
+    assert p.endswith("/zeek-zhao/a.git") and ".repo" not in p, p
     assert "/group/" not in p
     route = route_by_image({"robot": ["o/a.git"], "vue": ["o/b.git"]})
     assert route == {"o/a.git": "robot", "o/b.git": "vue"}, route
@@ -2391,7 +2391,7 @@ def then_b3_state(ctx):
     assert s.is_landed("robot", "d1", "o/a.git")
     assert not s.is_landed("robot", "d2", "o/a.git")  # 换周 digest 变化不命中
     xml = render_local_manifest(["o/a.git", "o/b.git"])
-    assert "file://.repo/project-objects" in xml and xml.count("<project") == 2, xml
+    assert "file://<mirror-root>" in xml and xml.count("<project") == 2, xml
 
 
 @step("then", r'kit 并发下载与解密目录 umask 0700')
@@ -2599,13 +2599,13 @@ def when_b8_e1(ctx):
     ctx["b8"] = plan(["robot"], repos, landing_root="mirror")
 
 
-@step("then", r"计划仅含 1 个公开镜像且落位目录为 project-objects")
+@step("then", r"计划仅含 1 个公开镜像且落位目录为顶层镜像布局")
 def then_b8_e1(ctx):
     p = ctx["b8"]
     assert p["image_count"] == 1 and "robot" in p["images"] and not p["need_key"], p
     assert p["landing_root"] == "mirror"
     from pool_mirror import project_objects_path
-    assert project_objects_path("mirror", "o/a.git").endswith("/.repo/project-objects/o/a.git")
+    assert project_objects_path("mirror", "o/a.git").endswith("/o/a.git") and ".repo" not in project_objects_path("mirror", "o/a.git")
 
 
 @step("when", r"E2 多组生成计划")
@@ -2798,12 +2798,12 @@ def when_b8_e14(ctx):
     ctx["b8_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
 
 
-@step("then", r"骨架仅 project-objects 与 manifests 且带 --reference 与 --no-clone-bundle")
+@step("then", r"骨架仅顶层镜像仓与 manifests 且带 --reference 与 --no-clone-bundle")
 def then_b8_e14(ctx):
     assert "--reference" in ctx["b8_src"] and "--no-clone-bundle" in ctx["b8_src"], "③ 模板缺失"
     from pool_mirror import project_objects_path
     p = project_objects_path("/m", "o/a.git")
-    assert "/.repo/project-objects/o/a.git" in p and "/manifests" not in p, p
+    assert p.endswith("/o/a.git") and ".repo" not in p and "/manifests" not in p, p
 
 
 @step("when", r"审视二是更新链路与本地清单")
@@ -2814,10 +2814,10 @@ def when_b8_e15(ctx):
 @step("then", r"本地清单四个原名 remote 指向绝对路径且 repo sync 走本地")
 def then_b8_e15(ctx):
     from pool_mirror import render_local_manifest, LOCAL_REMOTE_NAMES
-    xml = render_local_manifest(["o/a.git"], fetch_base="file:///m/.repo/project-objects")
+    xml = render_local_manifest(["o/a.git"], fetch_base="file:///m")
     for n in LOCAL_REMOTE_NAMES:
         assert 'name="%s"' % n in xml, n
-    assert "file:///m/.repo/project-objects" in xml
+    assert "file:///m/" in xml
     assert 'remote="pool"' not in xml, "B7-4：不应再造 remote=pool"
 
 
@@ -3059,7 +3059,7 @@ def then_b10_remotes(ctx):
     assert 'remote="pool"' not in txt and 'name="pool"' not in txt, "仍有 remote=pool"
     import re as _re
     local = (m / "remotes" / "remotes-local.xml").read_text(encoding="utf-8")
-    assert _re.search(r'file:///\S+\.repo/project-objects/', local), "remotes-local 缺 file:// 占位"
+    assert _re.search(r'file:///\S+/', local), "remotes-local 缺 file:// 占位"
     for name in ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https"):
         assert 'name="%s"' % name in local, "remotes-local 缺 remote %s" % name
 
@@ -3701,7 +3701,7 @@ def then_b16_e2e_norepo(ctx):
     assert "SKIP_RESTORE" in (_ROOT / "tools" / "consume" / "pool_restore.py").read_text(encoding="utf-8"), \
         "B16/T-035-04：增量验证缺失"
     ea = (_ROOT / "tools" / "tests" / "e2e_assert.py").read_text(encoding="utf-8")
-    assert "project-objects" in ea, "B16/T-035-04：断言脚本丢失 .repo/project-objects 布局对账"
+    assert "landing" in ea, "B16/T-035-04：断言脚本丢失落位布局对账"
     assert "--check-checkout" in ea, "B16/T-035-04：断言脚本缺检出完整性校验"
 
 
@@ -4898,7 +4898,7 @@ def when_r11_twice(ctx):
 def given_r10_real(ctx):
     import tempfile as _t
     land = Path(_t.mkdtemp(prefix="bdd-r10-real-"))
-    bare = land / ".repo" / "project-objects" / "o" / "x.git"
+    bare = land / "o" / "x.git"
     bare.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     wt = Path(_t.mkdtemp(prefix="bdd-r10-wt-"))
@@ -4924,7 +4924,7 @@ def given_r10_real(ctx):
     (mdir / "remotes").mkdir(parents=True, exist_ok=True)
     (mdir / "default.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
-        '  <remote name="pool" fetch="file://%s/.repo/project-objects/" />\n'
+        '  <remote name="pool" fetch="file://%s/" />\n'
         '  <project path="o/x" name="o/x.git" remote="pool" revision="refs/heads/%s" />\n'
         '</manifest>\n' % (land, _br), encoding="utf-8")
     subprocess.run(["git", "-C", str(mdir), "init", "-q"], check=True)
