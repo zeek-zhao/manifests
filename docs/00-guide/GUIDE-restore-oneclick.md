@@ -3,8 +3,8 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | %s |
-| 版本 | v1.4 |
-| 日期 | 2026-12-10 |
+| 版本 | v1.5 |
+| 日期 | 2026-12-11 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | {{USER_NAME}} |
 | 状态 | 生效中 |
@@ -52,7 +52,7 @@ bash pool-installer.sh
 1. **[1/5] 环境自检**：检查 `curl`/`python3`（必需）与 `git`（仅落位需要，缺失只警告）。
 2. **[2/5] 分发源**：自动探测直连，可用即直连；失败才列出代理编号让你选（回车仍尝试直连）。**无需输入任何 URL**。
 3. **[3/5] 工具包**：比对远程工具包摘要，过期则自动重取并打印「已更新到 <前12位>」。
-4. **[4/5] 选组**（唯一需要人工的一步）：菜单按行号列出全部活跃桶（编号、组名、仓库数、估算体积、是否含私有仓）。输入 `1 5 9` / `1,5,9` / `all`（仅公开组）；重复编号自动去重，非法编号提示重问，**回车退出**。没有 `owner` 特项——`zeek` 就是普通组（我名下全部仓），可与其他组任意组合。
+4. **[4/5] 选组**（唯一需要人工的一步）：菜单按行号列出全部活跃桶（编号、组名、仓库数、构建期 ghcr 实测体积（v2-B：来自 pool-stats.json，未重建过桶显示「未知」）、是否含私有仓）。输入 `1 5 9` / `1,5,9` / `all`（仅公开组）；重复编号自动去重，非法编号提示重问，**回车退出**。没有 `owner` 特项——`zeek` 就是普通组（我名下全部仓），可与其他组任意组合。
 5. **[5/5] 计划 → 一次确认 → 执行**：先打印计划（组/仓/分发包列表/总体积/是否需私钥/落位目录）；需要私钥时只问一次（回车=跳过全部加密仓并列出将跳过 N 仓）；确认后自动生成清单仓 → 逐仓落位 → 逐仓核对磁盘。
 
 结束后会打印两条可直接复制的命令：① 初次检出（`repo init -u file://...` + `repo sync`）、② 更新（`repo sync`），以及被跳过的仓。
@@ -68,7 +68,7 @@ bash pool-installer.sh --group tools,vue --yes               # 多组（分片�
 bash pool-installer.sh --dry-run --group tools               # 先看计划：组数/仓库数/所需分发包与体积/是否需私钥/落位目录
 ```
 
-**先配置、后执行（TSK-20261210-010）**：`--configure-only` 只生成 `pool-restore.env`、零下载退出；编辑其中 `POOL_GROUPS` 为目标桶清单后，用 `restore-run.sh <env>` 批量执行。配置阶段绝不触碰还原流程。
+**先配置、后执行（TSK-20261210-010，v2 完善为两步直跑）**：`--configure-only` 只生成 `pool-restore.env`、零下载退出；所选桶含加密仓时会在配置期（交互终端）先问 JWE 私钥目录并校验密钥对，非交互则给出 `--key-dir` 预置指引；生成后**无需手工编辑**即可直接 `restore-run.sh <env>` 批量执行（仍可编辑 `POOL_GROUPS` 做子集裁剪）。`POOL_GHCR_BASE` 留空=执行期自动探测直连/代理；显式指定的镜像站若不代理 ghcr 包 API，installer 会在探测阶段以 rc=5 明确报错（v2-D，防 1ms 类站点误导）。
 
 **选组口径（B18/P0-1）**：选组 = 选**可还原桶**（Excel `image` 列维度，活跃桶 = 快照 image 桶 −
 `retired_images` − 桶维 0 仓）。菜单、编号映射、非交互校验、并集清单同源；退役桶
@@ -115,7 +115,7 @@ bash pool-installer.sh --group zeek --key-dir ~/.secrets --yes
 | `--jobs <n>` | 落位并发度（默认 4；每仓独立临时子目录，并发安全） |
 | `--registry-base <prefix>` | 镜像代理前缀（registry API 前缀） |
 | `--mirror <prefix>` | `--registry-base` 的兼容别名（代理前缀，非落位目录；落位目录用 `--landing-root`） |
-| `--date <YYYYMMDD>` | 指定分发版本日期 |
+| `--date <YYYYMMDD>` | 指定分发版本日期（v2 起池内构建 tag 升级为分钟级 `<桶>-<YYYYMMDD-HHMM>`；`--date <YYYYMMDD>` 仍按旧日期口径匹配当天最新分钟 tag） |
 | `--kit-ref <ref>` | 指定工具集引用 |
 | `--yes` | 非交互模式（需配合 `--group`） |
 | `--force` | 强制重新获取工具集 |
@@ -190,6 +190,7 @@ repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.5 | 2026-12-11 | v2 整改（分钟级 tag/体积采集/两步工作流/镜像源探测）：① [4/5] 菜单体积分级为构建期 ghcr 实测（pool-stats.json，未重建桶显示「未知」）；② `--configure-only` 含加密桶时配置期询问私钥、生成后可直接 restore-run 两步直跑；③ `POOL_GHCR_BASE` 留空=自动探测、显式镜像站探测不可用即 rc=5；④ `--date` 兼容分钟级 tag 口径说明 |
 | v1.4 | 2026-12-10 | TSK-20261210-010：① 清理退役桶示例（esp/robot/smoke→tools/tools,vue，退役名单改通用口径）；② 新增 `--configure-only` 先配置后执行（示例 A、§7.2 ③）；③ stdin 非终端交互询问显式报错指引（FAQ 补充） |
 | v1.3 | 2026-12-10 | TSK-20261210-009：§7.2 ③ 改两阶段还原（pool-installer 交互 + restore-run.sh 批量）；合并变更记录 |
 | v1.2 | 2026-12-10 | PLN-20261210-001：§7 产物布局改顶层 <owner>/<repo>.git；新增 §7.2 全离线 Docker 套件（kit + manifests-git） |

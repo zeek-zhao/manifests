@@ -23,7 +23,9 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 _TOOLS = _HERE.parent / "tools"
 # 脚本已按五条链分层（common/generate/sync/build/consume）：注入 tools 根与各 chain 子目录
-for _d in [_TOOLS] + [p for p in _TOOLS.iterdir() if p.is_dir()]:
+# 排除 kit 抽取目录 pool-tools（历史产物副本，其旧版模块会遮蔽 tools/common 权威源）
+for _d in [_TOOLS] + [p for p in _TOOLS.iterdir()
+                      if p.is_dir() and p.name not in ("pool-tools", "__pycache__")]:
     if str(_d) not in sys.path:
         sys.path.insert(0, str(_d))
 
@@ -3527,10 +3529,10 @@ def then_b13_disk(ctx):
 def then_b13_ci(ctx):
     import importlib as _il
     cm = _il.import_module("ci_matrix")
-    pub, pending, drift = cm.verify_images("esp,linux")
+    pub, pending, drift = cm.verify_images("embedded,linux")
     assert "other" in pending and "private" in pending, "零 tag 桶应进 PENDING"
     assert drift == [], "PENDING 不应判 DRIFT"
-    _, _, drift2 = cm.verify_images("esp,esp32,linux")
+    _, _, drift2 = cm.verify_images("embedded,esp32,linux")
     assert "esp32" in drift2, "矩阵外名应进 DRIFT"
     base = __import__("pathlib").Path(_ROOT if "_ROOT" in globals() else "./")
     # 七件事后：pool-e2e.yml 退役，构建/发布/发布后校验链由 bundle-build.yml 承载
@@ -5490,3 +5492,202 @@ def then_landing_env_scripts(ctx):
     assert "repo-env.sh" in s and "export REPO_URL" in s, "repo 环境未持久化（新 shell 回落远程源）"
     assert "checkout.sh" in s and "--local-only" in s, "缺一键检出脚本（全离线优先）"
     assert 'source "$MIRROR_ROOT/repo-env.sh"' in s.replace('"$MIRROR_ROOT_ABS"', '"$MIRROR_ROOT"') or 'repo-env.sh"' in s
+
+
+# ============================== V2 整改（TSK-v2：分钟级 tag/体积采集/两步工作流） ==============================
+_V2 = {}
+
+
+@step("when", r"归一 tag \"([^\"]+)\"")
+def when_v2_norm(ctx, tag):
+    import ci_matrix as cm
+    _V2.setdefault("norm", []).append(cm._tag_to_image(tag))
+
+
+@step("then", r"归一结果恰为 \"([^\"]+)\"")
+def then_v2_norm(ctx, expect):
+    assert _V2["norm"] and _V2["norm"][-1] == expect, (_V2["norm"], expect)
+
+
+@step("given", r"既有 stats (\{.*\})")
+def given_v2_stats(ctx, payload):
+    _V2["base"] = json.loads(payload)
+
+
+@step("given", r"本轮 SIZE_OK 行 (\[.*\])")
+def given_v2_sizes(ctx, payload):
+    _V2["sizes"] = list(json.loads(payload))
+
+
+@step("when", r"合并 pool-stats")
+def when_v2_merge(ctx):
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    script = root / "tools" / "generate" / "pool_stats_merge.py"
+    out = Path(tempfile.mkdtemp()) / "pool-stats.json"
+    out.write_text(json.dumps(_V2.get("base", {})), encoding="utf-8")
+    sizes = Path(tempfile.mkdtemp()) / "sizes.txt"
+    sizes.write_text("\n".join(_V2.get("sizes", [])) + "\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, str(script), str(sizes), str(out)],
+                       capture_output=True, text=True)
+    _V2["rc"] = p.returncode
+    _V2["out"] = out
+    _V2["data"] = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
+
+
+@step("then", r"(\S+) 体积为 ([\d.]+) MB")
+def then_v2_size(ctx, group, mb):
+    assert float(_V2["data"][group]["size_mb"]) == float(mb), _V2["data"].get(group)
+
+
+@step("then", r"输出文件为合法 JSON")
+def then_v2_json(ctx):
+    assert isinstance(_V2["data"], dict)
+
+
+@step("when", r"合并 pool-stats 输入为空")
+def when_v2_merge_empty(ctx):
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    script = root / "tools" / "generate" / "pool_stats_merge.py"
+    out = Path(tempfile.mkdtemp()) / "out.json"
+    sizes = Path(tempfile.mkdtemp()) / "sizes.txt"
+    sizes.write_text("", encoding="utf-8")
+    p = subprocess.run([sys.executable, str(script), str(sizes), str(out)],
+                       capture_output=True, text=True)
+    _V2["rc"] = p.returncode
+
+
+@step("then", r"退出码为 (\d+)")
+def then_v2_rc(ctx, code):
+    assert _V2["rc"] == int(code), _V2["rc"]
+
+
+@step("given", r"快照含桶 \"([^\"]+)\"（(\d+) 仓）与 \"([^\"]+)\"（(\d+) 仓）")
+def given_v2_snap(ctx, g1, n1, g2, n2):
+    repos = []
+    for g, n in ((g1, int(n1)), (g2, int(n2))):
+        for i in range(n):
+            repos.append({"image": g, "name": "owner/%s-%d.git" % (g, i),
+                          "purpose": "测试", "仓库属性": "public", "groups": [g]})
+    p = Path(tempfile.mkdtemp()) / "snap.json"
+    p.write_text(json.dumps({"repositories": repos}, ensure_ascii=False), encoding="utf-8")
+    _V2["snap"] = str(p)
+
+
+@step("given", r"stats 含 \"([^\"]+)\"=([\d.]+)(?: 无 \"([^\"]+)\")?")
+def given_v2_statsfile(ctx, g1, mb, g2):
+    data = {g1: {"size_bytes": float(mb) * 1048576, "size_mb": float(mb),
+                 "updated": "2026-12-10T00:00:00Z"}}
+    if g2:
+        data[g2] = {"size_bytes": 0, "size_mb": 0.0, "updated": "2026-12-01T00:00:00Z"}
+    p = Path(tempfile.mkdtemp()) / "pool-stats.json"
+    p.write_text(json.dumps(data), encoding="utf-8")
+    _V2["stats_path"] = str(p)
+
+
+@step("when", r"派生选组菜单（带 stats）")
+def when_v2_menu(ctx):
+    # 显式从 tools/common 加载——tests 的 sys.path 注入含未跟踪的 kit 抽取目录
+    # （tools/pool-tools），旧版单参签名会遮蔽 tools/common 的 stats_path 版本。
+    import importlib.util
+    root = Path(__file__).resolve().parents[1]
+    mod_path = root / "tools" / "common" / "pool_installer.py"
+    spec = importlib.util.spec_from_file_location("pool_installer_common_v2", mod_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _V2["menu"] = mod.snapshot_group_menu(_V2["snap"], _V2["stats_path"])
+
+
+@step("then", r"(\S+) 体积显示 \"([^\"]+)\"")
+def then_v2_disp(ctx, group, disp):
+    m = _V2["menu"].get(group, {})
+    got = "未知" if float(m.get("size_mb") or 0) == 0 else "%.1f" % float(m["size_mb"])
+    assert got == disp, (group, m, disp)
+
+
+@step("when", r"检查 installer env 模板")
+def when_v2_env(ctx):
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    rr = (root / "tools" / "consume" / "restore-run.sh").read_text(encoding="utf-8")
+    _V2["env_src"], _V2["rr_src"] = src, rr
+
+
+@step("then", r"POOL_GHCR_BASE 注释含 \"([^\"]+)\"")
+def then_v2_env_comment(ctx, needle):
+    assert needle in _V2["env_src"], needle
+
+
+@step("then", r"restore-run 仅在 POOL_GHCR_BASE 非空时传 --mirror")
+def then_v2_rr_mirror(ctx):
+    assert '[ -n "${POOL_GHCR_BASE:-}" ] && ARGS+=(--mirror "$POOL_GHCR_BASE")' in _V2["rr_src"], "restore-run 未做条件 --mirror"
+
+
+@step("when", r"检查 installer 镜像源探测分支")
+def when_v2_probe(ctx):
+    _V2["probe_src"] = _V2.get("env_src") or ""
+    if not _V2["probe_src"]:
+        root = Path(__file__).resolve().parents[1]
+        _V2["probe_src"] = (root / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+
+
+@step("then", r"指定 MIRROR 非空时调用 probe")
+def then_v2_probe_call(ctx):
+    i = _V2["probe_src"].index("if [ -n \"$MIRROR\" ]")
+    assert "probe \"$MIRROR\"" in _V2["probe_src"][i:i + 300]
+
+
+@step("then", r"probe 失败分支输出 \"([^\"]+)\" 并退出码 (\d+)")
+def then_v2_probe_fail(ctx, msg, code):
+    i = _V2["probe_src"].index("探测不可用")
+    seg = _V2["probe_src"][max(0, i - 100):i + 300]
+    assert msg in seg and ("exit %s" % code) in seg, seg
+
+
+@step("when", r"检查 installer configure-only 分支")
+def when_v2_config(ctx):
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    i = src.index("--configure-only")
+    _V2["cfg_src"] = src[i:src.index("# ---- plan（零下载）", i)]
+
+
+@step("then", r"含 \"([^\"]+)\"")
+def then_v2_cfg_has(ctx, needle):
+    assert needle in _V2["cfg_src"], needle
+
+
+@step("then", r"交互终端下调用 ask 询问私钥目录")
+def then_v2_cfg_ask(ctx):
+    assert "ask \"私钥目录" in _V2["cfg_src"]
+
+
+@step("then", r"非交互无 key 打印 rc=6 阻断警告")
+def then_v2_cfg_warn(ctx):
+    assert "rc=6 阻断" in _V2["cfg_src"]
+
+
+@step("when", r"检查 bundle-build 工作流 v2 结构")
+def when_v2_wf(ctx):
+    root = Path(__file__).resolve().parents[1]
+    _V2["wf"] = (root / ".github" / "workflows" / "bundle-build.yml").read_text(encoding="utf-8")
+
+
+@step("then", r"build-push 步骤 grep \"([^\"]+)\"")
+def then_v2_wf_grep(ctx, needle):
+    assert 'grep -o "%s' % needle in _V2["wf"], needle
+
+
+@step("then", r"存在 stats job 且 permissions 含 contents: write")
+def then_v2_wf_stats(ctx):
+    i = _V2["wf"].index("stats:")
+    seg = _V2["wf"][i:i + 400]
+    assert "contents: write" in seg, seg
+
+
+@step("then", r"stats job 提交身份为 \"([^\"]+)\"")
+def then_v2_wf_identity(ctx, who):
+    i = _V2["wf"].index("stats:")
+    seg = _V2["wf"][i:]
+    assert "user.name" in seg and who in seg, who

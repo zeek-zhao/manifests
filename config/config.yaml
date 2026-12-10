@@ -139,6 +139,7 @@ kit:
     - README.txt                   # 构建期生成（ghcr 实时清单）
     - checksums.txt                # 构建期生成（对上列文件 + by-owner XML 做 sha256）
     - manifests-excel-snapshot.json  # P2/T7：数据快照入 kit；installer 清单/owner 过滤改读本地快照（源 config/data/）
+    - pool-stats.json                # v2-B：构建期体积采集（菜单体积显示；未重建桶沿用旧数据）
     - git-repo.bundle              # N1：git-repo 启动器 bundle（构建期从清华镜像打包，repo init 免外网）
     - pool-env.sh                  # PLN-20261210-001：全离线激活脚本（MANIFESTS_GIT_DIR 可覆盖，配 manifests-git 镜像）
     - restore-run.sh               # TSK-20261210-009 D2：pool-restore.env → 单命令六步流水（非交互批量）

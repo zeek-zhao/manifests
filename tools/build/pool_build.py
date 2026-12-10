@@ -855,6 +855,12 @@ def stage_push(args, image, stable=None):
     _docker_pull_verify(tok, repo_path, image.rsplit(":", 1)[1])
     if stable:
         _docker_pull_verify(tok, repo_path, stable)
+    # v2 方案 B：构建期采集压缩体积（config+layers 口径）→ SIZE_OK 行供 CI 落 pool-stats.json
+    try:
+        size_b = manifest_size(tok, repo_path, image.rsplit(":", 1)[1])
+        print("SIZE_OK %s %d" % (args.group, size_b), flush=True)
+    except Exception as e:  # 体积采集失败不阻断发布（菜单显示「未知」兜底）
+        print("SIZE_SKIP %s：%s" % (args.group, e), flush=True)
     print("PUSH_OK %s" % image)
 
 
@@ -911,11 +917,11 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
 
 # ---- M17 单一 manifests 镜像与「类型+日期」双 tag ------------------------
 
-DEFAULT_TAG = time.strftime("%Y%m%d")
+DEFAULT_TAG = time.strftime("%Y%m%d-%H%M")  # 分钟级（v2 方案：命名到分钟，keep=3）
 
 
 def tags_for(group, date_tag):
-    """组与日期 tag -> 四引用（池日期/池固定/载荷日期/载荷固定）。
+    """组与分钟 tag -> 四引用（池日期/池固定/载荷日期/载荷固定）。
 
     固定 tag 始终指向该类型最新成功构建（同 digest 多引用）。
     """
@@ -942,15 +948,42 @@ def resolve_refs(refs, tag):
 
 
 def tags_to_prune(all_tags, group, keep=3):
-    """保留策略：固定 tag 永不删；每组只保留最近 keep 个日期（池与 meta 同步）。
+    """保留策略（v2 分钟级）：固定 tag 永不删；每组保留最近 keep 个分钟 tag。
 
-    返回待删除 tag 列表；不属于该组、无日期后缀的 tag 一律不动。
+    tag 双格式：
+      - 现行 `<group>[-meta]-<YYYYMMDD-HHMM>`：按时间降序保留最近 keep 个，其余删；
+      - 遗留 `<group>[-meta]-<YYYYMMDD>`（v1 日期 tag）：一律列入待删（v2 切换一次性清理，
+        信息已由固定 tag + 分钟 tag 承载）。
+    不属于该组、无日期后缀的 tag（如 :kit、ci 临时 tag）一律不动。
     """
-    rx = re.compile(r"^(%s)(-meta)?-(\d{8})$" % re.escape(group))
-    dated = sorted({rx.match(t).group(3) for t in all_tags if rx.match(t)}, reverse=True)
+    rx_new = re.compile(r"^(%s)(-meta)?-(\d{8}-\d{4})$" % re.escape(group))
+    rx_old = re.compile(r"^(%s)(-meta)?-(\d{8})$" % re.escape(group))
+    dated = sorted({rx_new.match(t).group(3) for t in all_tags if rx_new.match(t)},
+                   reverse=True)
     stale = set(dated[keep:])
     return sorted(t for t in all_tags
-                  if (m := rx.match(t)) and m.group(3) in stale)
+                  if (m := rx_new.match(t)) and m.group(3) in stale
+                  or rx_old.match(t))
+
+
+def manifest_size(tok, repo_path, ref):
+    """镜像压缩体积（registry 权威口径）：manifest（含 index 展开子清单）
+    config+layers 尺寸求和（字节）。用于构建期采集体积 → pool-stats.json。"""
+    man = _http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
+    total = 0
+    children = man.get("manifests") or []
+    if children:
+        for c in children:
+            total += c.get("size", 0)  # index 条目自身尺寸
+            sub = _http_json(GHCR_BASE + "/v2/%s/manifests/%s"
+                             % (repo_path, c["digest"]), tok)
+            total += sum(l.get("size", 0) for l in sub.get("layers", []))
+            total += sub.get("config", {}).get("size", 0)
+    else:
+        total = sum(l.get("size", 0) for l in man.get("layers", []))
+        if man.get("config", {}).get("size"):
+            total += man["config"]["size"]
+    return total
 
 
 def sync_stable(ctr_enc_fn, image, stable, user=None):

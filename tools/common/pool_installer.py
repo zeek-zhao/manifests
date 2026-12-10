@@ -244,11 +244,27 @@ def snapshot_active_buckets(snapshot_path):
     return sorted(buckets), retired
 
 
-def snapshot_group_menu(snapshot_path):
+def load_pool_stats(stats_path):
+    """v2-B：读 pool-stats.json（构建期体积采集）→ {组: size_mb}；不可读 → {}。"""
+    import json
+    from pathlib import Path as _Path
+    try:
+        data = json.loads(_Path(stats_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for g, v in (data or {}).items():
+        if isinstance(v, dict) and isinstance(v.get("size_mb"), (int, float)):
+            out[g] = float(v["size_mb"])
+    return out
+
+
+def snapshot_group_menu(snapshot_path, stats_path=None):
     """B10/[4/5]：从快照派生选组菜单数据。
 
-    返回 {group: {"repos": 仓数, "size_mb": 估算体积, "private": 含私有仓数}}。
-    体积来自「仓库大小(MB)」求和；deferred 仓按 0 计（体积未知，不编造）。
+    返回 {group: {"repos": 仓数, "size_mb": 体积, "private": 含私有仓数}}。
+    v2-B：体积 = pool-stats.json（构建期 ghcr 实测压缩口径）；未重建桶沿用旧数据；
+    无数据 → 0.0（菜单层显示「未知」，不编造）。
     快照不可读 → {}（installer 回退只显示仓数）。
 
     B17/D4：菜单只展示「可还原」的组——退役组（config.retired_images，如
@@ -264,6 +280,7 @@ def snapshot_group_menu(snapshot_path):
         data = json.loads(_Path(snapshot_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    stats = load_pool_stats(stats_path) if stats_path else {}
     buckets = {}
     for r in data.get("repositories", []):
         img = str(r.get("image") or "").strip()
@@ -278,12 +295,10 @@ def snapshot_group_menu(snapshot_path):
         if not g or g in retired:
             continue
         private = str(r.get("仓库属性", "")).strip() == "private"
-        item = menu.setdefault(g, {"repos": 0, "size_mb": 0.0, "private": 0})
+        item = menu.setdefault(g, {"repos": 0, "size_mb": stats.get(g, 0.0), "private": 0})
         item["repos"] += 1
         if private:
             item["private"] += 1
-        # B20/R15：仓库大小(MB) 列已退役，体积不再从此处累加（构建期实测）。
-        item["size_mb"] = 0.0
     return menu
 
 

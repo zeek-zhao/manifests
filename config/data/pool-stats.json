@@ -1,0 +1,72 @@
+{
+  "embedded": {
+    "size_bytes": 52013167,
+    "size_mb": 49.6,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "linux": {
+    "size_bytes": 617856881,
+    "size_mb": 589.2,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "log": {
+    "size_bytes": 204275418,
+    "size_mb": 194.8,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "openharmony": {
+    "size_bytes": 1148997890,
+    "size_mb": 1095.8,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "other": {
+    "size_bytes": 61754138,
+    "size_mb": 58.9,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "private": {
+    "size_bytes": 755666011,
+    "size_mb": 720.7,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "qt": {
+    "size_bytes": 846221939,
+    "size_mb": 807.0,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "rk-bsp": {
+    "size_bytes": 3532297892,
+    "size_mb": 3368.7,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "rk-docs": {
+    "size_bytes": 2197060835,
+    "size_mb": 2095.3,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "robot-auto": {
+    "size_bytes": 4141469705,
+    "size_mb": 3949.6,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "robot-ros": {
+    "size_bytes": 332335399,
+    "size_mb": 316.9,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "tools": {
+    "size_bytes": 226068151,
+    "size_mb": 215.6,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "vue": {
+    "size_bytes": 400641302,
+    "size_mb": 382.1,
+    "updated": "2026-12-10T16:31:09Z"
+  },
+  "zeek": {
+    "size_bytes": 264380812,
+    "size_mb": 252.1,
+    "updated": "2026-12-10T16:31:09Z"
+  }
+}

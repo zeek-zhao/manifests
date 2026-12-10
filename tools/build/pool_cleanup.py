@@ -107,9 +107,9 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
     api = "https://api.github.com"
     headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
     # F-85：前缀匹配会误伤现役桶（retired 含 rk/robot 时 startswith 命中 rk-bsp/robot-auto），
-    # 改为全名语义：<name>、<name>-meta、<name>-<YYYYMMDD>、<name>-meta-<YYYYMMDD>。
+    # 改为全名语义：<name>、<name>-meta、<name>[-meta]-<YYYYMMDD[-HHMM]>（v2 分钟级）。
     import re as _re
-    pats = [_re.compile(_re.escape(n) + r"(?:-meta)?(?:-\d{8})?$") for n in names]
+    pats = [_re.compile(_re.escape(n) + r"(?:-meta)?(?:-\d{8}(?:-\d{4})?)?$") for n in names]
     versions, page = [], 1
     while True:
         req = urllib.request.Request(

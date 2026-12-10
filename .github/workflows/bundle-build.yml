@@ -111,28 +111,38 @@ jobs:
         with:
           go-version: "1.22"                   # meta 阶段 genpayload go run
 
-      - name: 构建 + 发布（private 桶 jwe.pub 加密，public 桶直发）
+      - name: 构建 + 发布（private 桶 jwe.pub 加密，public 桶直发；v2 分钟级 tag）
         run: |
-          TAG=$(date -u +%Y%m%d)
+          TAG=$(date -u +%Y%m%d-%H%M)
           ADDR=/run/containerd/containerd.sock
           ENC=/tmp/pool-ci-bin/ctr-enc
           # genpayload_ci.go：genpayload 单文件随附到 imgcrypt 树（GENPAYLOAD_DIR 约定，
           # go run 借树内 go.mod 解析 imgcrypt/typeurl 依赖）
           cp tools/build/pool-tools/genpayload/main.go "$GENPAYLOAD_DIR/genpayload_ci.go"
           TAGS_FILE=/tmp/published-tags.txt; : > "$TAGS_FILE"
+          SIZES_FILE=/tmp/pool-sizes.txt; : > "$SIZES_FILE"
           for img in ${IMAGES//,/ }; do
             # fetch,build,encrypt,push,meta 必须同一进程（fetch 记录的 sha256 在
             # entries 内存对象里传递，分次调用会丢——run 48121903563/48123941428 实证）
             python3 tools/build/pool_build.py --stage all --image "$img" \
               --tag "$TAG" --ctx out/pool --snapshot "$SNAPSHOT" \
-              --ctr-enc "$ENC" --address "$ADDR"
+              --ctr-enc "$ENC" --address "$ADDR" | tee "/tmp/build-$img.log"
             python3 tools/build/pool_scan.py --ctx "out/pool/$img" --snapshot "$SNAPSHOT"
             python3 tools/build/pool_cleanup.py after-build --image "$img"
+            # v2-B：SIZE_OK <组> <字节>（stage_push 推送后实测压缩体积）→ stats job 落 pool-stats.json
+            grep -o "SIZE_OK .*" "/tmp/build-$img.log" | tail -1 >> "$SIZES_FILE" || true
             echo "$img" >> "$TAGS_FILE"
             echo "$img-$TAG" >> "$TAGS_FILE"
             echo "$img-meta-$TAG" >> "$TAGS_FILE"
           done
           echo "PUBLISHED_TAGS_FILE=$TAGS_FILE" >> "$GITHUB_ENV"
+
+      - name: 上传构建体积（v2-B：stats job 合并入 config/data/pool-stats.json）
+        uses: actions/upload-artifact@v4
+        with:
+          name: pool-sizes
+          path: /tmp/pool-sizes.txt
+          retention-days: 7
 
       - name: 发布后校验（防漂移）
         run: |
@@ -164,24 +174,24 @@ jobs:
             echo "::warning::未配置 secret JWE_PRIVATE_PEM_B64，跳过 private 解密校验"
           fi
 
-      - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK；加密桶需私钥）
+      - name: 还原校验（public 桶逐个匿名拉取稳定 tag，全量对账 RESTORE_OK；加密桶需私钥）
         env:
           RESTORE_IMAGES: ${{ inputs.build_images || 'embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek' }}
           ENCRYPTED_IMAGES: "private"
         run: |
-          TAG=$(date -u +%Y%m%d)
+          # v2：默认校验稳定 tag（=最新）；分钟级 tag 由 build-push 步骤本身保证
           for img in ${RESTORE_IMAGES//,/ }; do
             EXTRA=""
             case ",$ENCRYPTED_IMAGES," in
               *",$img,"*)
                 if [ "$KEY_SET" = "1" ]; then
-                  EXTRA="--meta ghcr.io/${{ github.repository_owner }}/manifests:$img-meta-$TAG --key /tmp/jwe.key"
+                  EXTRA="--meta ghcr.io/${{ github.repository_owner }}/manifests:$img-meta --key /tmp/jwe.key"
                 else
                   echo "::warning::$img 为加密桶且无私钥，跳过还原校验"; continue
                 fi ;;
             esac
             PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
-              --image "ghcr.io/${{ github.repository_owner }}/manifests:$img-$TAG" \
+              --image "ghcr.io/${{ github.repository_owner }}/manifests:$img" \
               $EXTRA \
               --decoder /tmp/pool-ci-bin/ctd-decoder --out "restore/$img" --fresh
           done
@@ -189,9 +199,43 @@ jobs:
       - name: 解密校验（private 专项对账，需私钥；未配置则跳过）
         if: env.KEY_SET == '1'
         run: |
-          TAG=$(date -u +%Y%m%d)
           PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
-            --image "ghcr.io/${{ github.repository_owner }}/manifests:private-$TAG" \
-            --meta "ghcr.io/${{ github.repository_owner }}/manifests:private-meta-$TAG" \
+            --image "ghcr.io/${{ github.repository_owner }}/manifests:private" \
+            --meta "ghcr.io/${{ github.repository_owner }}/manifests:private-meta" \
             --key /tmp/jwe.key \
             --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/private --fresh
+
+  # v2 方案 B：合并构建期体积 → config/data/pool-stats.json 并提交回 main
+  # （未重建桶沿用旧数据；installer 菜单读本文件显示体积，离线 kit 同步携带）。
+  stats:
+    needs: build-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下载构建体积
+        uses: actions/download-artifact@v4
+        with:
+          name: pool-sizes
+          path: /tmp
+      - name: 合并 pool-stats.json
+        run: |
+          python3 tools/generate/pool_stats_merge.py /tmp/pool-sizes.txt \
+            config/data/pool-stats.json
+      - name: 提交回 main（身份=zeek.zhao，仓库局部配置）
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          set -euxo pipefail
+          git config user.name "zeek.zhao"
+          git config user.email "zeek.zhao@foxmail.com"
+          git add config/data/pool-stats.json
+          if git diff --cached --quiet; then
+            echo "POOL_STATS_UNCHANGED：体积无变化，跳过提交"
+            exit 0
+          fi
+          git commit -qm "ci(pool-stats): 构建期体积采集落盘（bundle-build stats job）"
+          git push "https://x-access-token:${GH_PAT}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:main"

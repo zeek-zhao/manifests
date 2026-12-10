@@ -105,12 +105,19 @@ jobs:
               if str(d) not in sys.path: sys.path.insert(0, str(d))
           import pool_config
           generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle"}
+          # v2-B：pool-stats.json 由 bundle-build stats job 异步提交回 main——workflow_run 触发的
+          # 首轮构建可能尚未合入，缺失仅告警（菜单体积显示「未知」），push(config/**) 触发的
+          # 下一轮即带上。其余文件缺失仍是硬错误。
+          optional = {"pool-stats.json"}
           data_dir = Path(pool_config.SNAPSHOT).parent
           for name in pool_config.kit_files():
               if name in generated:
                   continue
               src = next(Path("tools").rglob(name), None) or (data_dir / name)
               if not src or not src.exists():
+                  if name in optional:
+                      print("警告: %s 尚未生成（本轮 kit 无体积数据，菜单显示未知）" % name)
+                      continue
                   raise SystemExit("kit 源文件未找到: %s" % name)
               shutil.copy(str(src), str(Path("kit") / name))
           shutil.copy("/tmp/imgcrypt-out/ctd-decoder", "kit/ctd-decoder")

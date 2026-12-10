@@ -126,6 +126,8 @@ def _tag_to_image(tag):
     if not t:
         return ""
     t = re.sub(r"-ci(?:[0-9a-f]{7}|\d+)-\d+$", "", t)  # B16 ci<sha7>-<runid> 与 e2e 贯通回填 ci<run6>-<日期>（F-76）
+    t = re.sub(r"-meta-\d{8}-\d{4}$", "", t)  # v2 分钟级 meta tag
+    t = re.sub(r"-\d{8}-\d{4}$", "", t)       # v2 分钟级 tag
     t = re.sub(r"-meta-\d{8}$", "", t)
     t = re.sub(r"-\d{8}$", "", t)
     t = re.sub(r"-meta$", "", t)

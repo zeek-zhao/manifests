@@ -143,10 +143,10 @@ write_restore_env() {  # $1=env 输出绝对路径；依赖 GROUP_CSV/MIRROR_ROO
 # 用法: bash pool-tools/restore-run.sh $1
 # 批量还原：把 POOL_GROUPS 改成逗号分隔的桶名（留空=快照全部活跃桶语义不支持，须显式列出）
 POOL_GROUPS="$GROUP_CSV"
-POOL_TAG="${DATE_TAG:-}"            # 留空=当日 tag
+POOL_TAG="${DATE_TAG:-}"            # 留空=稳定 tag（=最新）；可填分钟 tag（<桶>-<YYYYMMDD-HHMM>）做时间点还原
 POOL_LANDING="$MIRROR_ROOT_ABS"
 POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
-POOL_GHCR_BASE="${GHCR_BASE:-}"
+POOL_GHCR_BASE="${GHCR_BASE:-}"     # 留空=自动探测直连/代理；镜像站代理填 https://<host>（须代理 ghcr 包 API）
 POOL_JOBS="$JOBS"
 ENVEOF
 }
@@ -336,7 +336,15 @@ fi
 
 pick=""
 if [ -n "$MIRROR" ]; then
-  echo "已用 --registry-base/--mirror 指定镜像源: $MIRROR"
+  # v2-D：显式指定的镜像源必须先探测可用（真实 token/manifest 链路），不可用即明确报错
+  # ——曾实证 docker.1ms.run 等站不代理 ghcr 包 API，盲用会以 rc=5「镜像缺失」误导排查。
+  if probe "$MIRROR"; then
+    echo "已用 --registry-base/--mirror 指定镜像源: $MIRROR（探测可用）"
+  else
+    echo "错误: 指定的镜像源 $MIRROR 探测不可用（/v2/ 无 200/401）——该站可能不代理 ghcr 包 API" >&2
+    echo "处置: 改用 POOL_GHCR_BASE 留空（自动探测直连/代理），或换 ghcr 可用代理（如 ghcr.nju.edu.cn）" >&2
+    exit 5
+  fi
 elif probe ""; then
   echo "探测: ghcr.io 直连可用 —— 自动选择直连（无需输入任何 URL）"
   pick=0
@@ -361,7 +369,8 @@ else
   fi
 fi
 if [ "$pick" = 0 ]; then
-  [ -z "$MIRROR" ] && MIRROR=""
+  # v2-D：直连模式下清掉残留 MIRROR（此前 --mirror ghcr.io 会被误当代理前缀续传）
+  MIRROR=""
   echo "当前模式: 直连 ghcr.io"
 else
   MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"
@@ -594,12 +603,20 @@ MENU_TSV="$TOOLS_DIR/.menu.tsv"; : > "$MENU_TSV"
 if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
 import sys
 from pool_installer import snapshot_group_menu
-menu = snapshot_group_menu(sys.argv[1])
+# v2-B：体积来源 pool-stats.json（kit 内优先，仓库内兜底；缺失→0.0→菜单显示未知）
+STATS=""
+for cand in (sys.argv[3], sys.argv[1].replace(
+        "manifests-excel-snapshot.json", "pool-stats.json")):
+    import os
+    if cand and os.path.isfile(cand):
+        STATS = cand
+        break
+menu = snapshot_group_menu(sys.argv[1], STATS)
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     for g in sorted(menu):
         m = menu[g]
         f.write("%s\t%d\t%.1f\t%d\n" % (g, m["repos"], m["size_mb"], m["private"]))
-' "$SNAPSHOT_JSON" "$MENU_TSV" 2>/dev/null && [ -s "$MENU_TSV" ]; then
+' "$SNAPSHOT_JSON" "$MENU_TSV" "$TOOLS_DIR/pool-stats.json" 2>/dev/null && [ -s "$MENU_TSV" ]; then
   :  # B18：菜单即清单，POOL_GROUPS 从 TSV 首列派生（下方统一取）
 else
   # 快照不可读回退 config.yaml lists.groups（B18/P1-3 起已与 retired_images 对齐）
@@ -672,7 +689,9 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
   if [ -n "$_mline" ]; then
     IFS=$'\t' read -r _mg _mc _ms _mp <<< "$_mline"
     _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
-    printf '%d) %-16s %4s 仓  %8s MB  %s\n' "$IDX" "$g" "$_mc" "$_ms" "$_priv"
+    # v2-B：体积 0.0=无构建期实测数据 → 显示「未知」而非编造的 0.0 MB
+    _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms"
+    printf '%d) %-16s %4s 仓  %8s    %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_priv"
   elif [ "${GROUP_COUNTS[$g]}" = 0 ]; then
     echo "$IDX) $g（0 仓，清单获取失败）"
   else
@@ -692,7 +711,8 @@ else
     while IFS=$'\t' read -r _mg _mc _ms _mp; do
       _IDX=$((_IDX+1))
       _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
-      printf '%d) %-16s %4s 仓  %8s MB  %s\n' "$_IDX" "$_mg" "$_mc" "$_ms" "$_priv"
+      _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms MB"
+      printf '%d) %-16s %4s 仓  %8s    %s\n' "$_IDX" "$_mg" "$_mc" "$_mdisp" "$_priv"
     done < "$MENU_TSV"
   elif [ -s "$TOOLS_DIR/.groups.txt" ]; then
     while read -r _mg; do
@@ -756,16 +776,47 @@ else
 fi
 
 # ---- TSK-20261210-010：--configure-only——先配置后执行之阶段一（零下载，只写 pool-restore.env）----
-# 用户工作流：① 本模式生成配置（不还原任何内容）→ ② 手工编辑 env 的 POOL_GROUPS 等参数 →
-# ③ restore-run.sh <env> 批量执行。私钥不在此询问（只透传 --key-dir 探测结果，执行期 restore-run→
-# installer --yes 自会按 rc=6 阻断口径校验）。
+# 用户工作流（v2 两步）：① 本模式生成配置（不还原任何内容）→ ② restore-run.sh <env> 执行。
+# v2-C：所选桶含加密仓时在配置期即询问 JWE 私钥（交互终端；空输入=留空并警告执行期 rc=6 阻断）。
 if [ "$CONFIG_ONLY" = 1 ]; then
   _KEYF=""
   for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }; done
   [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
+  # 加密仓检测：所选桶清单（.list-<g>.txt）含「/ 加密」行即需私钥；清单缺失时从快照派生
+  _need_key=0
+  for _g in "${SELECTED[@]}"; do
+    if [ -f "$TOOLS_DIR/.list-$_g.txt" ] && grep -q "/ 加密" "$TOOLS_DIR/.list-$_g.txt"; then _need_key=1; break; fi
+  done
+  if [ "$_need_key" = 0 ] && [ -f "$SNAPSHOT_JSON" ]; then
+    _encgroups=$(PYTHONPATH="$_PYPATH" python3 -c '
+import sys
+from pool_installer import snapshot_group_listing
+sel = set((sys.argv[2] or "").split(","))
+enc = [g for g in sorted(sel) if any("/ 加密" in r for r in snapshot_group_listing(sys.argv[1], g))]
+print(",".join(enc))
+' "$SNAPSHOT_JSON" "$(IFS=,; echo "${SELECTED[*]}")" 2>/dev/null || true)
+    [ -n "$_encgroups" ] && _need_key=1
+  fi
+  if [ "$_need_key" = 1 ] && [ -z "$_KEYF" ]; then
+    if [ -t 0 ]; then
+      echo "所选桶含加密仓（private）——还原需 JWE 私钥（jwe.key/key.txt 所在目录）"
+      while :; do
+        ask "私钥目录（回车跳过=执行期将以 rc=6 阻断）: " _keyin
+        [ -n "$_keyin" ] || break
+        _kf=$(key_dir_probe "$_keyin" || true)
+        if [ -n "$_kf" ]; then
+          if check_key_pair "$_kf"; then _KEYF="$_kf/jwe.key"; [ -f "$_kf/key.txt" ] && _KEYF="$_kf/key.txt"; break; fi
+          echo "私钥与公钥不匹配或无法解析，请重新输入"; continue
+        fi
+        echo "该目录未找到 jwe.key / key.txt，请重新输入"
+      done
+    else
+      echo "警告: 非交互配置且所选桶含加密仓、未提供 --key-dir——POOL_KEY_DIR 留空，执行期将以 rc=6 阻断（用 --key-dir <目录> 预置）" >&2
+    fi
+  fi
   write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
   echo "== 配置已生成（configure-only，零下载未还原）: $MIRROR_ROOT_ABS/pool-restore.env =="
-  echo "下一步: 编辑 POOL_GROUPS 为目标桶清单后执行: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env"
+  echo "下一步（两步工作流）: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env"
   exit 0
 fi
 

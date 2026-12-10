@@ -2242,6 +2242,10 @@
     "quickstart_self_repo": "zeek-zhao/docker-sample.git",
     "retired_images": [
       "mirror-vue",
+      "esp",
+      "raspberrypi",
+      "rk",
+      "robot",
       "smoke",
       "ai",
       "app",
