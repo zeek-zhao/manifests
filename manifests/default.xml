@@ -4,7 +4,6 @@
     <include name="manifests/include/group-esp.xml" />
     <include name="manifests/include/group-linux.xml" />
     <include name="manifests/include/group-log.xml" />
-    <include name="manifests/include/group-mirror-vue.xml" />
     <include name="manifests/include/group-openharmony.xml" />
     <include name="manifests/include/group-other.xml" />
     <include name="manifests/include/group-private.xml" />

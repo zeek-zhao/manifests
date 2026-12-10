@@ -4,8 +4,8 @@
 #   build 组（ubuntu-latest 托管 runner）：按 build_images（默认同上 6 桶）逐桶
 #         scan→encrypt→push→meta。ctr-enc/ctd-decoder/静态 ctr 由 tools/ci/setup-imgcrypt.sh
 #         随任务编译供给；containerd 用 runner 自带 docker 的 /run/containerd/containerd.sock。
-#         public 桶（tools）明文直发；private 桶（mirror-vue）用仓库内 config/keys/jwe.pub 加密。
-#   verify（restore 校验）：ctd-decoder 还原 tools 全对账；mirror-vue 解密还原需 secret
+#         public 桶（tools）明文直发；private 桶加密（config/keys/jwe.pub）。B12 mirror-vue 例外桶已退役（私有仓只留 private）。
+#   verify（restore 校验）：ctd-decoder 还原 tools 全对账；private 解密还原需 secret
 #         JWE_PRIVATE_PEM_B64（PKCS8 私钥 base64，未配置则跳过解密校验并提示）。
 #   说明：sync 组（选择单位）≠ 打包桶（image 维度）。骨架跑通后扩全量只改两组默认值。
 name: bundle-build
@@ -17,13 +17,13 @@ on:
         default: "ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
       build_images:
         description: "打包 image 桶（逗号分隔）"
-        default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
+        default: "tools,private,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
   schedule:
     - cron: "0 3 * * 1"  # 每周一 11:00 北京时间
   workflow_call:
     inputs:
       sync_groups: { type: string, default: "ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
-      build_images: { type: string, default: "tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
+      build_images: { type: string, default: "tools,private,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
 
 permissions:
   contents: read
@@ -153,13 +153,13 @@ jobs:
             echo "KEY_SET=1" >> "$GITHUB_ENV"
           else
             echo "KEY_SET=" >> "$GITHUB_ENV"
-            echo "::warning::未配置 secret JWE_PRIVATE_PEM_B64，跳过 mirror-vue 解密校验"
+            echo "::warning::未配置 secret JWE_PRIVATE_PEM_B64，跳过 private 解密校验"
           fi
 
       - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK；加密桶需私钥）
         env:
           RESTORE_IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
-          ENCRYPTED_IMAGES: "mirror-vue,private"
+          ENCRYPTED_IMAGES: "private"
         run: |
           TAG=$(date -u +%Y%m%d)
           for img in ${RESTORE_IMAGES//,/ }; do
@@ -178,12 +178,12 @@ jobs:
               --decoder /tmp/pool-ci-bin/ctd-decoder --out "restore/$img" --fresh
           done
 
-      - name: 解密校验（mirror-vue 专项对账，需私钥；未配置则跳过）
+      - name: 解密校验（private 专项对账，需私钥；未配置则跳过）
         if: env.KEY_SET == '1'
         run: |
           TAG=$(date -u +%Y%m%d)
           PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
-            --image "ghcr.io/${{ github.repository_owner }}/manifests:mirror-vue-$TAG" \
+            --image "ghcr.io/${{ github.repository_owner }}/manifests:private-$TAG" \
             --meta "ghcr.io/${{ github.repository_owner }}/manifests:mirror-vue-meta-$TAG" \
             --key /tmp/jwe.key \
             --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/mirror-vue --fresh

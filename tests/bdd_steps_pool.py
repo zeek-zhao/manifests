@@ -1903,7 +1903,7 @@ def then_default_includes(ctx):
     gincs = [x for x in incs if x.startswith("manifests/include/group-")]
     inc_dir = default.parent / "include"
     all_groups = sorted(p.name for p in inc_dir.glob("group-*.xml")) if inc_dir.exists() else []
-    assert len(gincs) == len(all_groups) and len(gincs) >= 15, (len(gincs), len(all_groups))
+    assert len(gincs) == len(all_groups) and len(gincs) >= 14, (len(gincs), len(all_groups))
     assert set(gincs) == set("manifests/include/" + g for g in all_groups), "include 未覆盖全部 group 分片"
 
 
@@ -3633,7 +3633,7 @@ def then_b14_jwe(ctx):
     # 构建侧：私钥仅以 secret 运行时注入（不落仓），加密校验在 build-push 内执行
     assert "$JWE_PRIVATE_PEM_B64" in gp, "B14/P0-5：bundle-build 未接 jwe 私钥 secret"
     assert "chmod 600" in gp, "B14/P0-5：jwe 私钥落盘未收敛权限"
-    assert "mirror-vue" in gp and ("解密" in gp or "decrypt" in gp.lower()), "B14/P0-5：私钥镜像解密校验缺失"
+    assert "private" in gp and ("解密" in gp or "decrypt" in gp.lower()), "B14/P0-5：私钥镜像解密校验缺失"
     # 还原侧：私有仓巡检用 secret 挂载的临时私钥 + --check-key，不入 CI 日志/产物
     assert "TEST_JWE_KEY" in rs, "B14/P0-5：restore 巡检缺临时私钥挂载"
     assert "--check-key" in rs, "B14/P0-5：restore 巡检缺私钥可用性校验"

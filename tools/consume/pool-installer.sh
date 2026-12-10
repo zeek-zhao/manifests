@@ -49,6 +49,9 @@ if [ -n "${POOL_PROXIES:-}" ]; then
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
 MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools"
+# PLN-20261210-001 后续：TOOLS_DIR 绝对化——REPO_URL=file://$TOOLS_DIR/repo-mirror.git 会写进
+# repo-env.sh/checkout.sh 供新 shell 使用，相对路径换 cwd 即断（用户实测 file://./pool-tools 失败）
+TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"
 PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
 JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
 # B4：dry-run / plan-only 相关状态（计划阶段零下载）

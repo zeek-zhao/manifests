@@ -1207,7 +1207,7 @@
       "purpose": "GQA（Gin-Quasar Admin）二开的企业全栈权限管理系统主干",
       "标签分类": "企业级项目",
       "note": "保留",
-      "image": "mirror-vue"
+      "image": "private"
     },
     {
       "name": "zeek-zhao/fron-backframe-refactor.git",
@@ -1224,7 +1224,7 @@
       "purpose": "fron-backframe 的可持续重构工程",
       "标签分类": "企业级项目",
       "note": "保留",
-      "image": "mirror-vue"
+      "image": "private"
     },
     {
       "name": "zeek-zhao/FlexDev-Ent.git",

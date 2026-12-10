@@ -102,7 +102,7 @@ def _render_default_xml(groups: list, fetch: str, fetch_map: dict = None) -> str
     """default.xml：四原名 remote 内联（N5：默认各平台 https，offline 时本地池）+ 只 include 选中组。"""
     fm = fetch_map or {n: fetch for n in REMOTE_NAMES}
     lines = [XML_DECL,
-             "<!-- 本地清单仓（B10/N5）：repo init -u file://<landing>/manifest 可用；remote 默认 https 源，离线加速走 repo --reference=<landing> -->",
+             "<!-- 本地清单仓（B10/N5）：repo init -u file://<landing>/manifest 可用；remote 默认 https 源，离线加速走 repo 加 reference=landing 参数 -->",
              "<manifest>"]
     for name in REMOTE_NAMES:
         lines.append('    <remote name="%s" fetch="%s" />' % (name, fm[name]))

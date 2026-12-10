@@ -53,7 +53,6 @@ lists:
     - esp
     - linux
     - log
-    - mirror-vue                    # B12 例外桶（fron-backframe×2 加密）；活跃桶集合=快照 image−retired 应为 14，此前漏列致安装器无选择路径
     - openharmony
     - other                         # B7-2/D4：公开无 topic 兜底镜像/组
     - private
@@ -75,6 +74,7 @@ lists:
   # verify-images 的 DRIFT 判定须忽略这些镜像的遗留 tag，避免 O6 死锁（smoke 遗留 tag
   # 被判"矩阵外漂移"→ CI 红→ other/private 永不发布）。新增下线桶在此登记即可。
   retired_images:
+    - mirror-vue     # B12 加密试点退役（用户裁定 20261210：私有仓只能在 private 桶；fron-backframe×2 并入 private）
     - smoke
     - ai          # B16 桶重组退役：owner=zeek-zhao 公开仓并入 zeek 桶（TSK-20261206-035 MS-3）
     - app
