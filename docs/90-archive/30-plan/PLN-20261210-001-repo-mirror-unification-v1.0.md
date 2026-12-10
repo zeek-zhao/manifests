@@ -28,7 +28,7 @@
 ### 3.1 有网建镜像（-g 分组过滤，repo 原生）
 ```bash
 repo init -u https://github.com/zeek-zhao/manifests.git -b main \
-           -m manifests/default.xml -g tools --mirror=true
+           -m manifests/default.xml -g tools --mirror
 repo sync -c -j8        # → <目录>/<owner>/<repo>.git 裸仓
 ```
 
@@ -56,7 +56,7 @@ export MANIFESTS_GIT_DIR=/opt/manifests-git/manifests.git
 source /opt/pool-kit/pool-env.sh     # REPO_URL=file://$MANIFESTS_GIT_DIR、REPO_REV=main
 python3 pool_restore.py --group tools --landing-root /mirror-tools
 repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml \
-           -g tools --mirror=true --reference=/mirror-tools --no-clone-bundle
+           -g tools --mirror --reference=/mirror-tools --no-clone-bundle
 repo sync -c -j8                     # 全程零网络
 ```
 

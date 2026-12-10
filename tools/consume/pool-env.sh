@@ -22,4 +22,4 @@ if [ ! -d "$MANIFESTS_GIT_DIR" ]; then
 else
   echo "OK: 清单仓 $MANIFESTS_GIT_DIR（$(git -C "$MANIFESTS_GIT_DIR" log -1 --format='%h %s' 2>/dev/null || echo '不可读')）"
 fi
-echo "用法: repo init -u file://\$MANIFESTS_GIT_DIR -m manifests/default.xml -b \$REPO_REV -g <组> [--reference=<镜像根>] [--mirror=true]"
+echo "用法: repo init -u file://\$MANIFESTS_GIT_DIR -m manifests/default.xml -b \$REPO_REV -g <组> [--reference=<镜像根>] [--mirror]"

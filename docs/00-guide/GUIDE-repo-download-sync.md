@@ -75,8 +75,8 @@ repo sync -c -j30 sample/docker-sample  # 只同步指定项目
 目录 A 即镜像：裸仓真身落 `<A>/<owner>/<repo>.git`（与一键还原落位布局完全一致），消费可直接 `--reference=A`。
 
 ```bash
-repo init -u https://github.com/zeek-zhao/manifests.git -b main   -m manifests/default.xml -g tools --mirror=true   # ① 确认 manifest（-g 组过滤）
-repo init --mirror=true                             # ② 切换为镜像模式
+repo init -u https://github.com/zeek-zhao/manifests.git -b main   -m manifests/default.xml -g tools --mirror   # ① 确认 manifest（-g 组过滤）
+repo init --mirror                             # ② 切换为镜像模式
 repo sync -c -j8                                    # ③ 同步 → ./<owner>/<repo>.git 裸仓
 ```
 
