@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- 本地 mirror remote（B10/P1-2）：四原名，fetch 绝对路径由生成时注入，非 remote="pool" -->
-<manifest>
-    <remote name="github_https" fetch="file://<mirror-root>/" />
-    <remote name="gitee_https" fetch="file://<mirror-root>/" />
-    <remote name="gitlab_https" fetch="file://<mirror-root>/" />
-    <remote name="yoctoproject_https" fetch="file://<mirror-root>/" />
-    <default remote="github_https" sync-j="4" />
-</manifest>
