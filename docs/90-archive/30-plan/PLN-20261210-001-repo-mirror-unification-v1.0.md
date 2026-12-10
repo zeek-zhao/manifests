@@ -3,11 +3,11 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | PLN-20261210-001 |
-| 版本 | v1.0 |
+| 版本 | v1.1 |
 | 日期 | 2026-12-10 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao（待审） |
-| 状态 | 草稿（待用户批准开工） |
+| 状态 | 生效（已实施并验证） |
 
 ## 1. 背景
 
@@ -127,3 +127,4 @@ repo sync -c -j8                     # 全程零网络
 | 版本 | 日期 | 说明 |
 |---|---|---|
 | v1.0 | 2026-12-10 | 首版（汇总三轮方案讨论 v1→v3 与执行计划终稿） |
+| v1.1 | 2026-12-10 | 实施完成：用户批准（开工+删 .repo-mirror+TC6b 不做）。落地 commit 48d2fa1/d5325c8/d733253/4f596b6/8833e9f/a178607。验证门全过：BDD 242 OK；CI checks/kit-image/consumer-kit 全绿；TC13b/c 实链（manifests-git 镜像→repo init -g tools --mirror→零网络 sync）；TC5 真实 ghcr 还原（tools 4 仓，顶层布局）；消费 --reference 借用成立（alternates 命中还原产物）；TC10 枚举 100 tags；TC11 kit_pull --digest OK。实施新增发现并修复：①repo <include> 相对清单仓根解析——default.xml include 需 manifests/ 前缀（存量 bug，远端 init 此前从未跑通）；②repo --mirror 为无值 flag；③还原落位 projects/ 前缀与 --reference 不匹配——改顶层 <owner>/<repo>.git 并补 <rel>.git 兼容符号链接（repo 解析 reference/<name>.git 双 .git 路径）|
