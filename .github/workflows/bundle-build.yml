@@ -48,6 +48,7 @@ jobs:
           curl -fsSL https://mirrors.tuna.tsinghua.edu.cn/git/git-repo -o /usr/local/bin/repo
           chmod +x /usr/local/bin/repo
           repo --version
+          pip install -q openpyxl   # --excel 生成快照依赖（runner 无 python3-openpyxl）
 
       - name: 生成构建矩阵
         run: |
