@@ -161,9 +161,9 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
                                                    decoder=decoder, work=str(work),
                                                    out_dir=str(landing))
         if tar_p is None:
-            # 增量命中（M32）：本地 projects/<rel> HEAD 与池清单一致属正常跳过
+            # 增量命中（M32）：本地顶层 <rel> HEAD 与池清单一致属正常跳过
             # （SC-R11-3 幂等第二次运行即走此分支）；仅首跑（landing 为空）却 SKIP 才算失败。
-            incr = (landing / "projects" / _pr._proj_rel(entry)).exists()
+            incr = (landing / _pr._proj_rel(entry)).exists()
             gates.append(_gate("G1 层拉取与落位", incr,
                                "SKIP_RESTORE 命中（增量跳过：本地 HEAD 与池清单一致）" if incr
                                else "首跑不应 SKIP_RESTORE（落位目录应为空）"))
@@ -173,9 +173,9 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         if keep.parent and not keep.exists():
             keep.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(tar_p, keep)
-        # 落位目录须与生产布局一致（M33/B10）：<landing>/projects/<owner/repo.git>——
-        # SKIP_RESTORE 增量判据即 out_dir/projects/<_proj_rel> 的 HEAD 对账（pool_restore:440）。
-        dest = landing / "projects" / _pr._proj_rel(entry)
+        # 落位目录须与生产布局一致（PLN-20261210-001）：<landing>/<owner/repo.git> 顶层——
+        # SKIP_RESTORE 增量判据即 out_dir/<_proj_rel> 的 HEAD 对账（pool_restore）。
+        dest = landing / _pr._proj_rel(entry)
         proj_root.mkdir(parents=True, exist_ok=True)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():

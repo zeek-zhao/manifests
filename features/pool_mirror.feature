@@ -61,18 +61,18 @@
 @SC-M34-04
 场景: SC-M34-04 离线复用还原产物（--from-restore 移动语义，零 fetch）
 假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
-而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "zeek-zhao/a.git"}] projects 齐
+而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "zeek-zhao/a.git"}] 顶层齐
 当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/m4"
 那么 抛出无异常
 而且 落位后 fetch 计数为 0
 而且 落位目录 "{tmp}/m4/zeek-zhao/a.git" 存在
-而且 落位目录 "{tmp}/restore/projects/zeek-zhao/a.git" 不存在
+而且 落位目录 "{tmp}/restore/zeek-zhao/a.git" 不存在
 而且 落位输出含 "零下载"
 
 @SC-M34-05
 场景: SC-M34-05 离线复用缺仓提示（MIRROR_SKIP，不回源）
 假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m34"
-而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "zeek-zhao/a.git"}] projects 缺
+而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "zeek-zhao/a.git"}] 顶层缺
 当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/m5"
 那么 抛出且信息含 "没有仓库被落位"
 而且 落位输出含 "MIRROR_SKIP"
@@ -98,7 +98,7 @@
   @SC-M35-03
 场景: SC-M35-03 mirror XML 语义 path 且 linkfiles 离线完整保留（BAT=docker-sample）
     假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m35"
-    而且 还原产物目录 pools-manifest 含仓 [{"name": "docker-sample", "head": "{head}", "origin": "zeek-zhao/docker-sample.git", "sem_path": "sample/docker-sample", "branch": "main", "groups": ["smoke"], "linkfiles": [{"src": ".", "dest": "sample/cpp-sample/docker"}, {"src": ".", "dest": "sample/python-sample/docker"}, {"src": ".", "dest": "sample/java-sample/docker"}, {"src": ".", "dest": "sample/go-sample/docker"}]}] projects 齐 语义字段
+    而且 还原产物目录 pools-manifest 含仓 [{"name": "docker-sample", "head": "{head}", "origin": "zeek-zhao/docker-sample.git", "sem_path": "sample/docker-sample", "branch": "main", "groups": ["smoke"], "linkfiles": [{"src": ".", "dest": "sample/cpp-sample/docker"}, {"src": ".", "dest": "sample/python-sample/docker"}, {"src": ".", "dest": "sample/java-sample/docker"}, {"src": ".", "dest": "sample/go-sample/docker"}]}] 顶层齐 语义字段
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm3 --fetch-base file://{tmp}/mm3/"
     那么 落位输出含 "MIRROR_OK"
     并且 落位目录 "{tmp}/mm3/zeek-zhao/docker-sample.git" 存在
@@ -111,7 +111,7 @@
   @SC-M35-04
 场景: SC-M35-04 旧池无语义字段回退纯名兼容
     假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m35"
-    而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "a.git"}] projects 齐 无语义字段 组 "g-old"
+    而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "a.git"}] 顶层齐 无语义字段 组 "g-old"
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm4 --fetch-base file://{tmp}/mm4/"
     那么 落位输出含 "MIRROR_OK"
     并且 pool-manifest.xml 含 path="a"
@@ -122,7 +122,7 @@
   @SC-M35-05
 场景: SC-M35-05 清单 schema 校验拒绝（P1-3）
     假如 本地裸仓库夹具 已提交文件 "s.txt" 内容 "m35"
-    而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "zzz", "path": "pools/g/a.tar"}, {"name": "a", "head": "{head}", "path": "pools/g/a2.tar"}] projects 齐 无语义字段 组 "g-old"
+    而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "zzz", "path": "pools/g/a.tar"}, {"name": "a", "head": "{head}", "path": "pools/g/a2.tar"}] 顶层齐 无语义字段 组 "g-old"
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm5"
     那么 抛出且信息含 "pools-manifest 校验失败"
     并且 抛出且信息含 "40 位十六进制"

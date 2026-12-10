@@ -298,7 +298,7 @@
   @SC-M33-05
   场景: 还原产物 repo mirror 布局
     当 审视还原工具脚本
-    那么 产物落盘为 manifests.git 与 projects/<path>.git（池 tar 解压 repo 布局且无平铺 legacy）
+    那么 产物落盘为 manifests.git 与顶层 <path>.git（池 tar 解压 repo --mirror 原生布局且无平铺 legacy）
     而且 mirror-info.txt 记录选定 URL 分支与 XML
 
   @SC-M33-06

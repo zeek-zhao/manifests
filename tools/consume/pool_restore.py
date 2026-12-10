@@ -333,7 +333,8 @@ _MI_LOCK = threading.Lock()  # mirror-info.txt 多线程追加互斥（M22 并�
 
 
 def _proj_rel(entry):
-    """M33/F-53：entry → repo mirror projects 相对路径（origin=owner/repo.git 优先，退仓名.git）。"""
+    """PLN-20261210-001：entry → repo mirror 顶层相对路径（origin=owner/repo.git 优先，退仓名.git）；
+    repo --mirror 原生落位=顶层 <owner>/<repo>.git（--reference 仅匹配该布局，projects/ 前缀已废弃）。"""
     o = entry.get("origin") or ""
     if o:
         return o
@@ -441,10 +442,10 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
             raise RepoNotInManifest("pools-manifest 中无仓库 %s（可用: %s）"
                                     % (repo, [m.get("name") for m in pools_man["repos"]]))
 
-        # M32 增量更新 + M33 新布局：本地 projects/<rel>.git 的 HEAD 与池清单 entry head 一致
+        # M32 增量更新 + PLN-20261210-001：本地 <rel>.git（顶层）的 HEAD 与池清单 entry head 一致
         # → 跳过下载解密（tar_p=None 信号）；旧池无 head 记录时不增量（全量解压覆盖）
         if out_dir and not fresh:
-            proj_dir = Path(out_dir) / "projects" / _proj_rel(entry)
+            proj_dir = Path(out_dir) / _proj_rel(entry)
             if proj_dir.exists() and entry.get("head"):
                 got = _git_head(proj_dir)
                 if got and got == entry["head"]:
@@ -707,9 +708,9 @@ def _restore_one(args, repo):
             raise last_exc
         if tar_p is None:
             return  # SKIP_RESTORE：增量命中，无需落盘
-        # M33/F-53：repo mirror 布局落盘（projects/<origin>.git，池 tar=mirror bare 本体直接解压；无平铺 legacy）
+        # PLN-20261210-001：repo mirror 原生布局落盘（顶层 <origin>.git，池 tar=mirror bare 本体直接解压）
         rel = _proj_rel(entry)
-        proj_dir = Path(args.out) / "projects" / rel
+        proj_dir = Path(args.out) / rel
         proj_dir.mkdir(parents=True, exist_ok=True)
         # B17/P1-3：解压前水位预检（<1GB 拒该仓）——tar 解压是峰值 I/O，提前拦住
         # 比解到一半 ENOSPC 干净；已落位仓重跑自动续做。
@@ -718,6 +719,15 @@ def _restore_one(args, repo):
             raise RuntimeError("磁盘可用 %.1fGB < 1GB 水位（落位盘将满，tar 解压必失败）；"
                                 "换 --out 到大盘或清理后重跑" % (_free / (1 << 20)))
         subprocess.run(["tar", "-xf", str(tar_p), "-C", str(proj_dir)], check=True)
+        # PLN-20261210-001：repo 的 --reference 解析 reference/<project name>.git（name 含 .git
+        # 后缀 → 双 .git 路径）；落位仓为单 .git，补一条相对符号链接兼容 public-URL 消费链
+        # （TC13c 实测：无该链接时 --reference 不命中，alternates 为空）。非 Linux/无权限仅告警。
+        try:
+            ref_link = Path(args.out) / (rel + ".git")
+            if not ref_link.exists():
+                ref_link.symlink_to(proj_dir.name, target_is_directory=True)
+        except OSError as _e:
+            print("WARN: --reference 兼容链接创建失败 %s: %s" % (rel + ".git", _e))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     # M33/SC-M33-06：解压后 HEAD 与构建清单 entry head 对账（不一致=报缺，不静默）
@@ -729,8 +739,8 @@ def _restore_one(args, repo):
         print("HEAD_OK %s（%s）" % (repo, head_note))
     else:
         head_note = "（池清单无 head 记录，跳过对账）"
-        print("RESTORE_OK %s -> projects/%s %s" % (repo, rel, head_note))
-    print("RESTORE_OK %s -> projects/%s" % (repo, rel))
+        print("RESTORE_OK %s -> %s %s" % (repo, rel, head_note))
+    print("RESTORE_OK %s -> %s" % (repo, rel))
     # mirror-info.txt：manifest 对齐信息 + 每仓对账记录（多线程追加互斥）
     with _MI_LOCK:
         mi = Path(args.out) / "mirror-info.txt"
@@ -740,15 +750,17 @@ def _restore_one(args, repo):
                 fh.write("manifest-url: %s\n" % (getattr(args, "manifest_url", "") or "（未指定）"))
                 fh.write("manifest-xml: %s\n" % (getattr(args, "manifest_xml", "") or "（未指定）"))
                 fh.write("manifest-branch: %s\n" % (getattr(args, "manifest_branch", "") or "（未指定）"))
-            fh.write("%s -> projects/%s HEAD=%s\n" % (repo, rel, (got or "none")[:12]))
+            fh.write("%s -> %s HEAD=%s\n" % (repo, rel, (got or "none")[:12]))
     # 审计 P1-7：还原后 LFS OID 对账（白名单驱动；空白名单跳过）
     if args.out:
         import pool_lfs
         _wl = pool_lfs.parse_whitelist(lfs_repos())  # config.yaml lists.lfs_repos
-        if _wl:  # 白名单声明存在 LFS 组即对账（还原产物跨组扁平 projects/，不按组过滤）
-            _projects = Path(args.out) / "projects"
+        if _wl:  # 白名单声明存在 LFS 组即对账（还原产物跨组顶层扁平 <owner>/<repo>.git，不按组过滤）
+            _projects = Path(args.out)
             _local = {}
             for _pd in _projects.glob("*.git/lfs/objects"):
+                if _pd.is_symlink():
+                    continue
                 for _f in _pd.rglob("*"):
                     if _f.is_file() and _f.name and all(c in "0123456789abcdef" for c in _f.name.lower()) and len(_f.name) == 64:
                         import hashlib

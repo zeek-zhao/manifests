@@ -7,7 +7,7 @@
      逐仓先看 <mirror-root> 已落位裸仓 HEAD + PoolState 命中 → SKIP_MIRROR（不再下载）；
      不一致或 --fresh → 重新拉取原子重建。
   B) 离线复用：--from-restore <restore_out>
-     把 pool_restore 产物 projects/<origin>.git 直接 move 进 mirror-root——
+     把 pool_restore 产物顶层 <origin>.git 直接 move 进 mirror-root——
      零二次下载、零双份拷贝（D2）；缺仓 → MIRROR_SKIP 提示，不回源。
 
 B7-5：--repo/--repos 子集已彻底删除（选择单位上移到 orchestrator plan）；
@@ -320,7 +320,7 @@ def main(argv=None):
     p.add_argument("--meta", default=None,
                    help="meta 镜像（同 tag + -meta；B12/P0-2：仅加密桶落位需要，纯明文桶省略）")
     p.add_argument("--from-restore", default=None, metavar="DIR",
-                   help="复用 pool_restore 产物目录（含 pools-manifest.json + projects/）——离线零下载落位")
+                   help="复用 pool_restore 产物目录（含 pools-manifest.json + 顶层 <owner>/<repo>.git）——离线零下载落位")
     p.add_argument("--images", default=None,
                    help="多镜像逗号分隔（B7-4/D6）：按仓 image 路由的镜像集合，逐镜像落位到同一 mirror 根")
     p.add_argument("--key", default=None, help="JWE 私钥路径（还原加密层时必填）")
@@ -425,13 +425,20 @@ def main(argv=None):
             return "reused", {"origin": origin, "head": head}, (
                 "SKIP_MIRROR %s（PoolState 命中/B7-4）" % origin)
         if args.from_restore:
-            src = Path(args.from_restore) / "projects" / _proj_rel(entry)
+            src = Path(args.from_restore) / _proj_rel(entry)
             if not src.is_dir():
                 return "failed", None, "MIRROR_SKIP %s：还原产物缺 %s" % (origin, _proj_rel(entry))
             if dest.exists():
                 shutil.rmtree(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest))
+            # PLN-20261210-001：--reference 兼容链接（repo 解析 reference/<name>.git，双 .git）
+            try:
+                ref_link = Path(args.mirror_root) / (_proj_rel(entry) + ".git")
+                if not ref_link.exists():
+                    ref_link.symlink_to(dest.name, target_is_directory=True)
+            except OSError as _e:
+                print("WARN: --reference 兼容链接创建失败 %s: %s" % (_proj_rel(entry) + ".git", _e))
             if head and _git_head(dest) != head:
                 raise RuntimeError("%s HEAD 校验失败（移动后）" % dest)
             return "done", {"origin": origin, "dest": str(dest), "head": head}, (

@@ -323,17 +323,17 @@ def given_fake_man_fetch(ctx, fmt, payload):
     ctx["_fake_fetch"] = fake_fetch
 
 
-@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects (齐|缺)')
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) 顶层(齐|缺)')
 def given_restore_dir(ctx, payload, has):
     """P0-1：构造 --from-restore 输入（真实 bare 产物 + pools-manifest.json）。"""
     payload = payload.replace("{head}", ctx["head"])
     repos = json.loads(payload)
     rd = Path(ctx["tmp"]) / "restore"
-    (rd / "projects").mkdir(parents=True, exist_ok=True)
+    rd.mkdir(parents=True, exist_ok=True)
     for e in repos:
         rel = e.get("origin") or (e["name"] + ".git")
         if has == "齐":
-            bare = rd / "projects" / rel
+            bare = rd / rel
             if not bare.exists():
                 subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
                                check=True, capture_output=True)
@@ -1664,7 +1664,7 @@ def then_m33_no_default(ctx):
     assert "重问" in s or "必填" in s, "无默认重问语义缺失"
 
 
-@step("then", r"产物落盘为 manifests.git 与 projects/<path>.git（池 tar 解压 repo 布局且无平铺 legacy）")
+@step("then", r"产物落盘为 manifests.git 与顶层 <path>.git（池 tar 解压 repo --mirror 原生布局且无平铺 legacy）")
 def then_m33_mirror_layout(ctx):
     src = Path("tools/consume/pool_restore.py").read_text(encoding="utf-8")
     assert '"projects"' in src or "'projects'" in src or "projects" in src, "projects 布局缺失"
@@ -1809,10 +1809,10 @@ def _restore_dir_with(ctx, repos, group):
     rd = Path(ctx["tmp"]) / "restore"
     if rd.exists():
         shutil.rmtree(rd)
-    (rd / "projects").mkdir(parents=True, exist_ok=True)
+    rd.mkdir(parents=True, exist_ok=True)
     for e in repos:
         rel = e.get("origin") or (e["name"] + ".git")
-        bare = rd / "projects" / rel
+        bare = rd / rel
         if not bare.exists():
             subprocess.run(["git", "clone", "--bare", "-q", str(Path(ctx["tmp"]) / "work"), str(bare)],
                            check=True, capture_output=True)
@@ -1821,13 +1821,13 @@ def _restore_dir_with(ctx, repos, group):
     (rd / "pools-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
 
 
-@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects 齐 语义字段')
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) 顶层齐 语义字段')
 def given_restore_semantic(ctx, payload):
     repos = json.loads(payload.replace("{head}", ctx["head"]))
     _restore_dir_with(ctx, repos, "smoke")
 
 
-@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) projects 齐 无语义字段 组 "([^"]+)"')
+@step("given", r'还原产物目录 pools-manifest 含仓 (\[.*\]) 顶层齐 无语义字段 组 "([^"]+)"')
 def given_restore_legacy(ctx, payload, group):
     repos = json.loads(payload.replace("{head}", ctx["head"]))
     _restore_dir_with(ctx, repos, group)
@@ -2060,14 +2060,14 @@ def when_p0_tail_locked_fixture(ctx):
     ctx["_pm"] = {
         "group": "qt", "format": "git-mirror", "image": "ghcr.io/zeek-zhao/manifests:qt",
         "repos": [{"name": "DBoS-Desktop", "origin": "zeek-zhao/DBoS-Desktop.git",
-                   "path": "projects/zeek-zhao/DBoS-Desktop.git", "encrypted": False,
+                   "path": "zeek-zhao/DBoS-Desktop.git", "encrypted": False,
                    "layer_index": 0, "head": "4d1a325f241f",
                    "sha256": _hl.sha256(mirror_bytes).hexdigest()}],
     }
     payload = json.dumps(ctx["_pm"], ensure_ascii=False).encode("utf-8")
     # 层顺序（从先到后）：数据层[0] → 清单层[1] → locked.xml 尾层[2]
     ctx["_blobs"] = {
-        "sha256:data0": _tar_bytes({"projects/zeek-zhao/DBoS-Desktop.git": mirror_bytes}),
+        "sha256:data0": _tar_bytes({"zeek-zhao/DBoS-Desktop.git": mirror_bytes}),
         "sha256:manifest1": _tar_bytes({"pools/qt/pools-manifest.json": payload}),
         "sha256:locked2": _tar_bytes({"pools/qt/locked.xml": b"<manifest/>", "pools/qt/default.xml": b"<manifest/>"}),
     }
@@ -4272,7 +4272,7 @@ def when_b17_run_partial(ctx, landed):
     from pool_orchestrator import run
     rows = []
     for n in [x.strip() for x in landed.split(",") if x.strip()]:
-        rows.append("%s\tprojects/%s\tabc111" % (n, n))
+        rows.append("%s\t%s\tabc111" % (n, n))
     (Path(ctx["b17_landing"]) / "mirror-manifest.txt").write_text(
         "\n".join(rows) + "\n", encoding="utf-8")
 
@@ -4294,7 +4294,7 @@ def then_b17_run_ok(ctx, degraded):
 def when_b17_run_rogue(ctx, landed):
     rows = []
     for n in [x.strip() for x in landed.split(",") if x.strip()]:
-        rows.append("%s\tprojects/%s\tabc111" % (n, n))
+        rows.append("%s\t%s\tabc111" % (n, n))
     (Path(ctx["b17_landing"]) / "mirror-manifest.txt").write_text(
         "\n".join(rows) + "\n", encoding="utf-8")
 
@@ -4602,7 +4602,7 @@ def when_r09_apply(ctx, landed, recorded):
         mm = _P(ctx["r09_root"]) / "mirror-manifest.txt"
         with mm.open("a", encoding="utf-8") as f:
             for o in names:
-                f.write("%s\t%s\t%s\n" % (o, "projects/" + o, "0" * 40))
+                f.write("%s\t%s\t%s\n" % (o, o, "0" * 40))
         # R09 桶级回执：池内容 = 计划全集，落位 = names
         ( _P(ctx["r09_root"]) / (".pool-bucket-%s.json" % image) ).write_text(
             json.dumps({"image": image,
@@ -4651,7 +4651,7 @@ def when_r09_resume(ctx):
         landed_all = set(ctx["r09_state"].get("tools", {}).get("d9", {}).get("origins", []))
         with mm.open("a", encoding="utf-8") as f:
             for o in todo:
-                f.write("%s\t%s\t%s\n" % (o, "projects/" + o, "0" * 40))
+                f.write("%s\t%s\t%s\n" % (o, o, "0" * 40))
         landed_all |= set(todo)
         ( _P(ctx["r09_root"]) / (".pool-bucket-%s.json" % image) ).write_text(
             json.dumps({"image": image,
