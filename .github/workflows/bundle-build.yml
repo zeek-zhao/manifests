@@ -62,6 +62,8 @@ jobs:
           # manifest 根 = 仓库 checkout 根：生成器以项目根为 include 前缀
           # （default.xml 的 include 写 manifests/... 相对路径），-m 指向 manifests/default.xml。
           mkdir -p /work/src && cd /work/src
+          # actions/checkout 是 detached 浅检出，repo init -b 找不到 main：先补本地分支
+          git -C "$GITHUB_WORKSPACE" checkout -q -B main
           repo init -u "$GITHUB_WORKSPACE" -b main -m manifests/default.xml --groups "$GROUPS"
           repo sync -c -j4
           COUNT=$(repo list 2>/dev/null | wc -l)
