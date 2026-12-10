@@ -1,10 +1,11 @@
 # bundle-build.yml — 第2/3件事：同步 + 打包（GitHub 托管 runner 版骨架）
-#   sync  组（kit 容器）：repo 按 sync_groups（默认 ai,tools + esp/openharmony/raspberrypi/qt
-#         四小桶）一次同步——失败即红，上传 manifest+快照 artifact。
+#   sync  组（kit 容器）：repo 按 sync_groups（默认 tools/embedded/openharmony/qt/log/other/
+#         vue/linux 八组）一次同步——失败即红，上传 manifest+快照 artifact。
 #   build 组（ubuntu-latest 托管 runner）：按 build_images（默认同上 6 桶）逐桶
 #         scan→encrypt→push→meta。ctr-enc/ctd-decoder/静态 ctr 由 tools/ci/setup-imgcrypt.sh
 #         随任务编译供给；containerd 用 runner 自带 docker 的 /run/containerd/containerd.sock。
-#         public 桶（tools）明文直发；private 桶加密（config/keys/jwe.pub）。B12 mirror-vue 例外桶已退役（私有仓只留 private）。
+#         public 桶明文直发；private 桶加密（config/keys/jwe.pub）。TSK-20261210-009：14 桶矩阵
+#         （esp/raspberrypi→embedded，rk→rk-bsp/rk-docs，robot→robot-ros/robot-auto）。
 #   verify（restore 校验）：ctd-decoder 还原 tools 全对账；private 解密还原需 secret
 #         JWE_PRIVATE_PEM_B64（PKCS8 私钥 base64，未配置则跳过解密校验并提示）。
 #   说明：sync 组（选择单位）≠ 打包桶（image 维度）。骨架跑通后扩全量只改两组默认值。
@@ -14,16 +15,16 @@ on:
     inputs:
       sync_groups:
         description: "repo 同步组（逗号分隔）"
-        default: "ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
+        default: "tools,embedded,openharmony,qt,log,other,vue,linux"
       build_images:
         description: "打包 image 桶（逗号分隔）"
-        default: "tools,private,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux"
+        default: "embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek"
   schedule:
     - cron: "0 3 * * 1"  # 每周一 11:00 北京时间
   workflow_call:
     inputs:
-      sync_groups: { type: string, default: "ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
-      build_images: { type: string, default: "tools,private,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux" }
+      sync_groups: { type: string, default: "tools,embedded,openharmony,qt,log,other,vue,linux" }
+      build_images: { type: string, default: "embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek" }
 
 permissions:
   contents: read
@@ -54,7 +55,7 @@ jobs:
       - name: 组装 manifest 根并按组一次同步（失败即红）
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-          GROUPS: ${{ inputs.sync_groups || 'ai,tools,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
+          GROUPS: ${{ inputs.sync_groups || 'tools,embedded,openharmony,qt,log,other,vue,linux' }}
         run: |
           # 私有仓克隆需要 token：github.com 统一改写为 x-access-token 认证
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
@@ -83,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
-      IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
+      IMAGES: ${{ inputs.build_images || 'embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek' }}
       GH_PAT: ${{ secrets.GH_PAT }}       # cred_ghcr_env_name 默认读 GH_PAT
       POOL_CTR_BIN: /tmp/pool-ci-bin/ctr       # F-70：标准 ctr 查询
       GENPAYLOAD_DIR: /tmp/imgcrypt-src/imgcrypt/cmd  # genpayload go run 须在含 go.mod 的 imgcrypt 树内
@@ -158,7 +159,7 @@ jobs:
 
       - name: 还原校验（public 桶逐个匿名拉取，全量对账 RESTORE_OK；加密桶需私钥）
         env:
-          RESTORE_IMAGES: ${{ inputs.build_images || 'tools,mirror-vue,esp,openharmony,raspberrypi,qt,log,other,rk,vue,linux' }}
+          RESTORE_IMAGES: ${{ inputs.build_images || 'embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek' }}
           ENCRYPTED_IMAGES: "private"
         run: |
           TAG=$(date -u +%Y%m%d)
@@ -184,6 +185,6 @@ jobs:
           TAG=$(date -u +%Y%m%d)
           PYTHONPATH=tools/consume:tools/common python3 tools/consume/pool_restore.py \
             --image "ghcr.io/${{ github.repository_owner }}/manifests:private-$TAG" \
-            --meta "ghcr.io/${{ github.repository_owner }}/manifests:mirror-vue-meta-$TAG" \
+            --meta "ghcr.io/${{ github.repository_owner }}/manifests:private-meta-$TAG" \
             --key /tmp/jwe.key \
-            --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/mirror-vue --fresh
+            --decoder /tmp/pool-ci-bin/ctd-decoder --out restore/private --fresh

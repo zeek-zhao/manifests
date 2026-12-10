@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:1979f517f4f4c8fe0f4e5d328b613f1bd70c0103e07466cf5380ec8c603db393",
-  "generated_at": "2026-12-09T07:35:19Z",
+  "source_digest": "sha256:f284ccbd5da95652a0e3d4ad8072c4031dececfd19c22883d70f400140011e41",
+  "generated_at": "2026-12-10T10:03:40Z",
   "repositories": [
     {
       "name": "weidongshan/esp32_100ask_project.git",
@@ -8,16 +8,16 @@
       "branch": "master",
       "platform": "gitee",
       "仓库属性": "public",
-      "topic": "esp",
+      "topic": "embedded",
       "groups": [
-        "esp"
+        "embedded"
       ],
       "linkfiles": [],
       "description": "百问网 ESP32 教程配套项目码；教程例程与工程模板；esp 组教程线；与 AngelLiang/ESP8266-Demos 对照（ESP 双平台）",
       "purpose": "ESP32 嵌入式学习配套",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "esp"
+      "image": "embedded"
     },
     {
       "name": "100askTeam/100ask_imx6ull_NoosProgramProject.git",
@@ -229,16 +229,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "raspberrypi",
+      "topic": "embedded",
       "groups": [
-        "raspberrypi"
+        "embedded"
       ],
       "linkfiles": [],
       "description": "树莓派 Pico（RP2040）资料汇总；教程/项目链接清单；与 pico-micropython 配套",
       "purpose": "Pico 生态入口导航",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "raspberrypi"
+      "image": "embedded"
     },
     {
       "name": "weidongshan/pico-micropython.git",
@@ -246,16 +246,16 @@
       "branch": "master",
       "platform": "gitee",
       "仓库属性": "public",
-      "topic": "raspberrypi",
+      "topic": "embedded",
       "groups": [
-        "raspberrypi"
+        "embedded"
       ],
       "linkfiles": [],
       "description": "树莓派 Pico MicroPython 固件与示例；固件/示例；awesome 列表配套；Python 学习与嵌入式交叉点",
       "purpose": "Pico MicroPython 开发",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "raspberrypi"
+      "image": "embedded"
     },
     {
       "name": "ApolloAuto/apollo.git",
@@ -263,16 +263,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-auto",
       "groups": [
-        "robot"
+        "robot-auto"
       ],
       "linkfiles": [],
       "description": "百度 Apollo 自动驾驶开放平台；感知/规划/控制完整代码；robot 组自动驾驶线（autoware 对照）；仓库体积大，建议稀疏检出",
       "purpose": "自动驾驶全栈平台学习/研究",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-auto"
     },
     {
       "name": "zhengqingya/docker-compose.git",
@@ -416,16 +416,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "esp",
+      "topic": "embedded",
       "groups": [
-        "esp"
+        "embedded"
       ],
       "linkfiles": [],
       "description": "ESP8266 SDK 示例集（AngelLiang）；WiFi/SDK demo；esp 组；与 gitee esp32 教程对照",
       "purpose": "ESP8266 入门示例",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "esp"
+      "image": "embedded"
     },
     {
       "name": "sunym1993/flash-linux0.11-talk.git",
@@ -569,16 +569,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "public"
       ],
       "linkfiles": [],
       "description": "古月《ROS 入门 21 讲》配套代码；21 讲示例；ros 学习路线第 1 环→ros_exploring 进阶；本仓 ros/ 为实践",
       "purpose": "ROS1 系统入门",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "huchunxu/ros_exploring.git",
@@ -586,16 +586,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "古月《ROS 机器人开发实践》配套代码；SLAM/导航/机械臂示例；ros_21_tutorials 进阶；配合 turtlebot3_simulations 仿真",
       "purpose": "ROS 机器人功能包实战",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "ROBOTIS-GIT/DynamixelSDK.git",
@@ -603,16 +603,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "ROBOTIS Dynamixel 舵机官方 SDK；多语言 SDK；TurtleBot3 硬件体系；hls_lfcd_lds_driver 同厂商",
       "purpose": "舵机控制开发",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "ROBOTIS-GIT/hls_lfcd_lds_driver.git",
@@ -620,16 +620,16 @@
       "branch": "main",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "ROBOTIS HLS 低成本 LDS 激光雷达驱动；ROS 驱动；TurtleBot3 组件（与 msgs/simulations 配套）",
       "purpose": "TurtleBot3 雷达接入",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "ROBOTIS-GIT/turtlebot3_msgs.git",
@@ -637,16 +637,16 @@
       "branch": "main",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "TurtleBot3 消息定义；msg/srv 定义；TurtleBot3 三件套之一（SDK/雷达/simulations）",
       "purpose": "TurtleBot3 通信接口",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "ROBOTIS-GIT/turtlebot3_simulations.git",
@@ -654,16 +654,16 @@
       "branch": "main",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "TurtleBot3 Gazebo 仿真包；burger/waffle 仿真模型；配套 ros_exploring 教程；TurtleBot3 三件套",
       "purpose": "无实机仿真学习",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "ros2/demos.git",
@@ -671,16 +671,16 @@
       "branch": "rolling",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "ROS2 官方演示包（demo_nodes 等）；cpp/py demo 节点；ROS2 入门（与 ros2/examples 并列）；ROS1→ROS2 迁移学习",
       "purpose": "ROS2 核心概念演示",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "ros2/examples.git",
@@ -688,16 +688,16 @@
       "branch": "rolling",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "ROS2 官方示例集；client libraries 示例；ros2/demos 补充；ROS2 学习线",
       "purpose": "ROS2 各功能用法",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "6-robot/wpr_simulation.git",
@@ -705,16 +705,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "国内机器人课程仿真包（6-robot/wpr）；课堂仿真场景；6-robot 教程体系（wpb_home/wpb_cv 配套）",
       "purpose": "ROS 课程仿真环境",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "6-robot/wpb_home.git",
@@ -722,16 +722,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "轮式机器人 WPB-HOME 教程配套；导航/语音示例；wpr_simulation 环境配套",
       "purpose": "家庭服务机器人学习",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "6-robot/wpb_cv.git",
@@ -739,16 +739,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "WPB 机器视觉版教程配套；OpenCV 示例；wpb_home 系列视觉篇",
       "purpose": "视觉应用学习",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "kkmd66/ZZX_RUN.git",
@@ -756,16 +756,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
-        "robot"
+        "robot-ros"
       ],
       "linkfiles": [],
       "description": "机器人课程运行框架（据名称与分组推断，待核）；待核（仓库内容未知）；robot 组课程线",
       "purpose": "课程配套运行程序（推断）",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-ros"
     },
     {
       "name": "t-thanh/autoware2020-course.git",
@@ -773,16 +773,16 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-auto",
       "groups": [
-        "robot"
+        "robot-auto"
       ],
       "linkfiles": [],
       "description": "Autoware 2020 课程练习（t-thanh）；课程练习代码；autoware 主仓的学习入口",
       "purpose": "自动驾驶课程实操",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-auto"
     },
     {
       "name": "autowarefoundation/autoware.git",
@@ -790,16 +790,16 @@
       "branch": "main",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-auto",
       "groups": [
-        "robot"
+        "robot-auto"
       ],
       "linkfiles": [],
       "description": "Autoware.Universe 自动驾驶开源软件栈；完整 colcon 工作区；autoware2020-course 的主仓；apollo 对照线；体积大建议稀疏检出",
       "purpose": "自动驾驶全栈（感知/规划/控制）",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-auto"
     },
     {
       "name": "ChenJiahao031008/Autodrive_Toolchain.git",
@@ -807,16 +807,16 @@
       "branch": "main",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-auto",
       "groups": [
-        "robot"
+        "robot-auto"
       ],
       "linkfiles": [],
       "description": "自动驾驶工具链学习整理（规控/仿真笔记）；笔记+小工具；autoware/apollo 学习辅助",
       "purpose": "自动驾驶工具链入门",
       "标签分类": "ROS与机器人",
       "note": "",
-      "image": "robot"
+      "image": "robot-auto"
     },
     {
       "name": "youngyangyang04/PowerVim.git",
@@ -858,16 +858,16 @@
       "branch": "firefly",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-bsp",
       "groups": [
-        "rk"
+        "rk-bsp"
       ],
       "linkfiles": [],
       "description": "Firefly RK 平台 U-Boot（板级定制）；Rockchip port；Firefly RK 三件套之一（kernel/buildroot/manifests）",
       "purpose": "RK 系列 bootloader",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "rk"
+      "image": "rk-bsp"
     },
     {
       "name": "firefly-linux/docs-soc_internal.git",
@@ -875,16 +875,16 @@
       "branch": "firefly",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-docs",
       "groups": [
-        "rk"
+        "rk-docs"
       ],
       "linkfiles": [],
       "description": "Firefly SoC 内部资料文档；内部文档；与 docs/firmware_doc 同体系",
       "purpose": "SoC 内部机制参考",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "rk"
+      "image": "rk-docs"
     },
     {
       "name": "firefly-linux/buildroot.git",
@@ -892,16 +892,16 @@
       "branch": "firefly",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-bsp",
       "groups": [
-        "rk"
+        "rk-bsp"
       ],
       "linkfiles": [],
       "description": "Firefly RK Buildroot；board/config；kernel/u-boot 配套",
       "purpose": "RK rootfs 构建",
       "标签分类": "Yocto与嵌入式构建",
       "note": "",
-      "image": "rk"
+      "image": "rk-bsp"
     },
     {
       "name": "firefly-linux/manifests.git",
@@ -909,16 +909,16 @@
       "branch": "master",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-bsp",
       "groups": [
-        "rk"
+        "rk-bsp"
       ],
       "linkfiles": [],
       "description": "Firefly RK 多仓库 manifest（repo 清单）；default.xml 等清单；与本项目 manifests 工程同类（对照学习）；kernel/u-boot/buildroot 检出清单",
       "purpose": "RK SDK 多仓检出入口",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "rk"
+      "image": "rk-bsp"
     },
     {
       "name": "firefly-linux/docs.git",
@@ -926,16 +926,16 @@
       "branch": "firefly",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-docs",
       "groups": [
-        "rk"
+        "rk-docs"
       ],
       "linkfiles": [],
       "description": "Firefly 文档中心；wiki 文档；firmware_doc/docs-soc_internal 同体系",
       "purpose": "RK 板卡使用文档",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "rk"
+      "image": "rk-docs"
     },
     {
       "name": "firefly-linux/firmware_doc.git",
@@ -943,16 +943,16 @@
       "branch": "master",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-docs",
       "groups": [
-        "rk"
+        "rk-docs"
       ],
       "linkfiles": [],
       "description": "Firefly 固件说明文档；固件文档；docs 配套",
       "purpose": "固件烧写/版本说明",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "rk"
+      "image": "rk-docs"
     },
     {
       "name": "firefly-linux/kernel.git",
@@ -960,16 +960,16 @@
       "branch": "firefly",
       "platform": "gitlab",
       "仓库属性": "public",
-      "topic": "rk",
+      "topic": "rk-bsp",
       "groups": [
-        "rk"
+        "rk-bsp"
       ],
       "linkfiles": [],
       "description": "Firefly RK Linux 内核；Rockchip 内核树；u-boot/buildroot 配套；驱动学习可参考（配合 linux-driver）",
       "purpose": "RK 平台内核",
       "标签分类": "嵌入式与驱动",
       "note": "",
-      "image": "rk"
+      "image": "rk-bsp"
     },
     {
       "name": "poky.git",
@@ -1963,7 +1963,7 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
         "public"
       ],
@@ -2099,7 +2099,7 @@
       "branch": "master",
       "platform": "github",
       "仓库属性": "public",
-      "topic": "robot",
+      "topic": "robot-ros",
       "groups": [
         "public"
       ],
@@ -2241,6 +2241,7 @@
     "quickstart_https_repo": "bazelbuild/examples.git",
     "quickstart_self_repo": "zeek-zhao/docker-sample.git",
     "retired_images": [
+      "mirror-vue",
       "smoke",
       "ai",
       "app",

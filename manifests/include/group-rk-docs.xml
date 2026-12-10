@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="rk/docs-soc_internal" remote="gitlab_https" groups="rk-docs,gitlab,visibility-public" name="firefly-linux/docs-soc_internal.git" dest-branch="firefly" revision="refs/heads/firefly" />
+    <project path="rk/docs" remote="gitlab_https" groups="rk-docs,gitlab,visibility-public" name="firefly-linux/docs.git" dest-branch="firefly" revision="refs/heads/firefly" />
+    <project path="rk/firmware_doc" remote="gitlab_https" groups="rk-docs,gitlab,visibility-public" name="firefly-linux/firmware_doc.git" dest-branch="master" revision="refs/heads/master" />
+</manifest>

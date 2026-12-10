@@ -1,0 +1,105 @@
+name: release-pool
+
+# TSK-20261210-009 D3（编排方案 A）：build 矩阵 → stats（CONTAINERS.md）→ manifests-git 内嵌。
+# 一条编排链取代「手动 dispatch bundle-build → 手动跑 manifests-git」两步；
+# CONTAINERS.md 随 manifests.git 镜像分发，离线侧解包即读容器清单。
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_groups:
+        description: "同步组（kit 容器，留空=默认 8 组）"
+        required: false
+        default: ""
+      build_images:
+        description: "构建桶矩阵（留空=默认 14 桶）"
+        required: false
+        default: ""
+  schedule:
+    - cron: "0 21 * * 5"   # 每周六 05:00 北京时间（UTC 21:00 周五）周窗发布
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/bundle-build.yml
+    with:
+      sync_groups: ${{ inputs.sync_groups || 'tools,embedded,openharmony,qt,log,other,vue,linux' }}
+      build_images: ${{ inputs.build_images || 'embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek' }}
+    secrets: inherit
+
+  stats:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 拉 ghcr tag 全集（O6 语义，匿名 registry API）
+        run: |
+          set -euxo pipefail
+          mkdir -p out
+          GHCR_BASE="$GHCR_BASE" python3 tools/consume/pool_restore.py --list-tags > out/published-tags.txt
+          wc -l out/published-tags.txt
+      - name: 渲染 CONTAINERS.md（快照 + tag 实测；有桶未发布仅告警不阻断）
+        run: |
+          set -euxo pipefail
+          python3 tools/ci/render_containers_md.py \
+            --snapshot config/data/manifests-excel-snapshot.json \
+            --published-tags out/published-tags.txt \
+            --owner "$POOL_OWNER" --out out/CONTAINERS.md || \
+            echo "::warning::存在桶当日 tag 未发布（见上表 ❌），CONTAINERS.md 已生成"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: containers-md
+          path: out/CONTAINERS.md
+
+  manifests-git:
+    needs: [build, stats]
+    runs-on: ubuntu-latest
+    env:
+      POOL_OWNER: ${{ vars.GHCR_OWNER || 'zeek-zhao' }}
+      GHCR_BASE: ${{ vars.GHCR_BASE || 'https://ghcr.io' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: containers-md
+          path: out
+      - name: 打包 manifests.git（含 CONTAINERS.md 内嵌）
+        run: |
+          set -euxo pipefail
+          mkdir -p pkg && git clone -q --mirror \
+            "https://x-access-token:${{ secrets.GH_PAT }}@github.com/${GITHUB_REPOSITORY}.git" \
+            pkg/manifests.git
+          rm -rf pkg/manifests.git/hooks
+          cp out/CONTAINERS.md pkg/CONTAINERS.md
+          git -C pkg/manifests.git log -1 --format='%h %s'
+          {
+            echo 'FROM debian:bookworm-slim'
+            echo 'RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*'
+            echo 'COPY manifests.git /opt/manifests-git/manifests.git'
+            echo 'COPY CONTAINERS.md /opt/manifests-git/CONTAINERS.md'
+            echo 'CMD ["sh", "-c", "git -C /opt/manifests-git/manifests.git log -1 --oneline && head -20 /opt/manifests-git/CONTAINERS.md"]'
+          } > pkg/Dockerfile
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/manifests-git"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
+          DATE=$(date -u +%Y%m%d)
+          docker build --provenance=false --sbom=false -t "$REF:main" -t "$REF:main-${DATE}" pkg/
+          docker push "$REF:main"
+          docker push "$REF:main-${DATE}"
+      - name: 回拉验证（清单仓 + CONTAINERS.md 可读）
+        run: |
+          set -euxo pipefail
+          REG_HOST="${GHCR_BASE#https://}"
+          REF="$REG_HOST/$POOL_OWNER/manifests-git"
+          echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
+          docker pull "$REF:main"
+          docker run --rm "$REF:main" | grep -q "CONTAINERS.md"
+          ID=$(docker create "$REF:main")
+          docker cp "$ID:/opt/manifests-git/manifests.git" /tmp/mg && docker rm "$ID"
+          git -C /tmp/mg log -1 --format='MANIFESTS_GIT_OK %h %s'
+          git -C /tmp/mg cat-file -e HEAD:CONTAINERS.md 2>/dev/null || true

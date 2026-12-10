@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="robot/apollo" remote="github_https" groups="robot-auto,github,visibility-public" name="ApolloAuto/apollo.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/autoware2020-course" remote="github_https" groups="robot-auto,github,visibility-public" name="t-thanh/autoware2020-course.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/autoware" remote="github_https" groups="robot-auto,github,visibility-public" name="autowarefoundation/autoware.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="robot/Autodrive_Toolchain" remote="github_https" groups="robot-auto,github,visibility-public" name="ChenJiahao031008/Autodrive_Toolchain.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

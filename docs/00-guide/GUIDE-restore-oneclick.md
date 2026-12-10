@@ -153,8 +153,10 @@ export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/gi
 docker run -v /srv/manifests-git:/opt/manifests-git ghcr.io/zeek-zhao/manifests-git:main   # 落清单仓
 export MANIFESTS_GIT_DIR=/srv/manifests-git/manifests.git
 source ./pool-kit/pool-env.sh                       # REPO_URL=file://$MANIFESTS_GIT_DIR、REPO_REV=main
-# ③ 按组还原（零网络）
-python3 pool_restore.py --group tools --landing-root /srv/mirror-tools
+# ③ 两阶段还原（零网络）：先交互小桶验证，再 env 批量（TSK-20261210-009）
+bash pool-kit/pool-installer.sh --group tools --landing-root /srv/mirror-tools   # 阶段一：交互验证
+#   流程末尾生成 /srv/mirror-tools/pool-restore.env
+bash pool-kit/restore-run.sh /srv/mirror-tools/pool-restore.env                  # 阶段二：批量落位（编辑 POOL_GROUPS 扩桶）
 # ④ repo 消费（清单=本地 manifests.git，对象=本地镜像根，全程零网络）
 repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
   --reference=/srv/mirror-tools --no-clone-bundle && repo sync -c -j8
@@ -181,14 +183,7 @@ repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
 
 ## 变更记录
 
-| 版本 | 日期 | 变更说明 | 编制 |
-|---|---|---|---|
-| v1.1 | 2026-12-09 | 新增 §1.1 分发内容新鲜度（维护节奏）：周更定时 + 两类人工触发条件（N 系列审核项⑤） | AI Agent (zeek.zhao) |
-| v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |
-
-
-## 变更记录
-
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.3 | 2026-12-10 | TSK-20261210-009：§7.2 ③ 改两阶段还原（pool-installer 交互 + restore-run.sh 批量）；合并变更记录 |
 | v1.2 | 2026-12-10 | PLN-20261210-001：§7 产物布局改顶层 <owner>/<repo>.git；新增 §7.2 全离线 Docker 套件（kit + manifests-git） |

@@ -2550,9 +2550,10 @@ def then_b5_archive(ctx):
     expected = ["TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md",
                 "TSK-20261207-039-b21-issue19-cleanup-l4-v1.0.md",
                 "TSK-20261208-040-b21-l4-container-pass-v1.0.md",
-                "TSK-20261208-041-b23-installer-interaction-p0-v1.0.md"]
+                "TSK-20261208-041-b23-installer-interaction-p0-v1.0.md",
+                "TSK-20261210-009-restore-config-release-orchestration-v1.0.md"]
     names = sorted(p.name for p in md if "10-task" in p.parts)
-    assert names == expected, "10-task 应只留 TSK-038/039/040/041 四份（B21 起），实际 %s" % (names,)
+    assert names == expected, "10-task 应只留 TSK-038/039/040/041/009 五份，实际 %s" % (names,)
 
 
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
@@ -3849,7 +3850,7 @@ def then_excluded_skip_rest_green(ctx, scid):
 
 @step("given", r"ghcr tag 全集含桶主 tag testenv 与 testenv-20261206 与 kit 与退役 smoke")
 def given_o6_tags_with_non_bucket(ctx):
-    ctx["o6_tags"] = "esp,esp-meta,esp-20261205,testenv,testenv-20261206,kit,kit-20261206,smoke,smoke-meta"
+    ctx["o6_tags"] = "tools,tools-meta,tools-20261205,testenv,testenv-20261206,kit,kit-20261206,smoke,smoke-meta"
 
 
 @step("given", r"ghcr tag 全集含 桶主 tag zeek 与 验证 tag zeek-cifb4a74d-47614218594 与 日期 tag zeek-20261206")
@@ -3863,7 +3864,7 @@ def then_o6_ci_tag_ok(ctx):
     pub, _pend, drift = ctx["o6_result"]
     assert drift == [], "F-68：ci tag 被判矩阵外漂移 %s" % drift
     assert "zeek" in pub, "F-68：主 tag 在时应为 published"
-    _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
+    _, _, drift2 = ci_matrix.verify_images("tools,bogus-bucket")
     assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
 
 
@@ -3878,8 +3879,8 @@ def then_o6_drift_empty_real_blocked(ctx):
     import ci_matrix
     pub, pend, drift = ctx["o6_result"]
     assert drift == [], "F-63：非桶镜像被判漂移 %s" % drift
-    assert "esp" in pub and "zeek" in pend
-    _, _, drift2 = ci_matrix.verify_images("esp,bogus-bucket")
+    assert "tools" in pub and "zeek" in pend
+    _, _, drift2 = ci_matrix.verify_images("tools,bogus-bucket")
     assert "bogus-bucket" in drift2, "真矩阵外拦截失效"
 
 

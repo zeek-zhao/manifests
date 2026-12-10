@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="esp/esp32_100ask_project" remote="gitee_https" groups="embedded,gitee,visibility-public" name="weidongshan/esp32_100ask_project.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="raspberrypi/awesome-raspberrypipico" remote="github_https" groups="embedded,github,visibility-public" name="100askTeam/awesome-raspberrypipico.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="raspberrypi/pico-micropython" remote="gitee_https" groups="embedded,gitee,visibility-public" name="weidongshan/pico-micropython.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="esp/ESP8266-Demos" remote="github_https" groups="embedded,github,visibility-public" name="AngelLiang/ESP8266-Demos.git" dest-branch="master" revision="refs/heads/master" />
+</manifest>

@@ -48,18 +48,19 @@ build:
   goproxy: https://proxy.golang.org,direct  # genpayload go run 代理（env GOPROXY 可覆写）
 
 lists:
-  groups:                           # B18/P1-3：=活跃桶集合（快照 image 桶 − retired_images），13 组；
+  groups:                           # B18/P1-3：=活跃桶集合（快照 image 桶 − retired_images），14 组；
                                     #   退役名只允许出现在 retired_images，出现于此视为配置错误（门禁 SC-B18-05）。
-    - esp
+    - embedded                      # TSK-20261210-009：esp + raspberrypi 合并（超小组）
     - linux
     - log
     - openharmony
     - other                         # B7-2/D4：公开无 topic 兜底镜像/组
     - private
     - qt
-    - raspberrypi
-    - rk
-    - robot
+    - rk-bsp                        # TSK-20261210-009：rk 拆底层（u-boot/kernel/buildroot/manifests）
+    - rk-docs                       # TSK-20261210-009：rk 拆文档（docs/docs-soc_internal/firmware_doc）
+    - robot-auto                    # TSK-20261210-009：robot 拆自动驾驶（apollo/autoware×2/Autodrive_Toolchain）
+    - robot-ros                     # TSK-20261210-009：robot 拆 ROS 学习仿真（12 仓）
     - tools
     - vue
     - zeek                          # B7-2/D5：owner 组（普通组，不索要 PAT）
@@ -75,6 +76,10 @@ lists:
   # 被判"矩阵外漂移"→ CI 红→ other/private 永不发布）。新增下线桶在此登记即可。
   retired_images:
     - mirror-vue     # B12 加密试点退役（用户裁定 20261210：私有仓只能在 private 桶；fron-backframe×2 并入 private）
+    - esp            # TSK-20261210-009 分组重构退役（并入 embedded；ghcr 旧包待新桶验证后删除）
+    - raspberrypi    # TSK-20261210-009 分组重构退役（并入 embedded）
+    - rk             # TSK-20261210-009 分组重构退役（拆 rk-bsp / rk-docs）
+    - robot          # TSK-20261210-009 分组重构退役（拆 robot-ros / robot-auto）
     - smoke
     - ai          # B16 桶重组退役：owner=zeek-zhao 公开仓并入 zeek 桶（TSK-20261206-035 MS-3）
     - app
@@ -136,6 +141,7 @@ kit:
     - manifests-excel-snapshot.json  # P2/T7：数据快照入 kit；installer 清单/owner 过滤改读本地快照（源 config/data/）
     - git-repo.bundle              # N1：git-repo 启动器 bundle（构建期从清华镜像打包，repo init 免外网）
     - pool-env.sh                  # PLN-20261210-001：全离线激活脚本（MANIFESTS_GIT_DIR 可覆盖，配 manifests-git 镜像）
+    - restore-run.sh               # TSK-20261210-009 D2：pool-restore.env → 单命令六步流水（非交互批量）
     - GUIDE-curl-restore.md        # N9：curl 下载→逐步还原指引随 kit 分发（离线可读）
   # Q1/T5：owner 仓名权威源——by-owner XML（与快照 name 列同源，绕开线上 origin 字段缺失导致的
   # 36 vs 62 漏匹配）。构建期按 POOL_OWNER 复制对应文件到 kit/by-owner/<owner>.xml。

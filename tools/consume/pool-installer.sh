@@ -741,7 +741,7 @@ PUBLISHED_TAGS="$TOOLS_DIR/.published-tags.txt"
 GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$CODE_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
 if [ ! -s "$PUBLISHED_TAGS" ]; then
   fail 5 "无法从 registry 获取已发布镜像 tag 全集（链路不可达），阻断还原" \
-    "下一步：检查网络/ghcr.io 可达性，或重新执行 CI 发布（group-pool.yml）"
+    "下一步：检查网络/ghcr.io 可达性，或重新执行 CI 发布（release-pool.yml）"
 fi
 # B12/P0-1：预期非零调用一律显式捕获，禁止 set -e 吃掉退出码导致「打印完计划就静默退出」。
 _PRECHECK_OK=0
@@ -782,8 +782,8 @@ PY
 )
   fail 5 "依赖镜像预检未通过（组→仓→image 链路不完整）" \
     "${_precheck_msg:-见 .precheck.err}" \
-    "这些桶从未发布过，属首次发布场景（O6 bootstrap 放行 PENDING，见 group-pool.yml §3）" \
-    "下一步：重新执行 CI 发布缺失的桶（group-pool.yml，images 留空=全部桶（快照派生））"
+    "这些桶从未发布过，属首次发布场景（O6 bootstrap 放行 PENDING，见 release-pool.yml 编排）" \
+    "下一步：重新执行 CI 发布缺失的桶（release-pool.yml，build_images 留空=全部桶）"
 fi
 echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted 决定是否需要 meta）"
 
@@ -937,6 +937,22 @@ echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> �
 echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"
 echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
 echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"
+
+# ---- TSK-20261210-009 D2：两阶段化——写 pool-restore.env（阶段二配置参数）----
+# 用户工作流：先用交互跑 1-2 个小桶验证流程 → 编辑本 env 把 POOL_GROUPS 扩到全部桶 →
+# restore-run.sh <env> 批量非交互落位（六步流水，失败默认继续提示不自动重试）。
+cat > "$MIRROR_ROOT_ABS/pool-restore.env" <<ENVEOF
+# pool-restore.env — 由 pool-installer.sh 自动生成（$(date -u +%Y-%m-%dT%H:%M:%SZ)）
+# 用法: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env
+# 批量还原：把 POOL_GROUPS 改成逗号分隔的桶名（留空=快照全部活跃桶语义不支持，须显式列出）
+POOL_GROUPS="$GROUP_CSV"
+POOL_TAG="${DATE_TAG:-}"            # 留空=当日 tag
+POOL_LANDING="$MIRROR_ROOT_ABS"
+POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
+POOL_GHCR_BASE="${GHCR_BASE:-}"
+POOL_JOBS="$JOBS"
+ENVEOF
+echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 POOL_GROUPS 后用 restore-run.sh 批量落位）"
 
 # ---- N 系列（F2/F6）：repo 环境持久化 + 一键检出脚本 ----
 # F2：REPO_URL 只在安装器进程内 export 不够——用户在新 shell 里 repo init 仍会从
