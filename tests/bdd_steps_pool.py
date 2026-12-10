@@ -2583,14 +2583,15 @@ def then_b5_archive(ctx):
     assert (arc / "10-task" / "TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md").is_file()
     assert not (arc / "10-task" / "TSK-20261201-030-installer-optimization-history-debt-v1.0.md").is_file(), \
         "历史 TSK 应已归档删除（B20/R15 §7.1）"
-    # B21 起：每轮任务书独立留档（文档先行），白名单=TSK-038（B20）+ TSK-039/040（B21）+ TSK-041（B23）
+    # B21 起：每轮任务书独立留档（文档先行），白名单=TSK-038（B20）+ TSK-039/040（B21）+ TSK-041（B23）+ TSK-009/010（20261210）
     expected = ["TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md",
                 "TSK-20261207-039-b21-issue19-cleanup-l4-v1.0.md",
                 "TSK-20261208-040-b21-l4-container-pass-v1.0.md",
                 "TSK-20261208-041-b23-installer-interaction-p0-v1.0.md",
-                "TSK-20261210-009-restore-config-release-orchestration-v1.0.md"]
+                "TSK-20261210-009-restore-config-release-orchestration-v1.0.md",
+                "TSK-20261210-010-restore-configure-first-tty-guard-v1.0.md"]
     names = sorted(p.name for p in md if "10-task" in p.parts)
-    assert names == expected, "10-task 应只留 TSK-038/039/040/041/009 五份，实际 %s" % (names,)
+    assert names == expected, "10-task 应只留 TSK-038/039/040/041/009/010 六份，实际 %s" % (names,)
 
 
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
