@@ -1898,12 +1898,13 @@ def then_default_includes(ctx):
     root = _ET.parse(default).getroot()
     assert not root.findall("project"), "D12：default.xml 不得平铺 project"
     incs = [e.get("name") for e in root.findall("include")]
-    assert "remotes/remotes-public.xml" in incs, incs[:5]
-    gincs = [x for x in incs if x.startswith("include/group-")]
+    # TC13b：repo <include> 相对清单仓根解析——default.xml 在 manifests/ 子目录，路径须带前缀
+    assert "manifests/remotes/remotes-public.xml" in incs, incs[:5]
+    gincs = [x for x in incs if x.startswith("manifests/include/group-")]
     inc_dir = default.parent / "include"
     all_groups = sorted(p.name for p in inc_dir.glob("group-*.xml")) if inc_dir.exists() else []
     assert len(gincs) == len(all_groups) and len(gincs) >= 15, (len(gincs), len(all_groups))
-    assert set(gincs) == set("include/" + g for g in all_groups), "include 未覆盖全部 group 分片"
+    assert set(gincs) == set("manifests/include/" + g for g in all_groups), "include 未覆盖全部 group 分片"
 
 
 @step("given", r'LFS 白名单文本 "(.+)"')
