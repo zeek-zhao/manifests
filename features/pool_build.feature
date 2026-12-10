@@ -116,6 +116,15 @@
   而且 启动器 stdin EOF 打印用法退出 0 且无假密钥提示
   而且 启动器版本号从 config 读取无硬编码
 
+@SC-T01-01
+场景: SC-T01-01 configure-only 只写 pool-restore.env 零下载退出（TSK-20261210-010 先配置后执行）
+  那么 启动器 configure-only 生成 env 且不触发落位
+  而且 启动器用法含 configure-only 示例
+
+@SC-T01-02
+场景: SC-T01-02 非终端 stdin 交互询问显式报错不静默继续（TSK-20261210-010 私钥不再无声跳过）
+  那么 启动器非终端 stdin 加密组询问显式报错 rc2
+
 @SC-B6-E12
 场景: SC-B6-E12 子模块仓告警不静默失败（E12）
   那么 构建层检测子模块并告警且文档提示

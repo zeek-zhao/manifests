@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | %s |
-| 版本 | v1.2 |
+| 版本 | v1.4 |
 | 日期 | 2026-12-10 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | {{USER_NAME}} |
@@ -52,7 +52,7 @@ bash pool-installer.sh
 1. **[1/5] 环境自检**：检查 `curl`/`python3`（必需）与 `git`（仅落位需要，缺失只警告）。
 2. **[2/5] 分发源**：自动探测直连，可用即直连；失败才列出代理编号让你选（回车仍尝试直连）。**无需输入任何 URL**。
 3. **[3/5] 工具包**：比对远程工具包摘要，过期则自动重取并打印「已更新到 <前12位>」。
-4. **[4/5] 选组**（唯一需要人工的一步）：13 行菜单显示编号、组名、仓库数、估算体积、是否含私有仓。输入 `1 5 9` / `1,5,9` / `all`（仅公开组）；重复编号自动去重，非法编号提示重问，**回车退出**。没有 `owner` 特项——`zeek` 就是普通组（我名下全部仓），可与其他组任意组合。
+4. **[4/5] 选组**（唯一需要人工的一步）：菜单按行号列出全部活跃桶（编号、组名、仓库数、估算体积、是否含私有仓）。输入 `1 5 9` / `1,5,9` / `all`（仅公开组）；重复编号自动去重，非法编号提示重问，**回车退出**。没有 `owner` 特项——`zeek` 就是普通组（我名下全部仓），可与其他组任意组合。
 5. **[5/5] 计划 → 一次确认 → 执行**：先打印计划（组/仓/分发包列表/总体积/是否需私钥/落位目录）；需要私钥时只问一次（回车=跳过全部加密仓并列出将跳过 N 仓）；确认后自动生成清单仓 → 逐仓落位 → 逐仓核对磁盘。
 
 结束后会打印两条可直接复制的命令：① 初次检出（`repo init -u file://...` + `repo sync`）、② 更新（`repo sync`），以及被跳过的仓。
@@ -62,14 +62,17 @@ bash pool-installer.sh
 ### 示例 A：单组（全公开，无需私钥）
 
 ```bash
-bash pool-installer.sh --group esp --yes         # 单组（推荐先跑小桶验证）
-bash pool-installer.sh --group robot,vue --yes   # 多组（分片并集已按 origin 去重，B17 多组去重语义）
-bash pool-installer.sh --dry-run --group esp     # 先看计划：组数/仓库数/所需分发包与体积/是否需私钥/落位目录
+bash pool-installer.sh --configure-only --group tools --yes  # 阶段一：只生成配置（零下载）
+bash pool-installer.sh --group tools --yes                   # 单组直接还原（推荐先跑小桶验证）
+bash pool-installer.sh --group tools,vue --yes               # 多组（分片并集已按 origin 去重，B17 多组去重语义）
+bash pool-installer.sh --dry-run --group tools               # 先看计划：组数/仓库数/所需分发包与体积/是否需私钥/落位目录
 ```
+
+**先配置、后执行（TSK-20261210-010）**：`--configure-only` 只生成 `pool-restore.env`、零下载退出；编辑其中 `POOL_GROUPS` 为目标桶清单后，用 `restore-run.sh <env>` 批量执行。配置阶段绝不触碰还原流程。
 
 **选组口径（B18/P0-1）**：选组 = 选**可还原桶**（Excel `image` 列维度，活跃桶 = 快照 image 桶 −
 `retired_images` − 桶维 0 仓）。菜单、编号映射、非交互校验、并集清单同源；退役桶
-（smoke/ai/app/blog/devops）手输将被领域错误拦截（rc=2，提示可选桶），不会走到缺桶阻断。
+（不在菜单中的历史桶）手输将被领域错误拦截（rc=2，提示可选桶），不会走到缺桶阻断。
 
 **进度与失败（B17）**：落位过程实时打印 RESTORE_START / MIRROR_OK / MIRROR_SKIP（含原因）/ DISK_PRECHECK；
 `--no-progress` 关闭单层进度行；编排结果落 `<landing>/.orch-result.json`，失败时自动透出 `.orch.err` 失败摘要（含 MIRROR_* 明细与续跑提示，R09 桶级事务口径：桶内全部成功才写清单）。
@@ -83,7 +86,7 @@ bash pool-installer.sh --dry-run --group esp     # 先看计划：组数/仓库�
 ### 示例 B：多组（分发包去重、私钥只问一次）
 
 ```bash
-bash pool-installer.sh --group robot,vue --yes
+bash pool-installer.sh --group tools,vue --yes
 ```
 
 选中多个组时，脚本会合并所需分发包并去重；若其中包含受限仓库，私钥只在开始前询问一次。
@@ -153,10 +156,10 @@ export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/gi
 docker run -v /srv/manifests-git:/opt/manifests-git ghcr.io/zeek-zhao/manifests-git:main   # 落清单仓
 export MANIFESTS_GIT_DIR=/srv/manifests-git/manifests.git
 source ./pool-kit/pool-env.sh                       # REPO_URL=file://$MANIFESTS_GIT_DIR、REPO_REV=main
-# ③ 两阶段还原（零网络）：先交互小桶验证，再 env 批量（TSK-20261210-009）
-bash pool-kit/pool-installer.sh --group tools --landing-root /srv/mirror-tools   # 阶段一：交互验证
-#   流程末尾生成 /srv/mirror-tools/pool-restore.env
-bash pool-kit/restore-run.sh /srv/mirror-tools/pool-restore.env                  # 阶段二：批量落位（编辑 POOL_GROUPS 扩桶）
+# ③ 两阶段还原（零网络）：先 --configure-only 生成配置，编辑后批量执行（TSK-20261210-009/010）
+bash pool-kit/pool-installer.sh --configure-only --group tools --landing-root /srv/mirror-tools  # 阶段一：只写配置
+#   编辑 /srv/mirror-tools/pool-restore.env 的 POOL_GROUPS 为目标桶清单
+bash pool-kit/restore-run.sh /srv/mirror-tools/pool-restore.env                  # 阶段二：按配置批量落位
 # ④ repo 消费（清单=本地 manifests.git，对象=本地镜像根，全程零网络）
 repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
   --reference=/srv/mirror-tools --no-clone-bundle && repo sync -c -j8
@@ -167,7 +170,9 @@ repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
 ## 8. 常见问题
 
 - **提示某仓库受限**：向管理员索取私钥后，用 `--key-dir` 重跑即可；只还原公开内容可直接回车跳过。
+- **脚本没有等我输入就退出了/密钥没提示就跳过**：说明 stdin 不是交互终端（IDE 内运行、重定向、管道）。请在真实终端直接运行；脚本遇此情况会显式报错并给出非交互命令指引（rc=2），不会静默跳过加密仓。
 - **只想看看会下载什么**：用 `--dry-run` 或 `--list-only`，全程不下载。
+- **想先规划再执行**：`--configure-only` 生成 `pool-restore.env`（零下载），编辑后用 `restore-run.sh` 执行。
 - **落位后在 Windows 挂载盘初始化失败**：在 WSL 原生目录（如 `~`）中从本地清单初始化；这是 `repo` 工具对挂载点的已知限制，与本脚本无关。
 - **二次运行**：已落位且内容无变化的仓库会跳过，不重复下载；跳过时会打印原因。
 - **把本地改动送回远端**：进入对应仓库后重设远端地址并推送，按代码托管平台的常规凭据方式配置即可。
@@ -185,5 +190,6 @@ repo init -u file://$MANIFESTS_GIT_DIR -m manifests/default.xml -g tools \
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v1.4 | 2026-12-10 | TSK-20261210-010：① 清理退役桶示例（esp/robot/smoke→tools/tools,vue，退役名单改通用口径）；② 新增 `--configure-only` 先配置后执行（示例 A、§7.2 ③）；③ stdin 非终端交互询问显式报错指引（FAQ 补充） |
 | v1.3 | 2026-12-10 | TSK-20261210-009：§7.2 ③ 改两阶段还原（pool-installer 交互 + restore-run.sh 批量）；合并变更记录 |
 | v1.2 | 2026-12-10 | PLN-20261210-001：§7 产物布局改顶层 <owner>/<repo>.git；新增 §7.2 全离线 Docker 套件（kit + manifests-git） |

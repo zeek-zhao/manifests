@@ -73,3 +73,10 @@ TSK-20261210-009（用户批复「全部同意 A 新建」）：①ghcr 旧 mirr
 - ci_matrix verify-images：14 已发布 / 0 PENDING / 0 DRIFT，rc=0；
 - ci_matrix verify-postpush：14 镜像 base 齐全、加密桶（private）meta 齐全，rc=0。
 - 结论：已发布组 = 现行 14 桶，对账通过（meta tag 仅加密桶要求，B12/P0-2 语义）。
+
+## §6 TSK-20261210-010 三问题修复（2026-12-10 23:10 追加）
+
+- ① GUIDE-restore-oneclick.md v1.4：退役桶示例清理（esp/robot→tools/tools,vue）、退役名单改通用口径、FAQ 补「非终端 stdin」「先配置后执行」两条；
+- ② pool-installer.sh 新增 `--configure-only`（只写 pool-restore.env 零下载退出；write_restore_env() 与落位末尾同源）；usage 增参数与两阶段示例；
+- ③ `ask()` 终端守护：非终端 stdin 显式 rc=2 + 非交互指引，杜绝「没按回车就继续/密钥无声跳过」；
+- 验证：新增 SC-T01-01/02 PASS；全量 244 用例与基线对照零回归（6 失败为环境依赖既有问题）。

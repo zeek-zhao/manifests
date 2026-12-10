@@ -48,7 +48,7 @@ if [ -n "${POOL_PROXIES:-}" ]; then
     MIRROR_CANDIDATES+=("$_px")
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
-MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools"
+MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0
 # PLN-20261210-001 后续：TOOLS_DIR 绝对化——REPO_URL=file://$TOOLS_DIR/repo-mirror.git 会写进
 # repo-env.sh/checkout.sh 供新 shell 使用，相对路径换 cwd 即断（用户实测 file://./pool-tools 失败）
 TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"
@@ -100,11 +100,14 @@ pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
   --date <YYYYMMDD>       池镜像日期 tag
   --kit-ref <ref>         指定 kit 镜像引用（默认 :kit）
   --yes                   非交互模式（需配合 --group）
+  --configure-only        仅生成 pool-restore.env 配置（选组+落位参数，零下载退出）；随后 restore-run.sh 执行
   --force                 强制重取工具包
 
 示例:
-  bash pool-installer.sh --dry-run --group robot,vue
-  bash pool-installer.sh --group smoke --yes
+  bash pool-installer.sh --configure-only --group tools   # 阶段一：只写配置不还原
+  bash pool-tools/restore-run.sh .repo-mirror/pool-restore.env  # 阶段二：按配置批量还原
+  bash pool-installer.sh --dry-run --group tools,vue
+  bash pool-installer.sh --group tools --yes
   bash pool-installer.sh --list-only
   bash pool-installer.sh --key-dir ~/.secrets --force
 
@@ -123,14 +126,30 @@ while [ $# -gt 0 ]; do case "$1" in
   --jobs) JOBS="$2"; shift;;
   --landing-root) LANDING_ROOT="$2"; LANDING_ROOT_EXPLICIT=1; shift;;
   --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
+  --configure-only) CONFIG_ONLY=1;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
 
 # B4.3：stdin EOF 友好——非 TTY 且未进入任何非交互模式（--yes/--group/--list-only/dry-run）时，
 # 打印用法并 exit 0；绝不再落到逐组 key 弹窗制造“密钥路径无效”假提示。
-if [ ! -t 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$LIST_ONLY" = 0 ] && [ "$PLAN_ONLY" = 0 ] && [ -z "$GROUP_ARG" ]; then
+if [ ! -t 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$LIST_ONLY" = 0 ] && [ "$PLAN_ONLY" = 0 ] && [ -z "$GROUP_ARG" ] && [ "$CONFIG_ONLY" = 0 ]; then
   usage
   exit 0
 fi
+
+# ---- TSK-20261210-010：两阶段「先配置、后执行」——write_restore_env 复用（配置期+落位成功后同源）----
+write_restore_env() {  # $1=env 输出绝对路径；依赖 GROUP_CSV/MIRROR_ROOT_ABS/DATE_TAG/JOBS/GHCR_BASE/_KEYF
+  cat > "$1" <<ENVEOF
+# pool-restore.env — 由 pool-installer.sh 自动生成（$(date -u +%Y-%m-%dT%H:%M:%SZ)）
+# 用法: bash pool-tools/restore-run.sh $1
+# 批量还原：把 POOL_GROUPS 改成逗号分隔的桶名（留空=快照全部活跃桶语义不支持，须显式列出）
+POOL_GROUPS="$GROUP_CSV"
+POOL_TAG="${DATE_TAG:-}"            # 留空=当日 tag
+POOL_LANDING="$MIRROR_ROOT_ABS"
+POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
+POOL_GHCR_BASE="${GHCR_BASE:-}"
+POOL_JOBS="$JOBS"
+ENVEOF
+}
 
 # B14/P0-1（决定性根因）：执行代码来源反转——仓库内 tools/consume/* 优先，kit 仅 bootstrap 兜底。
 # 旧版 installer 用 $TOOLS_DIR（kit 解包目录）里的旧副本执行 plan/ManifestRepo，导致"仓库代码改对了、
@@ -189,6 +208,14 @@ fi
 
 # B4.3：所有交互 read 统一走本 helper——stdin EOF（pty/CI 未输入）时打印用法并 exit 0。
 ask() {  # $1=提示语  $2=变量名 → 成功回填变量；EOF → usage + exit 0
+  # TSK-20261210-010（用户实测反馈）：stdin 非终端（IDE 运行/重定向/管道残留）时 read 不等待
+  # 直接 EOF 或读到残留数据 → “没按回车就继续了/密钥没提示就跳过”。先验终端再读，非终端即
+  # 显式报错退出（rc=2），绝不静默继续；交互终端下 EOF（Ctrl-D）仍走 usage 友好退出。
+  if [ ! -t 0 ]; then
+    echo "错误: 本步骤需要交互终端输入（检测到 stdin 不是终端——请在真实终端中直接运行脚本；" >&2
+    echo "      非交互批量请用: pool-installer.sh --group <桶[,桶...]> --yes [--key-dir <目录>] 或 restore-run.sh）" >&2
+    exit 2
+  fi
   if ! read -rp "$1" "$2"; then
     echo >&2
     usage
@@ -728,6 +755,20 @@ else
   echo "落位根标记已写入: $MARK_FILE"
 fi
 
+# ---- TSK-20261210-010：--configure-only——先配置后执行之阶段一（零下载，只写 pool-restore.env）----
+# 用户工作流：① 本模式生成配置（不还原任何内容）→ ② 手工编辑 env 的 POOL_GROUPS 等参数 →
+# ③ restore-run.sh <env> 批量执行。私钥不在此询问（只透传 --key-dir 探测结果，执行期 restore-run→
+# installer --yes 自会按 rc=6 阻断口径校验）。
+if [ "$CONFIG_ONLY" = 1 ]; then
+  _KEYF=""
+  for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }; done
+  [ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
+  write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
+  echo "== 配置已生成（configure-only，零下载未还原）: $MIRROR_ROOT_ABS/pool-restore.env =="
+  echo "下一步: 编辑 POOL_GROUPS 为目标桶清单后执行: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env"
+  exit 0
+fi
+
 # ---- plan（零下载）：组/仓/镜像列表/总体积/是否需私钥/落位目录 ----
 echo "-- 计划（plan，零下载）--"
 if [ "$ASSUME_YES" = 0 ]; then
@@ -941,17 +982,7 @@ echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git + $MIRROR_ROOT_A
 # ---- TSK-20261210-009 D2：两阶段化——写 pool-restore.env（阶段二配置参数）----
 # 用户工作流：先用交互跑 1-2 个小桶验证流程 → 编辑本 env 把 POOL_GROUPS 扩到全部桶 →
 # restore-run.sh <env> 批量非交互落位（六步流水，失败默认继续提示不自动重试）。
-cat > "$MIRROR_ROOT_ABS/pool-restore.env" <<ENVEOF
-# pool-restore.env — 由 pool-installer.sh 自动生成（$(date -u +%Y-%m-%dT%H:%M:%SZ)）
-# 用法: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env
-# 批量还原：把 POOL_GROUPS 改成逗号分隔的桶名（留空=快照全部活跃桶语义不支持，须显式列出）
-POOL_GROUPS="$GROUP_CSV"
-POOL_TAG="${DATE_TAG:-}"            # 留空=当日 tag
-POOL_LANDING="$MIRROR_ROOT_ABS"
-POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
-POOL_GHCR_BASE="${GHCR_BASE:-}"
-POOL_JOBS="$JOBS"
-ENVEOF
+write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
 echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 POOL_GROUPS 后用 restore-run.sh 批量落位）"
 
 # ---- N 系列（F2/F6）：repo 环境持久化 + 一键检出脚本 ----

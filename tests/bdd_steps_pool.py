@@ -2516,6 +2516,43 @@ def then_b4_eof(ctx):
     assert "密钥路径无效" not in r.stdout and "请输入 key 文件完整路径" not in r.stdout, "出现假密钥提示"
 
 
+@step("then", r'启动器 configure-only 生成 env 且不触发落位')
+def then_t01_configure_only(ctx):
+    import subprocess as _sp, tempfile as _tf, json as _json
+    sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
+    with _tf.TemporaryDirectory(prefix="t01-cfg-") as _td:
+        r = _sp.run(["bash", str(sh), "--configure-only", "--group", "tools",
+                     "--landing-root", _td], stdin=_sp.DEVNULL, stdout=_sp.PIPE,
+                    stderr=_sp.STDOUT, text=True, timeout=120, cwd=str(sh.parent.parent))
+        assert r.returncode == 0, "configure-only 应 exit 0，实际 %s：%s" % (r.returncode, r.stdout[-400:])
+        env_p = Path(_td) / "pool-restore.env"
+        assert env_p.is_file(), "pool-restore.env 未生成：%s" % r.stdout[-400:]
+        env_txt = env_p.read_text(encoding="utf-8")
+        assert 'POOL_GROUPS="tools"' in env_txt, "POOL_GROUPS 未写入"
+        assert "POOL_LANDING=" in env_txt and "POOL_JOBS=" in env_txt, "env 字段缺失"
+        assert not (Path(_td) / "manifest").exists(), "configure-only 不应生成清单仓（零落位）"
+
+
+@step("then", r'启动器用法含 configure-only 示例')
+def then_t01_usage(ctx):
+    src = (Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert "--configure-only" in src, "用法缺 --configure-only"
+    assert "restore-run.sh" in src, "用法缺 restore-run.sh 两阶段衔接示例"
+
+
+@step("then", r'启动器非终端 stdin 加密组询问显式报错 rc2')
+def then_t01_ask_nontty(ctx):
+    import subprocess as _sp, tempfile as _tf
+    sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
+    with _tf.TemporaryDirectory(prefix="t01-ask-") as _td:
+        r = _sp.run(["bash", str(sh), "--group", "private", "--landing-root", _td],
+                    stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True,
+                    timeout=300, cwd=str(sh.parent.parent))
+    assert r.returncode == 2, "非终端 stdin 应显式 rc=2，实际 %s：%s" % (r.returncode, r.stdout[-400:])
+    assert "需要交互终端" in r.stdout, "未给出交互终端指引：%s" % r.stdout[-400:]
+    assert "将跳过" not in r.stdout, "非终端下静默跳过加密仓"
+
+
 @step("then", r'启动器版本号从 config 读取无硬编码')
 def then_b4_version(ctx):
     src = (Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
