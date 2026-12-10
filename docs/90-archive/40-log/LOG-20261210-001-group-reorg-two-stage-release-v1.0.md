@@ -57,3 +57,19 @@ TSK-20261210-009（用户批复「全部同意 A 新建」）：①ghcr 旧 mirr
 - 追加定位：SC-B23-04 之红与 kit 新旧无关，实为断言正则缺陷 F-84——`([\w,，]+)` 不匹配连字符，
   展开「embedded,…,qt,rk-bsp,rk-docs,…」在 rk-bsp 处截断成 7 组假红（本地/CI 同源复现）。
   修复 tests/bdd_steps_pool.py 截取改为行级 `([^\r\n]+)`；单场景 PTY 复测 OK。
+
+## 5. 遗留收口（2026-12-10 追加，用户批复执行）
+
+### 5.1 ghcr 旧桶包清理（①另列项）
+- 工具：tools/build/pool_cleanup.py retired 子命令（packages API，缺省 dry-run）。
+- 缺陷修复 F-85：retired 名单含 rk/robot 时旧前缀 startswith 会误删现役 rk-bsp/robot-auto
+  等 tag；匹配改为全名语义 <name>[-meta][-YYYYMMDD]（regex fullmatch）。
+- 执行：dry-run 命中 17 版本（esp/rk/robot/raspberrypi 各日期 + robot-meta，含 -meta-日期），
+  逐一核对无现役桶后 --execute，删除 17/17；残留退役 tag 复查 = NONE。
+  （smoke/ai/app/blog/devops/mirror-vue 在 packages 内无遗留 tag，无需处理。）
+
+### 5.2 SC-M37-03 已发布组对账（新桶首发后）
+- 数据源：ghcr packages API 实拉全量 tag（96 tag/123 版本）落 /tmp/published_tags.txt。
+- ci_matrix verify-images：14 已发布 / 0 PENDING / 0 DRIFT，rc=0；
+- ci_matrix verify-postpush：14 镜像 base 齐全、加密桶（private）meta 齐全，rc=0。
+- 结论：已发布组 = 现行 14 桶，对账通过（meta tag 仅加密桶要求，B12/P0-2 语义）。

@@ -106,7 +106,10 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
         return []
     api = "https://api.github.com"
     headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
-    prefixes = tuple(names)
+    # F-85：前缀匹配会误伤现役桶（retired 含 rk/robot 时 startswith 命中 rk-bsp/robot-auto），
+    # 改为全名语义：<name>、<name>-meta、<name>-<YYYYMMDD>、<name>-meta-<YYYYMMDD>。
+    import re as _re
+    pats = [_re.compile(_re.escape(n) + r"(?:-meta)?(?:-\d{8})?$") for n in names]
     versions, page = [], 1
     while True:
         req = urllib.request.Request(
@@ -122,7 +125,7 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
     plan = []
     for v in versions:
         tags = ((v.get("metadata") or {}).get("container") or {}).get("tags") or []
-        hit = [t for t in tags if t.startswith(prefixes)]
+        hit = [t for t in tags if any(pp.fullmatch(t) for pp in pats)]
         if hit:
             plan.append((",".join(hit)[:60], v["id"]))
     print("retired 清理：名单=%s，命中 %d 个版本%s"
