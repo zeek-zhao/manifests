@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="project/fron-backframe" remote="github_https" groups="private" name="zeek-zhao/fron-backframe.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="project/fron-backframe-refactor" remote="github_https" groups="private" name="zeek-zhao/fron-backframe-refactor.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

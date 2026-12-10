@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <include name="manifests/_remotes.xml" />
+    <include name="manifests/_base.xml" />
+
+    <project path="linux/driver/imx6ull_NoosProgramProject" remote="github_https" groups="linux,github,visibility-public" name="100askTeam/100ask_imx6ull_NoosProgramProject.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="linux/driver/embed_linux_tutorial" remote="github_https" groups="linux,github,visibility-public" name="Embedfire/embed_linux_tutorial.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="linux/driver/stm32mp157-m4" remote="github_https" groups="linux,github,visibility-public" name="100askTeam/STM32MP157-M4_Examples.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="linux/lv_100ask_modules" remote="github_https" groups="linux,github,visibility-public" name="100askTeam/lv_100ask_modules.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="openharmony/kernel_liteos_a_note" remote="github_https" groups="openharmony,github,visibility-public" name="kuangyufei/kernel_liteos_a_note.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qt/DBoS-Desktop" remote="github_https" groups="qt,github,visibility-public" name="cocowts/DBoS-Desktop.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qt/QWidgetDemo" remote="github_https" groups="qt,github,visibility-public" name="feiyangqingyun/QWidgetDemo.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="qt/qtkaifajingyan" remote="github_https" groups="qt,github,visibility-public" name="feiyangqingyun/qtkaifajingyan.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="raspberrypi/awesome-raspberrypipico" remote="github_https" groups="raspberrypi,github,visibility-public" name="100askTeam/awesome-raspberrypipico.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/apollo" remote="github_https" groups="robot,github,visibility-public" name="ApolloAuto/apollo.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="tools/docker-compose" remote="github_https" groups="tools,github,visibility-public" name="zhengqingya/docker-compose.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="tools/vim/vim-fast" remote="github_https" groups="tools,github,visibility-public" name="chenxuan520/vim-fast.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="vue/gin-quasar-admin" remote="github_https" groups="vue,github,visibility-public" name="Junvary/gin-quasar-admin.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="vue/crudapi-admin-web" remote="github_https" groups="vue,github,visibility-public" name="crudapi/crudapi-admin-web.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="vue/datav-vue" remote="github_https" groups="vue,github,visibility-public" name="pengxiaotian/datav-vue.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="vue/variant-form" remote="github_https" groups="vue,github,visibility-public" name="vform666/variant-form.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="vue/vxe-table" remote="github_https" groups="vue,github,visibility-public" name="x-extends/vxe-table.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="esp/ESP8266-Demos" remote="github_https" groups="esp,github,visibility-public" name="AngelLiang/ESP8266-Demos.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="linux/kernel/flash-linux0.11-talk" remote="github_https" groups="linux,github,visibility-public" name="sunym1993/flash-linux0.11-talk.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="log/EasyLogger" remote="github_https" groups="log,github,visibility-public" name="armink/EasyLogger.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="log/easyloggingpp" remote="github_https" groups="log,github,visibility-public" name="abumq/easyloggingpp.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="log/spdlog" remote="github_https" groups="log,github,visibility-public" name="gabime/spdlog.git" dest-branch="v2.x" revision="refs/heads/v2.x" />
+    <project path="log/spdlog_demo" remote="github_https" groups="log,github,visibility-public" name="Fibird/spdlog_demo.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="log/PlotJuggler" remote="github_https" groups="log,github,visibility-public" name="facontidavide/PlotJuggler.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="log/rqt_plot" remote="github_https" groups="log,github,visibility-public" name="ros-visualization/rqt_plot.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="log/rosconsole" remote="github_https" groups="log,github,visibility-public" name="ros/rosconsole.git" dest-branch="noetic-devel" revision="refs/heads/noetic-devel" />
+    <project path="robot/ros_21_tutorials" remote="github_https" groups="robot,github,visibility-public" name="huchunxu/ros_21_tutorials.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/ros_exploring" remote="github_https" groups="robot,github,visibility-public" name="huchunxu/ros_exploring.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/ROBOTIS-GIT/DynamixelSDK" remote="github_https" groups="robot,github,visibility-public" name="ROBOTIS-GIT/DynamixelSDK.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/ROBOTIS-GIT/hls_lfcd_lds_driver" remote="github_https" groups="robot,github,visibility-public" name="ROBOTIS-GIT/hls_lfcd_lds_driver.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="robot/ROBOTIS-GIT/turtlebot3_msgs" remote="github_https" groups="robot,github,visibility-public" name="ROBOTIS-GIT/turtlebot3_msgs.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="robot/ROBOTIS-GIT/turtlebot3_simulations" remote="github_https" groups="robot,github,visibility-public" name="ROBOTIS-GIT/turtlebot3_simulations.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="robot/ros2/demos" remote="github_https" groups="robot,github,visibility-public" name="ros2/demos.git" dest-branch="rolling" revision="refs/heads/rolling" />
+    <project path="robot/ros2/examples" remote="github_https" groups="robot,github,visibility-public" name="ros2/examples.git" dest-branch="rolling" revision="refs/heads/rolling" />
+    <project path="robot/6-robot/wpr_simulation" remote="github_https" groups="robot,github,visibility-public" name="6-robot/wpr_simulation.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/6-robot/wpb_home" remote="github_https" groups="robot,github,visibility-public" name="6-robot/wpb_home.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/6-robot/wpb_cv" remote="github_https" groups="robot,github,visibility-public" name="6-robot/wpb_cv.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/ZZX_RUN" remote="github_https" groups="robot,github,visibility-public" name="kkmd66/ZZX_RUN.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/autoware2020-course" remote="github_https" groups="robot,github,visibility-public" name="t-thanh/autoware2020-course.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="robot/autoware" remote="github_https" groups="robot,github,visibility-public" name="autowarefoundation/autoware.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="robot/Autodrive_Toolchain" remote="github_https" groups="robot,github,visibility-public" name="ChenJiahao031008/Autodrive_Toolchain.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="tools/vim/PowerVim" remote="github_https" groups="tools,github,visibility-public" name="youngyangyang04/PowerVim.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="vue/quasar-tutorial" remote="github_https" groups="vue,github,visibility-public" name="dongwa/quasar-tutorial.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="c++/CGraph" remote="github_https" groups="other,github,visibility-public" name="ChunelFeng/CGraph.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="c++/CThreadPool" remote="github_https" groups="smoke,github,visibility-public" name="ChunelFeng/CThreadPool.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="c++/C-C-" remote="github_https" groups="other,github,visibility-public" name="tangtangcoding/C-C-.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="c++/cmake-examples" remote="github_https" groups="other,github,visibility-public" name="ttroy50/cmake-examples.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="c++/examples_CMake" remote="github_https" groups="other,github,visibility-public" name="jacking75/examples_CMake.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="c++/bazel_examples" remote="github_https" groups="other,github,visibility-public" name="bazelbuild/examples.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="tools/vim/vim-galore-zh_cn" remote="github_https" groups="tools,github,visibility-public" name="wsdjeg/vim-galore-zh_cn.git" dest-branch="master" revision="refs/heads/master" />
+</manifest>

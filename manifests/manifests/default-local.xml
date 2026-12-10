@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <include name="manifests/remotes/remotes-local.xml" />
+    <include name="manifests/include/group-esp.xml" />
+    <include name="manifests/include/group-linux.xml" />
+    <include name="manifests/include/group-log.xml" />
+    <include name="manifests/include/group-mirror-vue.xml" />
+    <include name="manifests/include/group-openharmony.xml" />
+    <include name="manifests/include/group-other.xml" />
+    <include name="manifests/include/group-private.xml" />
+    <include name="manifests/include/group-public.xml" />
+    <include name="manifests/include/group-qt.xml" />
+    <include name="manifests/include/group-raspberrypi.xml" />
+    <include name="manifests/include/group-rk.xml" />
+    <include name="manifests/include/group-robot.xml" />
+    <include name="manifests/include/group-smoke.xml" />
+    <include name="manifests/include/group-tools.xml" />
+    <include name="manifests/include/group-vue.xml" />
+</manifest>
