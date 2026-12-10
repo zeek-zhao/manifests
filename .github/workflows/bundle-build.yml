@@ -38,10 +38,16 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    container:
-      image: ghcr.io/${{ github.repository }}/kit:latest   # 全程在 kit 内执行
     steps:
       - uses: actions/checkout@v4
+      # TSK-20261210-009：sync 改 runner 直跑（不再进 kit 容器）——kit 内旧版 repo 对
+      # 浅检出本地路径 init -b 报 "revision main not found"；runner git 2.43 + repo 2.74 实测通过。
+      - name: 安装 repo 启动器（清华镜像单文件）
+        run: |
+          set -euxo pipefail
+          curl -fsSL https://mirrors.tuna.tsinghua.edu.cn/git/git-repo -o /usr/local/bin/repo
+          chmod +x /usr/local/bin/repo
+          repo --version
 
       - name: 生成构建矩阵
         run: |
