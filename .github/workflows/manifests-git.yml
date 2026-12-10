@@ -57,7 +57,8 @@ jobs:
           docker run --rm "$REF:main"
           ID=$(docker create "$REF:main")
           docker cp "$ID:/opt/manifests-git/manifests.git" /tmp/mg && docker rm "$ID"
-          test -f /tmp/mg/manifests/default.xml
-          ls /tmp/mg/manifests/include/ | head -3
           git -C /tmp/mg log -1 --format='MANIFESTS_GIT_OK %h %s'
+          git -C /tmp/mg show HEAD:manifests/default.xml >/dev/null   # 裸仓对象级校验（无工作树）
+          git -C /tmp/mg ls-tree --name-only HEAD manifests/include/ | head -3
+          git -C /tmp/mg ls-tree --name-only HEAD manifests/remotes/ | head -3
           docker system prune -af >/dev/null 2>&1 || true
