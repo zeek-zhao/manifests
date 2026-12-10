@@ -16,6 +16,7 @@ permissions:
   contents: read
   packages: write
 
+jobs:
   # PLN-20261210-001：manifests.git 独立镜像——清单仓高频变更，与 kit（低频基础工具）拆分，
   # 离线侧按需重拉本镜像即得最新清单快照（kit 不动）。tag=main（总是最新）+ 日期 tag。
   manifests-git:
