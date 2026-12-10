@@ -68,11 +68,11 @@ jobs:
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
           # manifest 根 = 独立组装 git（浅检出 clone 给 repo init 供 revision 不可靠，新 git 恒有 main）；
           # 生成器 include 前缀 manifests/...，故保留 manifests/ 目录层级，-m 指向 manifests/default.xml。
-          mkdir -p /work/mroot && cp -r "$GITHUB_WORKSPACE/manifests" /work/mroot/manifests
-          cd /work/mroot && git init -qb main && git add -A && \
+          mkdir -p $RUNNER_TEMP/mroot && cp -r "$GITHUB_WORKSPACE/manifests" $RUNNER_TEMP/mroot/manifests
+          cd $RUNNER_TEMP/mroot && git init -qb main && git add -A && \
             git -c user.name=ci -c user.email=ci@local commit -qm manifest
-          mkdir -p /work/src && cd /work/src
-          repo init -u /work/mroot -b main -m manifests/default.xml --groups "$GROUPS"
+          mkdir -p $RUNNER_TEMP/src && cd $RUNNER_TEMP/src
+          repo init -u $RUNNER_TEMP/mroot -b main -m manifests/default.xml --groups "$GROUPS"
           repo sync -c -j4
           COUNT=$(repo list 2>/dev/null | wc -l)
           echo "同步 $COUNT 仓（groups=$GROUPS）"
