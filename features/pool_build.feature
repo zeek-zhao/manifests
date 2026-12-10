@@ -52,7 +52,7 @@
 
   @SC-M37-03 @publish-state
   场景: B2 镜像发布门禁（矩阵内镜像必须存在）
-    当 校验镜像发布覆盖 已发布组 "linux,log,mirror-vue,openharmony,other,private,qt,raspberrypi,rk,robot,tools,vue,esp,zeek"
+    当 校验镜像发布覆盖 已发布组 "embedded,linux,log,openharmony,other,private,qt,rk-bsp,rk-docs,robot-auto,robot-ros,tools,vue,zeek"
     那么 镜像门禁通过且无缺失
 
   @SC-M37-04

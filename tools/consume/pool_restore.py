@@ -595,9 +595,14 @@ def main(argv=None):
         # B17：私有 package 的 tags/list 匿名不可见（private 桶会被误报缺失）——
         # 注入 GH_PAT 时直接走 PAT 交换，不赌匿名（2026-12-07 CI 实锤）。
         repo_path = OWNER + "/manifests"
+        # F-95：n 默认 100 会截断（tag 字典序后段被吞，2026-12-10 实锤 zeek-20261210 消失）；
+        # PAT 无 packages:read 时交换成功但 list 返回空——空则回退匿名重试。
+        url = GHCR_BASE + "/v2/%s/tags/list?n=1000" % repo_path
         tok, _mode = _pull_token(repo_path)
-        data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
-        for tag in sorted(set(data.get("tags", []))):
+        tags = http_json(url, tok).get("tags", []) or []
+        if not tags:
+            tags = http_json(url, None).get("tags", []) or []
+        for tag in sorted(set(tags)):
             print(tag)
         return 0
 

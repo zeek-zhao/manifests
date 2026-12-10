@@ -47,6 +47,8 @@ jobs:
           test -f config/data/manifests-excel-snapshot.json
 
       - name: "BDD 门禁（阻断；20261209 存量红修复后恢复）"
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}   # B23/B2 门禁查 private 桶 tag（匿名 list 不可见，2026-12-07 实锤）
         run: python3 -m unittest tests.test_bdd_features -v
 
       # B14/P0-1：paths 覆盖一致性校验——config.yaml kit.files 每个源文件必须落在本 workflow
