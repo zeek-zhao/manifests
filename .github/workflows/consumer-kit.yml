@@ -46,11 +46,6 @@ jobs:
             --excel --skip-deleted --export-json config/data/manifests-excel-snapshot.json
           test -f config/data/manifests-excel-snapshot.json
 
-      - name: "BDD 门禁（阻断；20261209 存量红修复后恢复）"
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}   # B23/B2 门禁查 private 桶 tag（匿名 list 不可见，2026-12-07 实锤）
-        run: python3 -m unittest tests.test_bdd_features -v
-
       # B14/P0-1：paths 覆盖一致性校验——config.yaml kit.files 每个源文件必须落在本 workflow
       # on.push.paths 覆盖范围内（tools/** 或 config/**）。kit.files 新增跳出覆盖面的文件即红，
       # 强制维护者同步上面 paths，避免再次出现"改了 kit.files 源文件却不触发重建"。
@@ -234,6 +229,16 @@ jobs:
         run: |
           echo "::error::kit 回拉完整性验证失败——本次 :kit tag 可能仍是旧内容，请勿使用一键还原；待 kit 工作流修复并重跑通过后再用。"
           echo "KIT_STALE=1" >> "$GITHUB_ENV"
+
+      # P0 时序修复（2026-12-10）：BDD 门禁移至 kit 推送+回拉验证之后。
+      # 原因：旧时序"门禁在前、推送在后"，而门禁经 ghcr 消费 kit:latest——kit 一旦过期
+      # （如 20261209 存量红期间推送被阻断），门禁永远用旧 kit 测新代码，kit 永远无法刷新，
+      # 形成死锁（kit:latest 停在七桶时代，B23-04 菜单口径必红）。现与镜像管线一致：
+      # 构建成功→推送→回拉验证→BDD 门禁压测已发布 kit；门禁失败仍标红整个 run。
+      - name: "BDD 门禁（阻断；压测已发布 kit）"
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}   # B23/B2 门禁查 private 桶 tag（匿名 list 不可见，2026-12-07 实锤）
+        run: python3 -m unittest tests.test_bdd_features -v
 
       - name: 清理（缓存 prune，构建产物不出构建机原则）
         if: always()
