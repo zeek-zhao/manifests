@@ -59,13 +59,10 @@ jobs:
         run: |
           # 私有仓克隆需要 token：github.com 统一改写为 x-access-token 认证
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
-          # repo 的 manifest 根 = default.xml 所在目录的「内容」为仓库根
-          # （default.xml 的 include 以该根为相对路径），故先组装独立 manifest git。
-          mkdir -p /work/mroot && cp -r manifests/* /work/mroot/
-          cd /work/mroot && git init -qb main && git add -A && \
-            git -c user.name=ci -c user.email=ci@local commit -qm manifest
+          # manifest 根 = 仓库 checkout 根：生成器以项目根为 include 前缀
+          # （default.xml 的 include 写 manifests/... 相对路径），-m 指向 manifests/default.xml。
           mkdir -p /work/src && cd /work/src
-          repo init -u /work/mroot -b main --groups "$GROUPS"
+          repo init -u "$GITHUB_WORKSPACE" -b main -m manifests/default.xml --groups "$GROUPS"
           repo sync -c -j4
           COUNT=$(repo list 2>/dev/null | wc -l)
           echo "同步 $COUNT 仓（groups=$GROUPS）"
