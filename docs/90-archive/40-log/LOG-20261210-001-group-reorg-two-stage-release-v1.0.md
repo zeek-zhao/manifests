@@ -80,3 +80,5 @@ TSK-20261210-009（用户批复「全部同意 A 新建」）：①ghcr 旧 mirr
 - ② pool-installer.sh 新增 `--configure-only`（只写 pool-restore.env 零下载退出；write_restore_env() 与落位末尾同源）；usage 增参数与两阶段示例；
 - ③ `ask()` 终端守护：非终端 stdin 显式 rc=2 + 非交互指引，杜绝「没按回车就继续/密钥无声跳过」；
 - 验证：新增 SC-T01-01/02 PASS；全量 244 用例与基线对照零回归（6 失败为环境依赖既有问题）。
+- 复查结论：DSN-ci-seven-things.md 中 ai/esp/raspberrypi/mirror-vue 等为历史放量记录（带 run 号与时间），非现行配置说明，保留不动；四本 GUIDE 与 DSN-overview 无退役名残留。
+- 潜在问题清单（不在本轮修）：a) restore-run.sh 直接 source env，env 被篡改可执行任意命令（本地文件低风险）；b) configure-only 会写 .landing-root 标记（配置即占位落位根，重复执行幂等）；c) 本地基线 6 个 BDD 失败（SC-B13-01/B13-11/B14-02/B16-07/M16-05/M19-05）为环境依赖既有问题待另查；d) consumer-kit 的 push paths 不含 tests/**，纯测试提交需手动 dispatch 才跑 BDD 门禁（本轮已实测走 dispatch 验证）。
