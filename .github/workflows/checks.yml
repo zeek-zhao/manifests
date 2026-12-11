@@ -55,7 +55,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m pip install --quiet pre-commit==3.7.1 ruff==0.6.3 pyflakes==3.2.0
+      - run: python3 -m pip install --quiet pre-commit==3.7.1 ruff==0.6.3 pyflakes==3.2.0 openpyxl
       - run: ruff check tools/ tests/ || ruff check --exit-zero tools/ tests/
       - name: BDD（PR 快子集 / dispatch 可全量）
         run: |
