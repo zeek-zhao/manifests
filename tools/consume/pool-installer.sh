@@ -1042,6 +1042,11 @@ echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 PO
 # ---- N 系列（F2/F6）：repo 环境持久化 + 一键检出脚本 ----
 # F2：REPO_URL 只在安装器进程内 export 不够——用户在新 shell 里 repo init 仍会从
 # googleapis/清华拉 git-repo 源码。生成 env 文件，source 一次即永久本地源。
+# F-82（用户反馈：repo-env.sh 里 REPO_URL 落成空/清华 https）：REPO_URL 为空但本地
+# 启动器 mirror 已就绪时，直接以 file:// 本地源写入，绝不让空值/外网源落盘。
+if [ -z "${REPO_URL:-}" ] && [ -d "$REPO_LAUNCH_MIRROR" ]; then
+  export REPO_URL="file://$REPO_LAUNCH_MIRROR"
+fi
 cat > "$MIRROR_ROOT_ABS/repo-env.sh" <<ENVEOF
 # 由 pool-installer.sh 自动生成（$(date +%F)）：source 本文件后 repo init/sync 使用本地源
 export REPO_URL="${REPO_URL:-}"
@@ -1058,15 +1063,37 @@ ENVEOF
 cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
 #!/usr/bin/env bash
 # 由 pool-installer.sh 自动生成：一键检出工作区（先 source repo-env.sh）
+# F-82：离线优先——落位产物自带 default-local.xml（四 remote fetch=file://<mirror>/，
+# project name=<owner>/<repo>.git 正对 mirror 真身布局）。--local-only 下 pool 内仓
+# 全离线秒出；池外仓（Excel 有、本地 mirror 无）自动回落在线 default.xml。
 set -euo pipefail
 MIRROR_ROOT="$MIRROR_ROOT_ABS"
 BRANCH="$_MBRANCH"
 DEST="\${1:-./workspace}"
 source "\$MIRROR_ROOT/repo-env.sh"
 mkdir -p "\$DEST" && cd "\$DEST"
-repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default.xml \
-  --reference="\$MIRROR_ROOT/" --no-clone-bundle
-repo sync -j4 --local-only || { echo "本地 sync 失败，回落在线拉取…" >&2; repo sync -j4; }
+# 把镜像根的 default-local.xml 补进清单仓（pool_mirror 写在根，repo -m 只认清单仓内文件）
+if [ -f "\$MIRROR_ROOT/default-local.xml" ] && [ ! -f "\$MIRROR_ROOT/manifest/default-local.xml" ]; then
+  cp "\$MIRROR_ROOT/default-local.xml" "\$MIRROR_ROOT/manifest/default-local.xml"
+  git -C "\$MIRROR_ROOT/manifest" add default-local.xml 2>/dev/null || true
+  git -C "\$MIRROR_ROOT/manifest" -c user.name=pool -c user.email=pool@local commit -qm "F-82: default-local.xml (offline)" 2>/dev/null || true
+fi
+LOCAL_OK=0
+if [ -f "\$MIRROR_ROOT/manifest/default-local.xml" ]; then
+  if repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default-local.xml \\
+       --reference="\$MIRROR_ROOT/" --no-clone-bundle \\
+    && repo sync -j4 --local-only; then
+    LOCAL_OK=1
+    echo "离线检出完成（default-local.xml，本地 mirror 直取）"
+  else
+    echo "离线清单 sync 未全通过（Excel 含本地 mirror 外的仓），回落在线 default.xml…" >&2
+  fi
+fi
+if [ "\$LOCAL_OK" != 1 ]; then
+  repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default.xml \\
+    --reference="\$MIRROR_ROOT/" --no-clone-bundle
+  repo sync -j4 --local-only || { echo "本地 sync 失败，回落在线拉取…" >&2; repo sync -j4; }
+fi
 echo "检出完成: \$DEST（全离线优先；GH_TOKEN 未设时私有仓会在在线回落阶段失败）"
 CKEOF
 chmod +x "$MIRROR_ROOT_ABS/checkout.sh"

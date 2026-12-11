@@ -43,6 +43,31 @@ def _size_mb(repo: Dict) -> float:
     return 0.0
 
 
+def load_bucket_sizes(snapshot_path: str) -> Dict[str, float]:
+    """F-83（用户反馈：计划体积恒 0.0）：读快照同目录 pool-stats.json 的桶级实测体积。
+
+    kit 内 pool-stats.json 由构建侧生成（size_mb=桶镜像实测压缩体积），菜单已用它展示；
+    计划阶段零下载，只能取这份现成数据。文件缺失/损坏 → {}（回退恒 0，不阻断计划）。
+    """
+    import os
+    stats_path = os.path.join(os.path.dirname(str(snapshot_path)), "pool-stats.json")
+    try:
+        with open(stats_path, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, float] = {}
+    for bucket, v in raw.items():
+        if isinstance(v, dict):
+            try:
+                out[str(bucket)] = float(v.get("size_mb") or 0.0)
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
 def _is_private(repo: Dict) -> bool:
     """D3：私有仓进 private 镜像；需私钥判定兼容『仓库属性=private』与『image=private』。"""
     return str(repo.get("仓库属性") or "").strip() == "private" or str(repo.get("image") or "").strip() == "private"
@@ -50,14 +75,17 @@ def _is_private(repo: Dict) -> bool:
 
 def plan(selection: Iterable[str], repositories: List[Dict],
          image_route: Optional[Dict[str, str]] = None,
-         landing_root: str = "mirror") -> Dict:
+         landing_root: str = "mirror",
+         bucket_sizes: Optional[Dict[str, float]] = None) -> Dict:
     """B4.2：计划阶段零下载。
 
     selection: 所选组名（如 ["robot","vue"]）。
     repositories: 快照 repositories（含 groups/image/仓库属性/origin 或 name/仓库大小(MB)）。
     image_route: {origin: image}（B3.2 路由）；缺省按仓库的 image 字段。
+    bucket_sizes: {image: size_mb}（F-83，pool-stats.json 实测桶体积；缺省回退恒 0）。
     返回计划 dict：groups/repos/images/volume_mb/need_key/landing_root/origins。
     """
+    sizes = {k: float(v) for k, v in (bucket_sizes or {}).items() if isinstance(v, (int, float))}
     sel = set(g.strip() for g in (selection or []) if str(g).strip())
     # B17/F-79：过滤口径与 route_images/precheck 统一为桶（image∈selection）。
     # groups 口径会把 Excel 多组私有仓（groups 含 linux/zeek，image=private）混入
@@ -73,7 +101,8 @@ def plan(selection: Iterable[str], repositories: List[Dict],
         origin = _origin(r)
         image = route.get(origin) or str(r.get("image") or "other") or "other"
         images[image].append(origin)
-        volume[image] += _size_mb(r)
+        # F-83：优先用 pool-stats.json 实测桶体积；stats 缺失时回退恒 0（B20/R15 兼容）。
+        volume[image] = sizes.get(image, _size_mb(r))
         if _is_private(r):
             need_key = True  # 私钥一次判定（E2：key 只问一次）
     return {
@@ -91,9 +120,13 @@ def plan(selection: Iterable[str], repositories: List[Dict],
 
 def plan_from_snapshot(groups: Iterable[str], snapshot_path: str,
                        landing_root: str = "mirror") -> Dict:
-    """从快照 JSON 生成计划（installer --dry-run 调用，零网络零下载）。"""
+    """从快照 JSON 生成计划（installer --dry-run 调用，零网络零下载）。
+
+    F-83：自动读快照同目录 pool-stats.json 作为桶体积（缺文件回退 0，BDD 夹具不受影响）。
+    """
     data = json_load(snapshot_path)
-    return plan(groups, data.get("repositories", []), landing_root=landing_root)
+    return plan(groups, data.get("repositories", []), landing_root=landing_root,
+                bucket_sizes=load_bucket_sizes(snapshot_path))
 
 
 class ImageNotPublished(RuntimeError):
