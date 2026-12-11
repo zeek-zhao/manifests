@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -351,11 +352,21 @@ def ensure_manifest_repo(landing_root: str, groups: list,
     if kit_dir:
         bundle = Path(kit_dir) / "manifests.bundle"
         if bundle.is_file() and not (mdir / ".git").exists():
-            r = subprocess.run(["git", "clone", "-q", str(bundle.resolve()), str(mdir)],
+            # F-91b：mdir 可能已存在非空（上一轮还原残留清单文件，git clone 拒绝非空目录）——
+            # 先克隆到临时目录，再把 .git 与工作树内容并入 mdir（dock 内容为权威，覆盖旧文件）。
+            import tempfile as _tf
+            _tmpd = Path(_tf.mkdtemp(prefix="manifests-dock-"))
+            r = subprocess.run(["git", "clone", "-q", str(bundle.resolve()), str(_tmpd / "m")],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if r.returncode != 0:
+                shutil.rmtree(_tmpd, ignore_errors=True)
                 raise ManifestCommitError(
                     "manifests.bundle clone 失败: %s" % ((r.stderr or r.stdout).strip()[:300]))
+            try:
+                shutil.move(str(_tmpd / "m" / ".git"), str(mdir / ".git"))
+                shutil.copytree(str(_tmpd / "m"), str(mdir), dirs_exist_ok=True)
+            finally:
+                shutil.rmtree(_tmpd, ignore_errors=True)
 
     default_xml = mdir / "default.xml"
     existing = read_existing_groups(default_xml)
