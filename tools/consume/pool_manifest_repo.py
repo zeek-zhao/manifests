@@ -345,6 +345,17 @@ def ensure_manifest_repo(landing_root: str, groups: list,
     mdir.mkdir(parents=True, exist_ok=True)
     inc.mkdir(parents=True, exist_ok=True)
     rem.mkdir(parents=True, exist_ok=True)
+    # F-91（TSK-20261211 用户裁定）：manifests 清单仓以 kit 内 bundle（dock）为权威源——
+    # 不再从快照生成；解开后就地放置，组/数据源以 bundle 为准。
+    # bundle 不存在（旧 kit / 部分 BDD 夹具）时回退原快照生成路径，保证兼容。
+    if kit_dir:
+        bundle = Path(kit_dir) / "manifests.bundle"
+        if bundle.is_file() and not (mdir / ".git").exists():
+            r = subprocess.run(["git", "clone", "-q", str(bundle.resolve()), str(mdir)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if r.returncode != 0:
+                raise ManifestCommitError(
+                    "manifests.bundle clone 失败: %s" % ((r.stderr or r.stdout).strip()[:300]))
 
     default_xml = mdir / "default.xml"
     existing = read_existing_groups(default_xml)

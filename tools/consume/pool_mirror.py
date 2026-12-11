@@ -41,6 +41,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -50,7 +51,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pool_manifest import render_manifest
+from pool_manifest import render_manifest, render_project
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
 from pool_registry import PoolError, DiskError  # B20/R07 领域异常  # P2-8 领域异常基类
@@ -264,6 +265,82 @@ def _write_xml(rows, fetch_base, xml_out, group):
     Path(xml_out).write_text(
         render_manifest(projects, prelude_lines=prelude, comments=comments),
         encoding="utf-8")
+
+
+# ---------------------------------------------------------------- F-90：default-local.xml include 化 + 只增不减（TSK-20261211 用户裁定）
+#
+# default-local.xml 不再整文件重写（多桶/多次还原互相覆盖，实锤：linux 桶跑完 zeek 桶再跑，
+# 前者的 project 从清单里消失）。新语义：
+#   - 每桶一个分片 <landing>/manifest/include/group-local-<桶>.xml（与 repo include 片段同构，
+#     全 <manifest> 文档）；同名 project 已存在则一个字节不动，缺失才追加（只增不减）；
+#   - default-local.xml = 四 remote prelude + 全部分片 <include> 并集（排序幂等）；
+#   - pool-manifest.xml 维持旧行为（单次运行快照视图，兼容旧消费方）。
+_PROJ_NAME_RE = re.compile(r'<project\b[^>]*\bname="([^"]+)"')
+_LOCAL_INC_RE = re.compile(r'<include\s+name="(include/group-local-[^"]+\.xml)"')
+
+
+def _local_inc_name(group: str) -> str:
+    return "include/group-local-%s.xml" % group
+
+
+def _upsert_local_fragment(root: Path, group: str, projects: list) -> bool:
+    """写/并集更新 group-local-<group>.xml 分片；返回是否产生内容变化。
+
+    只增不减：已存在 project（按 name）原样保留，仅追加新增 project；
+    同组重跑（revision 变了也不覆盖既有行——历史行即当时还原凭证）。
+    """
+    frag = root / "manifest" / "include" / ("group-local-%s.xml" % group)
+    frag.parent.mkdir(parents=True, exist_ok=True)
+    old_names: set = set()
+    old_lines: list = []
+    if frag.exists():
+        text = frag.read_text(encoding="utf-8")
+        old_lines = [ln for ln in text.splitlines() if ln.strip().startswith("<project")]
+        old_names = set(_PROJ_NAME_RE.findall(text))
+    new_lines = []
+    added = 0
+    for p in projects:
+        name = p.get("name") or ""
+        if name in old_names:
+            continue
+        new_lines.extend(render_project(p))
+        old_names.add(name)
+        added += 1
+    if not old_lines and not added:
+        return False
+    if added or not frag.exists():
+        all_lines = old_lines + new_lines
+        head = '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>'
+        frag.write_text(head + "\n" + "\n".join(all_lines) + "\n</manifest>\n", encoding="utf-8")
+        return True
+    return False
+
+
+def _render_local_default(include_names: list, fetch_base: str) -> str:
+    """default-local.xml：四 remote prelude + 全部分片 include（排序幂等）。"""
+    fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<manifest>",
+             "<!-- 由 pool_mirror.py 生成（F-90 只增不减语义）；remote 四原名 fetch 同一绝对路径 -->"]
+    lines += ['    <remote name="%s" fetch="%s" />' % (n, fetch) for n in LOCAL_REMOTE_NAMES]
+    lines.append('    <default sync-j="%d" />' % REPO_SYNC_J)
+    for inc in sorted(set(include_names)):
+        lines.append('    <include name="%s" />' % inc)
+    lines.append("</manifest>")
+    return "\n".join(lines) + "\n"
+
+
+def _write_local_union(root: Path, rows_by_group: dict, fetch_base: str, xml_out: str) -> dict:
+    """按桶并集写出分片 + default-local.xml；返回 {"groups", "changed"}。"""
+    include_names = []
+    frag_dir = root / "manifest" / "include"
+    if frag_dir.is_dir():
+        include_names = [p.name for p in frag_dir.glob("group-local-*.xml")]
+        include_names = [_local_inc_name(n[len("group-local-"):-len(".xml")]) for n in include_names]
+    for g in sorted(rows_by_group):
+        _upsert_local_fragment(root, g, rows_by_group[g]["projects"])
+        include_names.append(_local_inc_name(g))
+    Path(xml_out).write_text(_render_local_default(include_names, fetch_base), encoding="utf-8")
+    return {"groups": sorted(rows_by_group), "changed": True}
 
 
 def _disk_free_kb(path):
@@ -531,8 +608,39 @@ def main(argv=None):
         pm_xml = str(root / "pool-manifest.xml")
         src_group = str((pools_man_list[0].get("group") if pools_man_list else None) or "pool")
         _write_xml(landed_rows, fetch_base, pm_xml, src_group)
-        if Path(xml_out).resolve() != Path(pm_xml).resolve():
-            Path(xml_out).write_text(Path(pm_xml).read_text(encoding="utf-8"), encoding="utf-8")
+        # F-90（TSK-20261211 用户裁定）：default-local.xml 改 include 化 + 只增不减——
+        # 每桶分片 include/group-local-<桶>.xml（同名 project 不动、缺失才追加），
+        # 多桶/多次还原并集共存，不再整文件互相覆盖。
+        _rows_by_group: dict = {}
+        for r in landed_rows:
+            _o = (r.get("entry") or {}).get("origin")
+            _g = route.get(_o, src_group)
+            _rows_by_group.setdefault(_g, []).append(r)
+        for _g, _rs in _rows_by_group.items():
+            _projs = []
+            for r in _rs:
+                ent = r.get("entry") or {}
+                _br = ent.get("branch")
+                _rel = ent.get("origin") or r.get("origin") or (r["name"] + ".git")
+                plat = str(ent.get("platform") or r.get("platform") or "github").strip()
+                _rn = "%s_https" % plat if plat in ("github", "gitee", "gitlab", "yoctoproject") else "github_https"
+                _projs.append({
+                    "name": _rel,
+                    "path": ent.get("sem_path") or r["name"],
+                    "remote": _rn,
+                    "groups": ent.get("groups") or [_g],
+                    "dest_branch": _br or None,
+                    "revision": ("refs/heads/%s" % _br) if _br else (r.get("head") or "HEAD"),
+                    "linkfiles": ent.get("linkfiles") or [],
+                })
+            _rows_by_group[_g] = {"projects": _projs}
+        _local = _write_local_union(root, _rows_by_group, fetch_base, xml_out)
+        # mdir 副本同步（checkout.sh 把 default-local.xml 拷进 manifest 仓时 include 已就位）
+        _mdir_xml = root / "manifest" / "default-local.xml"
+        try:
+            _mdir_xml.write_text(Path(xml_out).read_text(encoding="utf-8"), encoding="utf-8")
+        except OSError:
+            pass
         mm = root / "mirror-manifest.txt"
         # F-80c：追加写——多桶共用一个 landing_root，逐桶覆盖会只剩最后桶的清单
         # （e2e linux,zeek 实锤：期望 20 vs 实际 27）。消费方（orchestrator/e2e_assert）

@@ -1238,14 +1238,15 @@ def step_then_jwe_guarded(ctx):
 @step("then", r"脚本含 key 目录询问与跳过入口")
 def step_then_key_gate(ctx):
     s = ctx["script"]
-    for want in ("key 文件完整路径", "回车=跳过全部加密仓"):
+    # F-92（TSK-20261211 用户裁定）：交互必询问；回车回退 pool-restore.env KEY_PATH；全无 rc=6 中止。
+    for want in ("key 文件完整路径", "回车=回退 pool-restore.env KEY_PATH", "KEY_PATH="):
         assert want in s, "脚本缺 key 询问要素: %s" % want
 
 
 @step("then", r"密钥未找到时给原因且转仅公开仓不中断")
 def step_then_key_retry(ctx):
     s = ctx["script"]
-    for want in ("无效，请重新输入", "将跳过加密仓", "回车=跳过全部加密仓"):
+    for want in ("无效，请重新输入", "rc=6", "fail 6"):
         assert want in s, "脚本缺密钥降级要素: %s" % want
 
 
@@ -2569,7 +2570,9 @@ def then_b4_version(ctx):
 @step("then", r'docs 活跃文档恰 8 份且各在册')
 def then_b5_active_five(ctx):
     root = _ROOT / "docs"
-    active = [p for p in (root).rglob("*.md") if "90-archive" not in p.parts]
+    # F-92（2026-12-11）：40-log 为操作流水（LOG-YYYYMMDD-* 随任务增长），不计入活跃文档白名单
+    active = [p for p in (root).rglob("*.md")
+              if "90-archive" not in p.parts and "40-log" not in p.parts]
     names = {p.name for p in active}
     want = {"GUIDE-repo-download-sync.md", "GUIDE-restore-oneclick.md",
             "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md",
@@ -5694,3 +5697,71 @@ def then_v2_wf_identity(ctx, who):
     i = _V2["wf"].index("stats:")
     seg = _V2["wf"][i:]
     assert "user.name" in seg and who in seg, who
+
+
+# ---------- F-92 最小 Demo：加密→解密闭环（TSK-20261211 用户裁定） ----------
+
+@step("given", r"测试环境临时密钥对与 Demo 载荷")
+def given_f92_keys(ctx):
+    import tempfile as _tf
+    kdir = Path(_tf.mkdtemp(prefix="bdd-f92-key-"))
+    ctx["f92_keydir"] = kdir
+    # 临时密钥对：CI 专用，绝不落仓库（红线 4）。
+    subprocess.run(["openssl", "genrsa", "-out", str(kdir / "jwe.key"), "2048"],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["openssl", "rsa", "-in", str(kdir / "jwe.key"), "-pubout",
+                    "-out", str(kdir / "jwe.pub")],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # 错误私钥（另一对，用于负例）
+    subprocess.run(["openssl", "genrsa", "-out", str(kdir / "other.key"), "2048"],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert (kdir / "jwe.key").is_file() and (kdir / "jwe.pub").is_file()
+    ctx["f92_payload"] = b"demo-secret-pool-f92\n"
+
+
+@step("when", r"用 jwe\.pub 加密 Demo 载荷")
+def when_f92_encrypt(ctx):
+    import tempfile as _tf
+    kdir = ctx["f92_keydir"]
+    payload = ctx["f92_payload"]
+    plain = kdir / "demo.plain"
+    plain.write_bytes(payload)
+    # RSA-OAEP 信封模拟 JWE 契约：公钥加密、私钥解密（RSA2048 明文上限 190B，Demo 载荷远小于此）
+    assert len(payload) <= 190, "Demo 载荷超 RSA2048 单块上限"
+    subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin",
+                    "-inkey", str(kdir / "jwe.pub"),
+                    "-in", str(plain), "-out", str(kdir / "demo.enc")], check=True)
+    assert (kdir / "demo.enc").is_file() and (kdir / "demo.enc").read_bytes() != payload
+
+
+@step("then", r"用 jwe\.key 解密结果与原载荷一致")
+def then_f92_decrypt(ctx):
+    kdir = ctx["f92_keydir"]
+    subprocess.run(["openssl", "pkeyutl", "-decrypt",
+                    "-inkey", str(kdir / "jwe.key"),
+                    "-in", str(kdir / "demo.enc"), "-out", str(kdir / "demo.dec")], check=True)
+    assert (kdir / "demo.dec").read_bytes() == ctx["f92_payload"], "jwe.key 解密结果与原载荷不一致"
+
+
+@step("then", r"错误私钥解密失败")
+def then_f92_wrong(ctx):
+    import tempfile as _tf
+    kdir = ctx["f92_keydir"]
+    bad = kdir / "demo.bad"
+    r = subprocess.run(["openssl", "pkeyutl", "-decrypt",
+                        "-inkey", str(kdir / "other.key"),
+                        "-in", str(kdir / "demo.enc"), "-out", str(bad)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # RSA 解密对错误私钥可能「成功但得乱码」或直接失败，两者都算信封契约成立；
+    # 只有「解出原文」才是契约失效。
+    assert r.returncode != 0 or bad.read_bytes() != ctx["f92_payload"], \
+        "错误私钥竟解出原文（信封契约失效）"
+
+
+@step("then", r"安装器 --key 文件语义与 KEY_PATH 回退接线成立")
+def then_f92_installer_wiring(ctx):
+    src = (_HERE.parent / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    assert '--key) KEY_FILE_ARG="$2"' in src, "安装器缺 --key 文件参数"
+    assert '[ -f "$keydir" ] && priv="$keydir"' in src, "key 探测不兼容私钥文件直传"
+    for want in ("回车=回退 pool-restore.env KEY_PATH", "KEY_PATH=", "rc=6"):
+        assert want in src, "安装器缺 KEY_PATH 回退/强制要素: %s" % want

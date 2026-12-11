@@ -38,6 +38,8 @@ jobs:
     steps:
       - name: 检出
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # F-91：manifests.bundle 需完整清单子树历史（dock 克隆后就地可用）
       - name: 安装依赖（config.yaml 权威清单读取）
         run: python3 -m pip install --quiet PyYAML==6.0.2 openpyxl==3.1.5  # F-74：SC-B16-05 obsidian 合行场景 import openpyxl
       - name: 现产快照（Excel→snapshot，与 bundle-build 同一命令；pool_config.SNAPSHOT 文件名口径）
@@ -56,7 +58,7 @@ jobs:
           from pathlib import Path
           sys.path[:0] = [str(Path("tools")), *map(str, Path("tools").iterdir())]
           from pool_config import kit_files
-          generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle"}
+          generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle", "manifests.bundle"}
           bad = []
           for name in kit_files():
               if name in generated:
@@ -104,7 +106,7 @@ jobs:
           for d in [Path("tools")] + [p for p in Path("tools").iterdir() if p.is_dir()]:
               if str(d) not in sys.path: sys.path.insert(0, str(d))
           import pool_config
-          generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle"}
+          generated = {"ctd-decoder", "README.txt", "checksums.txt", "git-repo.bundle", "manifests.bundle"}
           # v2-B：pool-stats.json 由 bundle-build stats job 异步提交回 main——workflow_run 触发的
           # 首轮构建可能尚未合入，缺失仅告警（菜单体积显示「未知」），push(config/**) 触发的
           # 下一轮即带上。其余文件缺失仍是硬错误。
@@ -131,6 +133,22 @@ jobs:
               subprocess.run(["git", "-C", "/tmp/git-repo-mirror.git", "bundle",
                               "create", str(Path("kit/git-repo.bundle").resolve()), "--all"],
                              check=True)
+          # F-91（TSK-20261211 用户裁定）：manifests 清单仓 dock——清单子树快照打包为
+          # 单文件 bundle（组/数据源权威源）；消费者侧 ensure_manifest_repo 克隆后就地
+          # 放置，不再从 pools-manifest.json 快照生成清单仓。
+          if not Path("kit/manifests.bundle").exists():
+              subprocess.run(["rm", "-rf", "/tmp/manifests-dock"], check=True)
+              shutil.copytree("manifests", "/tmp/manifests-dock",
+                              ignore=shutil.ignore_patterns(".git"))
+              subprocess.run(["git", "-C", "/tmp/manifests-dock", "init", "-q"], check=True)
+              subprocess.run(["git", "-C", "/tmp/manifests-dock", "add", "-A"], check=True)
+              _env = dict(__import__("os").environ)
+              _env.update({"GIT_AUTHOR_NAME": "ci", "GIT_AUTHOR_EMAIL": "zeek.zhao@foxmail.com",
+                           "GIT_COMMITTER_NAME": "ci", "GIT_COMMITTER_EMAIL": "zeek.zhao@foxmail.com"})
+              subprocess.run(["git", "-C", "/tmp/manifests-dock", "commit", "-q",
+                              "-m", "manifests dock (consumer-kit)"], check=True, env=_env)
+              subprocess.run(["git", "-C", "/tmp/manifests-dock", "bundle", "create",
+                              str(Path("kit/manifests.bundle").resolve()), "HEAD"], check=True)
           PY
           # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发（源路径从 config.yaml owner_xml 派生）
           OWNER_XML_SRC=$(python3 -c 'import sys; from pathlib import Path; sys.path[:0]=[str(Path("tools")),*map(str,Path("tools").iterdir())]; import pool_config; print(pool_config._g("kit","owner_xml","manifests/generated/by-owner/{owner}.xml").format(owner=__import__("os").environ["POOL_OWNER"]))')

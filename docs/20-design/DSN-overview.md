@@ -3,8 +3,8 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | %s |
-| 版本 | v1.0 |
-| 日期 | 2026-12-08 |
+| 版本 | v1.1 |
+| 日期 | 2026-12-11 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | {{USER_NAME}} |
 | 状态 | 生效中 |
@@ -17,24 +17,38 @@
 - 数据基线：132 仓（公开 90 / 私有 42）；`zeek` 组覆盖 63 个自有仓。
 - 两条消费路径：标准 `repo` 清单（联网）、一键还原 + 本地落位（离线/受限）。
 
-## 2. 总体数据流
+## 2. 总体数据流（全链路，TSK-20261211 更新）
 
 ```mermaid
-flowchart LR
-    XLSX[Excel 事实源] --> GEN[generate_manifests]
+flowchart TD
+    subgraph CI[CI 工作流（GitHub Actions，全 ubuntu-latest）]
+        SYNC[excel-sync 定时<br/>周一 10:00 北京时间<br/>GitHub REST → Excel/快照] --> CHK[checks 门禁<br/>BDD + 清单校验]
+        CHK -->|push main 自动| CK[consumer-kit<br/>组装并发布工具集镜像]
+        CK --> BB[bundle-build 手动 dispatch<br/>快照→逐桶构建→推 ghcr]
+        REL[release-pool 定时<br/>周六 05:00 北京时间<br/>build_images 留空=全部桶] --> BB
+        BB --> RESTORE_WF[restore-pool 定时<br/>周六 14:00 北京时间<br/>抽验 ghcr 产物可还原]
+        MUSE[mirror-use 定时<br/>周日 07:00 北京时间<br/>工具行为验证]
+    end
+
+    XLSX[Excel 事实源<br/>config/data/manifests.xlsx] --> GEN[generate_manifests]
     GEN --> SNAP[快照 JSON]
-    GEN --> XML[manifests XML<br/>default + include + remotes]
-    SNAP --> PLAN[ci_matrix 按 image 出矩阵]
+    GEN --> XML[manifests XML<br/>default.xml + include + remotes]
+    SNAP --> PLAN[ci_matrix 按桶出矩阵]
     PLAN --> BUILD[pool_build 逐桶构建]
-    BUILD --> DIST[(分发仓库<br/>每 image 一个桶)]
-    DIST --> INS[pool-installer 一键脚本]
+    BUILD --> DIST[(ghcr.io/zeek-zhao/manifests<br/>14 活跃桶: embedded/linux/log/openharmony/<br/>other/private/qt/rk-bsp/rk-docs/<br/>robot-auto/robot-ros/tools/vue/zeek<br/>+ private-meta 加密元数据层)]
+    DIST --> CK2[consumer-kit 组装<br/>工具集镜像 manifests:kit<br/>+ :kit-YYYYMMDD 日期 tag]
+    CK2 --> BUNDLES[kit 内两份 bundle<br/>git-repo.bundle 清华 git-repo<br/>manifests.bundle 清单仓 dock]
+    BUNDLES --> INS[pool-installer 一键脚本<br/>--key 私钥文件交互强制化<br/>回车回退 pool-restore.env KEY_PATH]
     INS --> ORCH[pool_orchestrator<br/>plan→apply→verify]
-    ORCH --> RESTORE[pool_restore 还原]
-    RESTORE --> MIRROR[pool_mirror 落位]
-    MIRROR --> LOCAL[<landing>/<owner>/<repo>.git<br/>本地清单]
+    ORCH --> RESTORE[pool_restore 还原<br/>ctd-decoder 解密加密仓]
+    RESTORE --> MIRROR[pool_mirror 落位<br/>default-local.xml 只增不减<br/>每桶 include/group-local-*.xml]
+    MIRROR --> LOCAL[<landing>/<owner>/<repo>.git<br/>manifest 清单仓]
     XML --> REPO[repo init/sync]
     LOCAL --> REPO
 ```
+
+- 依赖关系：`checks` 绿是 `consumer-kit` 的前置；`consumer-kit` 发布 `manifests:kit` 成功后 `bundle-build` 才消费新 kit；`release-pool`/`restore-pool`/`mirror-use` 依赖 ghcr 桶镜像在位。
+- 加密链路：`jwe.pub`（入库）在构建侧加密 private 桶；还原侧需 `--key` 私钥文件（`jwe.key`/`key.txt`/PEM）+ `ctd-decoder` 解密；无私钥一律 rc=6 中止，不允许半还原。
 
 ## 3. 分桶模型（image 维度）
 
@@ -152,4 +166,5 @@ YAML 只存环境变量名与公钥/私钥路径约定，绝不写密钥明文�
 
 | 版本 | 日期 | 变更说明 | 编制 |
 |---|---|---|---|
+| v1.1 | 2026-12-11 | §2 全链路流程图更新：补 CI 五工作流与调度、14 活跃桶与 private-meta、kit 双 bundle（git-repo.bundle/manifests.bundle dock）、installer --key 强制化与 KEY_PATH 回退、default-local.xml 只增不减（TSK-20261211） | AI Agent (zeek.zhao) |
 | v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |

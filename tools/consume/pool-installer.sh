@@ -10,6 +10,7 @@ set -euo pipefail
 JWE_KEY="${JWE_KEY:-}"
 POOL_KEY_DIR="${POOL_KEY_DIR:-}"
 KEY_DIR_ARG="${KEY_DIR_ARG:-}"
+KEY_FILE_ARG="${KEY_FILE_ARG:-}"
 
 # O2/C-2：镜像名与代理候选唯一来源 = pool_config（config.yaml 权威，env 覆写只在此处）。
 # kit 脱离仓库运行时 pool_config.py 与脚本同目录（扁平），仓库内运行时在 tools/；两种布局都注入。
@@ -92,7 +93,8 @@ pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
   --plan-only             同 --dry-run，输出 JSON 计划
   --group <g[,g...]>      选择组（多组逗号分隔或空格；非交互模式必填）
   --snapshot <file>       指定本地快照 JSON（默认用 kit 内 manifests-excel-snapshot.json）
-  --key-dir <dir>         JWE 私钥目录/文件路径（jwe.key 或 key.txt）
+  --key <file>            JWE 私钥文件完整路径（jwe.key / key.txt / 任意 PEM 私钥；推荐）
+  --key-dir <dir>         （兼容旧参数）JWE 私钥所在目录（含 jwe.key 或 key.txt）
   --jobs <n>              落位并发度（默认 4；每仓独立临时子目录，并发安全）
   --landing-root <dir>    裸仓落位根目录（默认 ./.repo-mirror，落在项目根；须在 kit 解包目录之外）
   --registry-base <prefix> 镜像代理前缀（registry API 前缀；--mirror 为其兼容别名）
@@ -109,7 +111,7 @@ pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
   bash pool-installer.sh --dry-run --group tools,vue
   bash pool-installer.sh --group tools --yes
   bash pool-installer.sh --list-only
-  bash pool-installer.sh --key-dir ~/.secrets --force
+  bash pool-installer.sh --key ~/.secrets/jwe.key --force
 
 stdin EOF 友好：无交互输入（如管道/CI 未给 --group）时打印本用法并退出 0。
 EOF
@@ -125,7 +127,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --registry-base|--mirror) MIRROR="$2"; shift;; --date) DATE_TAG="$2"; shift;; --yes) ASSUME_YES=1;;
   --jobs) JOBS="$2"; shift;;
   --landing-root) LANDING_ROOT="$2"; LANDING_ROOT_EXPLICIT=1; shift;;
-  --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
+  --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --key) KEY_FILE_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
   --configure-only) CONFIG_ONLY=1;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
 
@@ -213,7 +215,7 @@ ask() {  # $1=提示语  $2=变量名 → 成功回填变量；EOF → usage + e
   # 显式报错退出（rc=2），绝不静默继续；交互终端下 EOF（Ctrl-D）仍走 usage 友好退出。
   if [ ! -t 0 ]; then
     echo "错误: 本步骤需要交互终端输入（检测到 stdin 不是终端——请在真实终端中直接运行脚本；" >&2
-    echo "      非交互批量请用: pool-installer.sh --group <桶[,桶...]> --yes [--key-dir <目录>] 或 restore-run.sh）" >&2
+    echo "      非交互批量请用: pool-installer.sh --group <桶[,桶...]> --yes --key <file>（或 --key-dir <目录>）或 restore-run.sh）" >&2
     exit 2
   fi
   if ! read -rp "$1" "$2"; then
@@ -281,7 +283,7 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   local p="${1//\\//}"
   [ -n "$p" ] || return 1
   if [ -f "$p" ]; then
-    case "$(basename "$p")" in jwe.key|key.txt) dirname "$p"; return 0;; *) return 1;; esac
+    case "$(basename "$p")" in jwe.key|key.txt) dirname "$p"; return 0;; *) echo "$p"; return 0;; esac  # --key FILE：任意 PEM 私钥文件全路径
   fi
   { [ -f "$p/jwe.key" ] || [ -f "$p/key.txt" ]; } && { echo "$p"; return 0; }
   return 1
@@ -297,6 +299,7 @@ check_key_pair() {  # $1=私钥所在目录 → 0 匹配/跳过，非 0 不匹�
   local priv=""
   [ -f "$keydir/jwe.key" ] && priv="$keydir/jwe.key"
   [ -z "$priv" ] && [ -f "$keydir/key.txt" ] && priv="$keydir/key.txt"
+  [ -z "$priv" ] && [ -f "$keydir" ] && priv="$keydir"   # --key FILE：直接给私钥文件
   [ -n "$priv" ] || { echo "KEYPAIR_SKIP: 未找到私钥文件"; return 0; }
   if [ ! -f "$pub" ]; then
     echo "KEYPAIR_SKIP: 本地无 jwe.pub（公钥在加密桶 <桶>-meta 镜像层内，文件名 jwe.pub）"
@@ -316,8 +319,14 @@ check_key_pair() {  # $1=私钥所在目录 → 0 匹配/跳过，非 0 不匹�
 KEY_FOUND=""
 # K-3/K-5：key 询问后移到选组之后——仅还原范围含加密仓时才问，交互模式必问完整路径（空输入重问）。
 # JWE 私钥（还原 ghcr 加密层）与 GitHub PAT（拉取私有包/克隆 manifest/回推）是两类不同凭证，分层处理。
-# --key-dir 给了就先探测（不询问）；交互询问推迟到 [5/5] 选组完成且确有加密仓时。
-if [ -n "$KEY_DIR_ARG" ]; then
+# --key/--key-dir 给了就先探测（不询问）；交互询问推迟到 [5/5] 选组完成且确有加密仓时。
+if [ -n "$KEY_FILE_ARG" ]; then
+  KEY_FOUND=$(key_dir_probe "$KEY_FILE_ARG" || true)
+  [ -n "$KEY_FOUND" ] || { echo "错误：--key 指定的私钥文件不存在: $KEY_FILE_ARG"; exit 1; }
+  if ! check_key_pair "$KEY_FOUND"; then
+    exit 2
+  fi
+elif [ -n "$KEY_DIR_ARG" ]; then
   KEY_FOUND=$(key_dir_probe "$KEY_DIR_ARG" || true)
   [ -n "$KEY_FOUND" ] || { echo "错误：--key-dir 指定路径未找到 jwe.key / key.txt"; exit 1; }
   # N6：可选前置校验——本地有 jwe.pub 即比对，不匹配直接中止（在拉 image 之前）
@@ -895,28 +904,45 @@ if [ "$_NEED_KEY" = 1 ]; then
     # B12/P0-1：rc=6 缺私钥——非交互（--yes）含加密仓却无 key 必须显式阻断，
     # 不允许"部分跳过继续跑"（红线5）。交互模式仍保留回车跳过的降级路径。
     [ -z "$KEY_FOUND" ] && fail 6 "所选组含加密仓但未提供可用的 JWE 私钥（rc=6）" \
-      "请加 --key-dir <dir>（含 jwe.key / key.txt）后重试" \
+      "请加 --key <file>（私钥文件完整路径）或 --key-dir <dir> 后重试" \
       "JWE 私钥用于解 ghcr 加密层，≠ GitHub PAT"
   elif [ -z "$KEY_FOUND" ]; then
     while :; do
-      ask "请输入 key 文件完整路径（回车=跳过全部加密仓）: " _kd
-      [ -n "$_kd" ] || { echo "未提供密钥——将跳过加密仓"; break; }
+      ask "请输入 key 文件完整路径（回车=回退 pool-restore.env KEY_PATH，仍无则中止）: " _kd
+      if [ -z "$_kd" ]; then
+        # F-92（TSK-20261211 用户裁定）：空输入回退 pool-restore.env 的 KEY_PATH；
+        # 仍无可用私钥则报错中止（加密仓如 zeek-zhao/nas-server.git 无 key 必然失败，不允许半还原）。
+        _env_key=""
+        for _envf in "$PWD/pool-restore.env" "$TOOLS_DIR/pool-restore.env"; do
+          if [ -f "$_envf" ]; then
+            _env_key=$(grep -E '^KEY_PATH=' "$_envf" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')
+            [ -n "$_env_key" ] && break
+          fi
+        done
+        if [ -n "$_env_key" ] && [ -f "${_env_key//\\//}" ]; then
+          KEY_FOUND=$(key_dir_probe "$_env_key" || true)
+          [ -n "$KEY_FOUND" ] || KEY_FOUND="$_env_key"
+          echo "回退 pool-restore.env KEY_PATH: $KEY_FOUND"
+          if ! check_key_pair "$KEY_FOUND"; then exit 2; fi
+          echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）"; break
+        fi
+        fail 6 "所选组含加密仓但未提供 JWE 私钥（rc=6；回退 pool-restore.env KEY_PATH 也未命中）" \
+          "请输入私钥文件完整路径（jwe.key / key.txt / 任意 PEM 私钥），或加 --key <file> 重试" \
+          "样例：加密仓 zeek-zhao/nas-server.git 无私钥必然解密失败，不允许跳过继续"
+      fi
       KEY_FOUND=$(key_dir_probe "$_kd" || true)
       if [ -n "$KEY_FOUND" ]; then
         # N6（用户裁定）：交互模式同样做私钥↔公钥指纹前置校验（FAIL 即中止，语义与 --key-dir 一致）。
         if ! check_key_pair "$KEY_FOUND"; then exit 2; fi
         echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）"; break
       fi
-      echo "该路径未找到 jwe.key / key.txt，无效，请重新输入（或回车跳过）"
+      echo "该路径未找到有效私钥文件，无效，请重新输入（或回车回退 KEY_PATH）"
     done
   fi
+  # F-92：交互模式亦不允许“缺 key 跳过加密仓”——走到这里 KEY_FOUND 必非空。
   if [ -z "$KEY_FOUND" ]; then
-    SKIP_PRIVATE=0
-    for g in "${SELECTED[@]}"; do
-      _c=$(grep -c " / 加密$" "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
-      SKIP_PRIVATE=$((SKIP_PRIVATE + _c))
-    done
-    echo "将跳过 $SKIP_PRIVATE 个加密仓（缺私钥）"
+    fail 6 "所选组含加密仓但未获得可用 JWE 私钥（rc=6）" \
+      "请用 --key <file> / --key-dir <dir> 或按提示输入私钥文件完整路径后重试"
   fi
 fi
 _KEYF=""
