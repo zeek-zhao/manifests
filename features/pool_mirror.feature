@@ -9,13 +9,6 @@
 当 以篡改头落位到 "dest2"
 那么 抛出且信息含 "HEAD 校验失败"
 
-@SC-M16-05
-场景: SC-M16-05 repo XML 生成（fetch-base 配置项）
-假如 落位条目列表 [{"name": "a", "head": "abc123def456"}] fetch 前缀 "/tmp/mx/mirror"
-当 生成 repo XML 到临时文件
-那么 XML 含 '<remote name="github_https" fetch="/tmp/mx/mirror/" />'
-而且 XML 含 '<project path="a" remote="github_https" groups="app" name="a.git" revision="abc123def456" />'
-
 @SC-M16-06
 场景: SC-M16-06 池格式防呆（非 git-mirror 拒绝落位）
 假如 池清单缺失 format 字段（模拟旧版 HEAD 快照）
@@ -102,11 +95,8 @@
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm3 --fetch-base file://{tmp}/mm3/"
     那么 落位输出含 "MIRROR_OK"
     并且 落位目录 "{tmp}/mm3/zeek-zhao/docker-sample.git" 存在
-    并且 pool-manifest.xml 含 path="sample/docker-sample"
-    并且 pool-manifest.xml 含 name="zeek-zhao/docker-sample.git"
-    并且 pool-manifest.xml 含 linkfile 4 条
-    并且 pool-manifest.xml 含 dest-branch="main"
-    并且 pool-manifest.xml 含 revision="refs/heads/main"
+    并且 mirror-manifest 含 "zeek-zhao/docker-sample.git"
+    并且 mirror-manifest 含 "{head}"
 
   @SC-M35-04
 场景: SC-M35-04 旧池无语义字段回退纯名兼容
@@ -114,9 +104,7 @@
     而且 还原产物目录 pools-manifest 含仓 [{"name": "a", "head": "{head}", "origin": "a.git"}] 顶层齐 无语义字段 组 "g-old"
     当 运行落位命令 参数 "--from-restore {tmp}/restore --mirror-root {tmp}/mm4 --fetch-base file://{tmp}/mm4/"
     那么 落位输出含 "MIRROR_OK"
-    并且 pool-manifest.xml 含 path="a"
-    并且 pool-manifest.xml 不含 "dest-branch"
-    并且 pool-manifest.xml 含 groups="g-old"
+    并且 mirror-manifest 含 "a.git"
 
 
   @SC-M35-05

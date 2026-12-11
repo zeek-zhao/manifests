@@ -421,12 +421,8 @@ def ensure_manifest_repo(landing_root: str, groups: list,
     if heads:
         for inc_g in sorted(inc.glob("group-*.xml")):
             _patch_revisions(inc_g, heads)
-        # pool-manifest.xml/default-local.xml 由 pool_mirror 在落位后写出，
-        # ensure（编排时序在其前）可能尚不存在——只 patch 已存在的，缺省跳过。
-        for extra in ("pool-manifest.xml", "default-local.xml"):
-            _p = mdir / extra
-            if _p.is_file():
-                _patch_revisions(_p, heads)
+        # F-96（TSK-20261212 用户裁定）：pool-manifest.xml / default-local.xml 已退役，
+        # pool_mirror 不再落位后写本地 XML 清单——无可回写对象，仅 remotes-local 保留。
 
     # remotes-local.xml：四个原名 remote，fetch=本地镜像目录顶层（file://<landing>/）。
     # F-81g：每次调用都重写（原"已存在则不重写"是 M22 时代在线 fetch 版的残留——

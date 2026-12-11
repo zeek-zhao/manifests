@@ -81,4 +81,4 @@ def render_manifest(projects: Iterable[dict], headers: Iterable[str] = (),
 
 
 # B9-2：build_locked_xml（发版锁定清单 locked.xml，remote="pool"）已按 D9 删除——
-# 消费端禁止生成 locked.xml、禁止 remote="pool"（本地清单走 render_local_manifest 四原名 remote）。
+# 消费端禁止生成 locked.xml、禁止 remote="pool"（F-96：本地 XML 清单已整体退役）。

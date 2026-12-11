@@ -11,13 +11,6 @@
     那么 每仓独立任务 且 任务数为 3
     而且 计划含对账步骤
 
-  @SC-M22-02
-  场景: 单仓落位不覆盖既有 XML
-    假如 既有 XML 内容 <project name="kuaidian.git" revision="abc"/>
-    而且 本次落位仓 "vue-sample" HEAD "def123"
-    当 生成合并 XML
-    那么 结果含 "kuaidian.git" 且含 "vue-sample.git"
-
   @SC-M22-03
   场景: 消费侧巡检流水线齐全
     当 审视巡检 workflow 文本

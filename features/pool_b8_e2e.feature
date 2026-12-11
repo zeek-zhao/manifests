@@ -74,7 +74,7 @@
     那么 骨架仅顶层镜像仓与 manifests 且带 --reference 与 --no-clone-bundle
 
   @SC-B8-E15
-  场景: E15 ② 更新（本地清单 + repo sync 取到 mirror 新增提交）
+  场景: E15 ② 更新（重跑 checkout.sh 真仓清单 + repo sync 取 mirror 新增提交，F-96）
     当 审视二是更新链路与本地清单
     那么 本地清单四个原名 remote 指向绝对路径且 repo sync 走本地
 

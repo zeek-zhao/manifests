@@ -65,7 +65,7 @@ LANDING_ROOT_EXPLICIT=0
 LANDING_MARK=".landing-root"
 
 # B12/P0-1：统一失败出口——任何阻断都走这里，保证"原因 + 原始日志 + 固定退出码"。
-# 退出码语义：0 成功 / 2 参数错 / 5 依赖镜像缺失 / 6 缺私钥 / 7 落位校验失败 / 8 清单仓提交失败 / 1 其它。
+# 退出码语义：0 成功 / 2 参数错 / 5 依赖镜像缺失 / 6 缺私钥 / 7 落位校验失败 / 1 其它。
 # 用法：fail <rc> <一句话原因> [补充行...]
 fail() {
   local rc="$1"; shift
@@ -988,11 +988,6 @@ fi
 
 # ---- 确认后：先落位（plan→apply→verify）；全部成功才写清单（B13/P0-2 顺序修正）----
 # 旧顺序先写清单后落位，落位失败（rc=7）会残留"清单声明了但磁盘没有"的脏清单，比直接失败更难查。
-# B14/P0-1：清单仓脚本取仓库代码优先（kit 副本没有 commit 逻辑，这正是 commit=? 的根因）。
-_MREPO="$CODE_DIR/pool_manifest_repo.py"; [ -f "$_MREPO" ] || _MREPO="$TOOLS_DIR/pool_manifest_repo.py"
-[ -f "$_MREPO" ] || _MREPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pool_manifest_repo.py"
-_MANIFEST_RESULT="$TOOLS_DIR/.manifest-result.json"
-_MANIFEST_DIR="$MIRROR_ROOT_ABS/manifest"
 
 set +e
 # B14/P0-1：--tools-dir 传仓库代码目录（pool_mirror.py 走仓库最新版，含 8 处 Accept 头）；
@@ -1029,45 +1024,13 @@ echo "== 落位完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verif
 # B14/P0-3/F-80d：编排证据已直接落 $MIRROR_ROOT_ABS（重定向目标），不再事后 cp——
 # 相对 TOOLS_DIR 在调用方 cwd 下解析漂移，e2e 实锤 .orch-result.json 缺失。
 
-# ---- 落位成功后才写清单（B13/P0-2）：先快照执行前状态，生成失败即回滚，绝不残留脏清单 ----
-if [ -f "$_MREPO" ]; then
-  _MSNAP="$TOOLS_DIR/.manifest-snap"
-  rm -rf "$_MSNAP"; mkdir -p "$_MSNAP"
-  for _f in default.xml .gitignore; do
-    [ -f "$_MANIFEST_DIR/$_f" ] && cp -a "$_MANIFEST_DIR/$_f" "$_MSNAP/$_f"
-  done
-  for _d in include remotes; do
-    [ -d "$_MANIFEST_DIR/$_d" ] && cp -a "$_MANIFEST_DIR/$_d" "$_MSNAP/$_d"
-  done
-  _manifest_rc=0
-  python3 "$_MREPO" --landing-root "$MIRROR_ROOT_ABS" --groups "$GROUP_CSV" \
-    --kit-dir "$TOOLS_DIR" --snapshot "$SNAPSHOT_JSON" > "$_MANIFEST_RESULT" 2>"$TOOLS_DIR/.manifest.err" || _manifest_rc=$?
-  if [ "$_manifest_rc" -ne 0 ]; then
-    # 回滚：还原执行前的清单文件（不动 .git 与已落位数据；pool_manifest_repo 内部已用原子写防半写）
-    for _f in default.xml .gitignore; do
-      if [ -f "$_MSNAP/$_f" ]; then cp -a "$_MSNAP/$_f" "$_MANIFEST_DIR/$_f"; else rm -f "$_MANIFEST_DIR/$_f"; fi
-    done
-    for _d in include remotes; do
-      rm -rf "$_MANIFEST_DIR/$_d"
-      [ -d "$_MSNAP/$_d" ] && cp -a "$_MSNAP/$_d" "$_MANIFEST_DIR/$_d"
-    done
-    fail 8 "清单仓生成失败（已回滚到执行前状态，落位数据保留）" \
-      "原始错误（.manifest.err）：" "$(tail -6 "$TOOLS_DIR/.manifest.err" 2>/dev/null)"
-  fi
-  _msha=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('commit','?')[:12])" "$_MANIFEST_RESULT" 2>/dev/null || echo '?')
-  echo "清单仓已生成/追加: $_MANIFEST_DIR/（commit=$_msha，default.xml + include/ + remotes/，repo init -u file:// 可用）"
-  rm -rf "$_MSNAP"
-else
-  echo "警告: 未找到 pool_manifest_repo.py，跳过清单仓生成（用 kit 内 manifests/）"
-fi
-echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify + 清单仓 commit 全部通过 =="
+echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify 全部通过 =="
 
 # ---- B10/P1-1 + P1-9：两条可复制命令 + 被跳过仓汇总（按实际产物，路径只拼一层）----
 echo ""
 echo "落位目录: $MIRROR_ROOT_ABS/（裸仓真身 <owner>/<repo>.git，origin 唯一键）"
-echo "本地清单仓: $MIRROR_ROOT_ABS/manifest/（default.xml + include/ + remotes/remotes-local.xml）"
-# B13/P1-6：回读清单仓真实分支名填 -b（git 版本不同默认分支可能是 master/main，不写死）。
-_MBRANCH=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('branch','master') or 'master')" "$_MANIFEST_RESULT" 2>/dev/null || echo master)
+# F-96：manifest 直指真仓 zeek-zhao/manifests，分支固定 main。
+_MBRANCH="main"
 
 # ---- F-95（用户确认方案）：组选择累积文件——只增不减，checkout.sh -g 用 ----
 # 每次安装把本次选中组并入 pool-groups.txt（排序去重；历史组绝不覆盖删除）。
@@ -1083,9 +1046,9 @@ pool_groups_merge() {  # $1=文件路径  $2=逗号分隔组列表
 pool_groups_merge "$MIRROR_ROOT_ABS/pool-groups.txt" "$GROUP_CSV"
 echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"
 echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"
-echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH -m default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"
+echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"
 echo "② 更新（已有工作区）："
-echo "   cd <工作区> && repo sync -j4    # 先重新运行本安装器落位新 tag，清单仓自动追加并集"
+echo "   cd <工作区> && repo sync -j4    # 真仓 default.xml 更新后 sync 即得新仓（-g 并集见 pool-groups.txt）"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
 fi
@@ -1095,11 +1058,11 @@ if [ -n "${REPO_URL:-}" ]; then
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: 清单 remote 默认 https 源；离线加速: repo init -u file://$MIRROR_ROOT_ABS/manifest -b main --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle"
 echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"
 echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"
 echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
-echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git + $MIRROR_ROOT_ABS/manifest/；编排结果: $TOOLS_DIR/.orch-result.json"
+echo "更新 mirror: 重新运行本安装器（已落位仓自动复用，增量补齐新仓/新提交）"
+echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git；编排结果: $TOOLS_DIR/.orch-result.json"
 
 # ---- TSK-20261210-009 D2：两阶段化——写 pool-restore.env（阶段二配置参数）----
 # 用户工作流：先用交互跑 1-2 个小桶验证流程 → 编辑本 env 把 POOL_GROUPS 扩到全部桶 →
@@ -1143,11 +1106,11 @@ if [ -n "\${GH_TOKEN:-}" ]; then
   export GIT_CONFIG_VALUE_1="git@github.com:"
 fi
 ENVEOF
-# F6/F-95：一键检出（default.xml + -g 分组 + --reference 本地对象优先）
+# F-96：一键检出（真仓 default.xml + -g 分组 + --reference 本地对象优先）
 cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
 #!/usr/bin/env bash
-# 由 pool-installer.sh 自动生成（F-95，用户确认方案）：
-#   repo init -u file://<manifest> -b <branch> -g <组列表> --reference=<mirror>
+# 由 pool-installer.sh 自动生成（F-96）：
+#   repo init -u https://github.com/zeek-zhao/manifests.git -b <branch> -m manifests/default.xml -g <组列表> --reference=<mirror>
 # 组策略：-g 只同步选中组；组列表来自 pool-groups.txt（多次安装累积并集，只增不减）。
 # 本地优先：fetch 保持 https://github.com/，--reference（git alternates）让对象先查
 # 本地 mirror；镜像缺失的仓自动回退网络拉取——无需任何本地/远程切换处理。
@@ -1169,8 +1132,8 @@ fi
 [ \${#GROUPS[@]} -eq 0 ] && IFS=',' read -ra GROUPS <<< "\$GROUP_CSV"
 GROUP_ARG="\$(IFS=,; echo "\${GROUPS[*]}")"
 echo "同步分组: \$GROUP_ARG（组清单: \$GF，累积并集只增不减）"
-repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" \\
-  -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle
+repo init -u "https://github.com/zeek-zhao/manifests.git" -b "\$BRANCH" \
+  -m "manifests/default.xml" -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle
 repo sync -j4
 echo "检出完成: \$DEST（-g 分组同步；对象本地 mirror 优先，镜像缺仓自动回退 https）"
 CKEOF
@@ -1183,4 +1146,4 @@ if [ -n "${REPO_URL:-}" ]; then
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: 清单 remote 默认 https 源；checkout.sh 已用 --local-only 全离线优先，失败自动回落在线"
+echo "提示: manifest 直指真仓 zeek-zhao/manifests（https）；--reference 走本地 mirror 对象优先，缺仓自动回退网络"

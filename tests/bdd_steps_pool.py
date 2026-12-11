@@ -249,22 +249,6 @@ def then_no_err(ctx):
     assert ctx["err"] is None, ctx["err"]
 
 
-@step("given", r"落位条目列表 (\[.*\]) fetch 前缀 \"([^\"]+)\"")
-def given_repos(ctx, payload, fetch):
-    ctx["repos"], ctx["fetch"] = json.loads(payload), fetch
-    ctx["tmp"] = tempfile.mkdtemp(prefix="bdd-xml-")
-
-
-@step("when", r"生成 repo XML 到临时文件")
-def when_write_xml(ctx):
-    xml_out = Path(ctx["tmp"]) / "pool-manifest.xml"
-    pool_mirror._write_xml(ctx["repos"], ctx["fetch"], str(xml_out), "app")
-    ctx["xml"] = xml_out.read_text(encoding="utf-8")
-
-
-@step("then", r"XML 含 '(.+)'")
-def then_xml(ctx, frag):
-    assert frag in ctx["xml"], ctx["xml"]
 
 
 @step("given", r"池清单缺失 format 字段（模拟旧版 HEAD 快照）")
@@ -910,39 +894,6 @@ def then_plan_verify(ctx):
     assert all(t["verify"] for t in ctx["plan"]["tasks"])
 
 
-@step("given", r"既有 XML 内容 (.+)")
-def given_existing_xml(ctx, line):
-    d = Path(ctx.setdefault("tmpdir", tempfile.mkdtemp(prefix="bdd-m22-")))
-    f = d / "pool-manifest.xml"
-    f.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n%s\n</manifest>\n' % line, encoding="utf-8")
-    ctx["xml_path"] = f
-
-
-@step("given", r"本次落位仓 (\S+) HEAD (\S+)")
-def given_new_repo_row(ctx, repo, head):
-    repo, head = repo.strip('"\''), head.strip('"\'')
-    ctx["new_row"] = {"name": repo + ".git", "head": head}
-
-
-@step("when", r"生成合并 XML")
-def when_merge_xml(ctx):
-    import re as _re
-    f = ctx["xml_path"]
-    text = f.read_text(encoding="utf-8")
-    row = ctx["new_row"]
-    line = '<project name="%s" revision="%s"/>' % (row["name"], row["head"])
-    if row["name"] in text:
-        text = _re.sub(r'<project name="%s"[^/]*/>' % _re.escape(row["name"]), line, text)
-    else:
-        text = text.replace("</manifest>", line + "\n</manifest>")
-    f.write_text(text, encoding="utf-8")
-    ctx["merged"] = f.read_text(encoding="utf-8")
-
-
-@step("then", r"结果含 (\S+) 且含 (\S+)")
-def then_merged_contains(ctx, a, b):
-    assert a in ctx["merged"] and b in ctx["merged"]
-
 
 @step("when", r"审视巡检 workflow 文本")
 def when_check_smokewf(ctx):
@@ -953,6 +904,20 @@ def when_check_smokewf(ctx):
 @step("then", r"巡检 workflow 含 (.+) 且含 (.+) 且含 (.+)")
 def then_smokewf(ctx, a, b, c):
     assert a.strip('"\'') in ctx["smokewf"] and b.strip('"\'') in ctx["smokewf"] and c.strip('"\'') in ctx["smokewf"], (a, b, c)
+
+
+def _latest_mirror_manifest(ctx):
+    import glob
+    cands = sorted(glob.glob(str(Path(ctx["tmp"]) / "*" / "mirror-manifest.txt")), key=lambda p: Path(p).stat().st_mtime)
+    assert cands, "mirror-manifest.txt 未生成"
+    return cands[-1]
+
+
+@step("then", r'mirror-manifest 含 "([^"]+)"')
+def then_mm_contains(ctx, needle):
+    txt = Path(_latest_mirror_manifest(ctx)).read_text(encoding="utf-8")
+    needle = needle.replace("{head}", str(ctx.get("head", "")))
+    assert needle in txt, txt
 
 
 # ---------- D5：两条 installer 全链 E2E（有 docker / 无 docker）----------
@@ -1838,54 +1803,6 @@ def given_restore_legacy(ctx, payload, group):
     _restore_dir_with(ctx, repos, group)
 
 
-def _latest_pool_manifest_xml(ctx):
-    import glob
-    cands = sorted(glob.glob(str(Path(ctx["tmp"]) / "*" / "pool-manifest.xml")), key=lambda p: Path(p).stat().st_mtime)
-    assert cands, "pool-manifest.xml 未生成"
-    return cands[-1]
-
-
-@step("then", r'pool-manifest\.xml 含 path="([^"]+)"')
-def then_xml_sem_path(ctx, path):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert 'path="%s"' % path in xml, xml
-
-
-@step("then", r'pool-manifest\.xml 含 linkfile (\d+) 条')
-def then_xml_linkfiles(ctx, n):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert xml.count("<linkfile ") == int(n), xml
-
-
-@step("then", r'pool-manifest\.xml 含 dest-branch="([^"]+)"')
-def then_xml_dest_branch(ctx, val):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert 'dest-branch="%s"' % val in xml, xml
-
-
-@step("then", r'pool-manifest\.xml 含 revision="([^"]*)"')
-def then_xml_revision(ctx, val):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert 'revision="%s"' % val.replace("{head}", ctx["head"]) in xml, xml
-
-
-@step("then", r'pool-manifest\.xml 含 name="([^"]*)"')
-def then_xml_name(ctx, val):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert 'name="%s"' % val in xml, xml
-
-
-@step("then", r'pool-manifest\.xml 不含 "([^"]+)"')
-def then_xml_not_contains(ctx, needle):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert needle not in xml, xml
-
-
-@step("then", r'pool-manifest\.xml 含 groups="([^"]+)"')
-def then_xml_groups(ctx, val):
-    xml = Path(_latest_pool_manifest_xml(ctx)).read_text(encoding="utf-8")
-    assert 'groups="%s"' % val in xml, xml
-
 
 # ---------- M35：default.xml 平铺（B9-2：locked.xml 死代码及场景已删） ----------
 
@@ -2390,14 +2307,15 @@ def then_b3_route(ctx):
 
 @step("then", r'pool-state 命中跳过且本地清单含 project')
 def then_b3_state(ctx):
-    from pool_mirror import PoolState, render_local_manifest
+    import pool_mirror as m
+    from pool_mirror import PoolState
     s = PoolState()
     assert not s.is_landed("robot", "d1", "o/a.git")
     s.mark_landed("robot", "d1", "o/a.git", "2026-12-04T00:00:00Z")
     assert s.is_landed("robot", "d1", "o/a.git")
     assert not s.is_landed("robot", "d2", "o/a.git")  # 换周 digest 变化不命中
-    xml = render_local_manifest(["o/a.git", "o/b.git"])
-    assert "file://<mirror-root>" in xml and xml.count("<project") == 2, xml
+    # F-96：本地清单生成退役（pool-manifest.xml/default-local.xml 均不再产出）
+    assert not hasattr(m, "render_local_manifest"), "render_local_manifest 应已删除"
 
 
 @step("then", r'kit 并发下载与解密目录 umask 0700')
@@ -2947,17 +2865,22 @@ def then_b8_e14(ctx):
 
 @step("when", r"审视二是更新链路与本地清单")
 def when_b8_e15(ctx):
-    ctx["b8_src"] = (_ROOT / "tools" / "consume" / "pool_mirror.py").read_text(encoding="utf-8")
+    src = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    import re as _re
+    m = _re.search(r'cat > "\$MIRROR_ROOT_ABS/checkout\.sh" <<CKEOF\n(.*?)\nCKEOF', src, _re.S)
+    assert m, "checkout.sh heredoc 应存在"
+    ctx["b8_src"] = m.group(1)
 
 
 @step("then", r"本地清单四个原名 remote 指向绝对路径且 repo sync 走本地")
 def then_b8_e15(ctx):
-    from pool_mirror import render_local_manifest, LOCAL_REMOTE_NAMES
-    xml = render_local_manifest(["o/a.git"], fetch_base="file:///m")
-    for n in LOCAL_REMOTE_NAMES:
-        assert 'name="%s"' % n in xml, n
-    assert "file:///m/" in xml
-    assert 'remote="pool"' not in xml, "B7-4：不应再造 remote=pool"
+    ck = ctx["b8_src"]
+    # F-96：更新 = 重跑 checkout.sh——真仓 default.xml + -g 累积 + --reference 本地对象优先
+    assert "manifests.git" in ck and '-m "manifests/default.xml"' in ck, "更新链应直指真仓 default.xml"
+    assert "repo sync -j4" in ck, "更新走 repo sync 增量取 mirror 新提交"
+    assert "-g" in ck and "pool-groups.txt" in ck, "更新沿用 -g 累积分组"
+    assert "--reference=" in ck, "对象本地 mirror 优先、缺仓回退 https"
+    assert "default-local" not in ck and "pool-manifest" not in ck, "F-96：本地清单应零生成"
 
 
 @step("when", r"E16 跨三镜像路由落位")
@@ -3581,12 +3504,11 @@ def when_b13_order(ctx):
 @step("then", r"B13 orchestrator 成功后才写清单且有失败回滚快照")
 def then_b13_order(ctx):
     s = ctx["b13_sh"]
-    orch_run = s.find("python3 \"$_ORCH\" run")
-    mrepo_call = s.find("python3 \"$_MREPO\" --landing-root")
-    assert orch_run > 0 and mrepo_call > orch_run, "清单写入必须在落位成功之后"
-    assert "_MSNAP" in s and "rm -rf \"$_MANIFEST_DIR/$_d\"" in s, "缺清单失败回滚快照"
-    assert "fail 8" in s, "缺清单生成失败的独立 rc=8"
-    assert "commit=$_msha" in s, "未打印清单仓 commit sha"
+    assert "python3 \"$_ORCH\" run" in s, "orchestrator 落位链必须存在"
+    # F-96：清单仓生成链（_MREPO/_MSNAP/_MANIFEST_DIR/fail 8）整体退役——manifest 直指真仓
+    assert "_MREPO" not in s and "_MSNAP" not in s and "_MANIFEST_DIR" not in s, \
+        "F-96：清单仓生成链应已退役"
+    assert "fail 8" not in s, "清单失败 rc=8 随链路退役"
 
 
 @step("then", r"B13 smoke 缺口文案含首次发布 PENDING 说明")
@@ -3600,7 +3522,9 @@ def then_b13_repo(ctx):
     s = ctx["b13_sh"]
     assert "storage.googleapis.com/git-repo-downloads/repo" in s, "缺 repo 安装命令"
     assert "REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo" in s, "缺清华镜像提示"
-    assert "repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH" in s, "未按真实分支填 -b"
+    assert ("repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH "
+            "-m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle") in s, \
+        "F-96：自检命令应直指真仓 default.xml + --reference"
     assert "digest 与 :kit 一致" in s, "--force 两态文案未修"
 
 
@@ -3668,7 +3592,7 @@ def then_b14_code_source(ctx):
     assert "_pick_code_dir" in s and "CODE_DIR=" in s, "B14/P0-1：installer 未做仓库代码优先判定"
     assert "执行代码来源" in s and "rev-parse --short HEAD" in s, "B14/P0-1：未打印代码来源与 git sha"
     assert '_ORCH="$CODE_DIR/pool_orchestrator.py"' in s, "B14/P0-1：编排器未取仓库代码"
-    assert '_MREPO="$CODE_DIR/pool_manifest_repo.py"' in s, "B14/P0-1：清单仓脚本未取仓库代码"
+    assert "_MREPO" not in s, "F-96：清单仓脚本调用应已退役（manifest 直指真仓）"
     assert '--tools-dir "$CODE_DIR"' in s, "B14/P0-1：落位 executor 未取仓库代码目录"
 
 
@@ -5930,7 +5854,11 @@ def then_f95_checkout_script(ctx):
     assert '--reference="\\$MIRROR_ROOT/"' in ck, "必须带 --reference 本地对象优先"
     assert '-b "\\$BRANCH"' in ck, "必须带 -b 分支（F-94 dock 落名分支）"
     assert "pool-groups.txt" in ck, "组清单必须读 pool-groups.txt（累积并集）"
-    assert "default-local" not in ck, "F-95 后 checkout.sh 不应再使用 default-local.xml"
+    assert "default-local" not in ck, "F-96 后 checkout.sh 不应再使用 default-local.xml"
+    assert "pool-manifest" not in ck, "F-96 后 checkout.sh 不应再使用 pool-manifest.xml"
+    assert "manifests.git" in ck and "-m manifests/default.xml" in ck, \
+        "F-96：repo init 必须直指真仓 manifests.git -m manifests/default.xml"
+    assert "file://\$MIRROR_ROOT/manifest" not in ck, "F-96：不再指向 installer 本地清单副本"
     assert "repo sync -j4" in ck, "普通 sync（fetch https，alternates 对象本地优先）"
 
 

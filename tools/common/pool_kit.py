@@ -47,11 +47,11 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
 五、落位后使用（离线消费终点）
   # 方式 A：直接使用裸仓
   git clone file://$HOME/mirror/<owner>/<仓>.git
-  # 方式 B：repo 多仓工作流（本地清单已生成在 mirror 根目录）
-  repo init -u {image_repo}:<清单> -m default-local.xml --no-clone-bundle
-  repo sync --local-only            # 全部从本地落位区取，不出网
-  # ② 更新：repo init -u file://$HOME/mirror/default-local.xml -m default-local.xml && repo sync
-  # ③ 初次：repo init -u <公开清单> --reference=$HOME/mirror && repo sync --local-only --no-clone-bundle
+  # 方式 B：repo 多仓工作流（F-96：manifest 直指真仓，本地 XML 清单已退役）
+  # 初次/更新统一（组参数 -g 来自安装器累积的 pool-groups.txt；--reference 走本地对象优先）：
+  bash $HOME/mirror/checkout.sh <目标目录>
+  # 等价手工：repo init -u https://github.com/zeek-zhao/manifests.git -b main \
+  #   -m manifests/default.xml -g <组列表> --reference=$HOME/mirror/ --no-clone-bundle && repo sync -j4
 
 FAQ：
 Q1  提示"位于加密层，需 --key"？

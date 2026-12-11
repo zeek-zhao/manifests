@@ -80,22 +80,26 @@ repo init --mirror                             # ② 切换为镜像模式
 repo sync -c -j8                                    # ③ 同步 → ./<owner>/<repo>.git 裸仓
 ```
 
-## 4. 本地清单离线同步
+## 4. 本地镜像离线同步（F-96：manifest 直指真仓）
 
-一键还原（选组一次、零 URL）后，落位根默认是项目根的 `./.repo-mirror/`（`--landing-root` 可改，须在 kit 解包目录之外）。落位布局与 `repo --mirror` 原生一致：裸仓真身在 `./.repo-mirror/<owner>/<repo>.git`。选完组会自动在该目录生成可被 `repo init -u file://...` 使用的**本地清单仓** `./.repo-mirror/manifest/`（`default.xml` + `include/group-<组>.xml` + `remotes/remotes-local.xml`，四个原名 remote 的 fetch 由生成时注入为绝对路径）。再次运行选其它组时对 `default.xml` 的 include 做并集追加，已有分片不动。
+一键还原（选组一次、零 URL）后，落位根默认是项目根的 `./.repo-mirror/`（`--landing-root` 可改，须在 kit 解包目录之外）。落位布局与 `repo --mirror` 原生一致：裸仓真身在 `./.repo-mirror/<owner>/<repo>.git`。选组信息累积在 `./.repo-mirror/pool-groups.txt`（多次安装并集、只增不减）。**manifest 不再生成本地版本**——直接使用真仓 `zeek-zhao/manifests`（`manifests/default.xml`）；安装器会在落位根生成一键脚本 `checkout.sh`。
 
-本地清单初始化**必须**带 `--no-clone-bundle`，避免 `repo` 尝试下载 bundle：
+`repo init` **必须**带 `--no-clone-bundle`，避免 `repo` 尝试下载 bundle：
 
 ```bash
 cd "$tmpdir"
-repo init -u file://$PWD/.repo-mirror/manifest -m default.xml   --reference=$PWD/.repo-mirror --no-clone-bundle     # --reference 直接指向镜像根
+bash $PWD/.repo-mirror/checkout.sh ./workspace   # 一键：init 真仓 + -g 组参数 + --reference 本地对象优先 + sync
+# 等价手工：
+repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/default.xml \
+  -g "$(tr '\n' ',' < $PWD/.repo-mirror/pool-groups.txt | sed 's/,$//')" \
+  --reference=$PWD/.repo-mirror --no-clone-bundle     # --reference 直接指向镜像根
 repo sync -c -j$(nproc)
 
 # 单仓也可直接本地克隆（裸仓真身在 .repo-mirror/<owner>/<repo>.git）
 git clone file://$PWD/.repo-mirror/<owner>/<repo>.git
 ```
 
-> 初次走 `--reference` 复用本地镜像对象，更新用本地清单 + 本地远端，两者共用同一份项目分片，不需要维护两套。清单仓路径只有 `./.repo-mirror/manifest/` 一处（`default.xml`，不是旧的 `default-local.xml`）。
+> manifest 恒为真仓 `default.xml`（单一口径，无本地变体）；`--reference` 让对象先查本地镜像、镜像缺失的仓自动回退网络拉取。
 
 ## 5. 常用命令
 

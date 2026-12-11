@@ -595,18 +595,15 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         plan[path] = render_xml_manifest([project])
 
     # D12/B0.6：default.xml 仅放 include（remotes-public + 全部 group 分片）；
-    # default-local.xml 只差 remotes include 一行（指向 remotes-local）。
     # PLN-20261210-001/TC13b：repo <include> 相对清单仓根解析——清单在 manifests/ 子目录，
     # include 路径必须带 manifests/ 前缀，否则远端 repo init -m manifests/default.xml 报
     # 「include doesn't exist」（存量 bug，实链验证抓出）。
+    # F-96（TSK-20261212 用户裁定）：default-local.xml 退役——manifest 侧不做任何本地
+    # 变体，消费端 repo init 直指真仓 default.xml。
     group_includes = ["manifests/remotes/remotes-public.xml"] + [
         f"manifests/include/group-{g}.xml" for g in sorted(by_group)
     ]
-    local_includes = ["manifests/remotes/remotes-local.xml"] + [
-        f"manifests/include/group-{g}.xml" for g in sorted(by_group)
-    ]
     plan["manifests/default.xml"] = render_index_manifest(group_includes)
-    plan["manifests/default-local.xml"] = render_index_manifest(local_includes)
     return plan
 
 

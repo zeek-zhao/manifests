@@ -21,8 +21,7 @@ B7-5：--repo/--repos 子集已彻底删除（选择单位上移到 orchestrator
   python3 tools/pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror
 
 产物：<mirror-root>/<owner>/<仓>.git（origin 唯一键，repo --mirror 原生布局）
-      + mirror-manifest.txt + pool-manifest.xml / default-local.xml（四原名 remote、绝对 fetch）
-      （repo init -m default-local.xml 后 repo sync --local-only 即全离线）。
+      + mirror-manifest.txt（F-96：本地 XML 清单已退役，落位记录仅文本清单）。
 """
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
@@ -129,36 +128,9 @@ class PoolState:
         return self._data
 
 
-# B7-4/D11：本地清单保留分片里的四个 remote 原名（不再造 remote="pool"），
-# 四个 remote 的 fetch 全部指向同一绝对路径 file://<mirror-root>/。
-LOCAL_REMOTE_NAMES = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
-
-
-def render_local_manifest(origins, fetch_base="file://<mirror-root>",
-                          remotes=None, sync_j=None, with_default=True):
-    """B3.7/B7-4/D11：生成本地 remote manifest（② 更新路径用）。
-
-    - fetch_base：file://<abs mirror-root>（绝对路径占位或真实路径，由调用方注入）。
-      默认 `file://<mirror-root>` 占位，兼容离线 BDD 夹具；真实落位由调用方注入绝对路径。
-    - remotes：要声明的 remote 名集合；缺省用 LOCAL_REMOTE_NAMES 四个原名，
-      全部 fetch 同一绝对路径。`remote="pool"` 已废弃（B7-4）。
-    - with_default：是否写 <default>；分片里 group-*.xml 的 project 自带 remote，故本地
-      清单只需 remote 声明 + project（保留原名由调用方在 project 上标注）。
-    """
-    fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
-    names = list(remotes) if remotes else list(LOCAL_REMOTE_NAMES)
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
-             '<!-- 本地清单（B7-4/D11）：四个 remote fetch 同一绝对路径，project 保留原名 -->',
-             '<manifest>']
-    for name in names:
-        lines.append('    <remote name="%s" fetch="%s" />' % (name, fetch))
-    if with_default and names:
-        lines.append('    <default remote="%s" sync-j="%d" />' % (names[0], sync_j or REPO_SYNC_J))
-    for origin in sorted(set(origins or [])):
-        o = str(origin).strip().strip("/")
-        lines.append('    <project name="%s" />' % o)
-    lines.append('</manifest>')
-    return "\n".join(lines) + "\n"
+# B7-4/D11 → F-96：本地清单（pool-manifest.xml / default-local.xml）已全部退役
+# （TSK-20261212 用户裁定：manifest 侧零本地生成，消费端 checkout.sh 直指真仓
+# default.xml）。落位记录仅保留 mirror-manifest.txt。
 
 
 def _get_pools_man(image):
@@ -232,115 +204,8 @@ def _materialize(dec_tar, dest, head):
     return dest
 
 
-def _write_xml(rows, fetch_base, xml_out, group):
-    """B7-4/D11：生成 repo 可用的本地 manifest XML。
-
-    - 渲染走共享层 pool_manifest（与构建侧单一实现）。
-    - remote：四个原名（github_https/gitee_https/gitlab_https/yoctoproject_https），
-      fetch 全部指向同一绝对路径 file://<mirror-root>/（B7-4：不再造 remote="pool"）。
-    - project 保留语义字段：path=sem_path、remote=平台原名、groups、dest_branch、revision、linkfiles。
-    - default.xml（public remotes）与本地清单唯一差异即 remote 映射（D12）。
-    """
-    fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
-    projects = []
-    for r in rows:
-        ent = r.get("entry") or {}
-        _br = ent.get("branch")
-        _rel = ent.get("origin") or r.get("origin") or (r["name"] + ".git")
-        plat = str(ent.get("platform") or r.get("platform") or "github").strip()
-        remote_name = "%s_https" % plat if plat in ("github", "gitee", "gitlab", "yoctoproject") else "github_https"
-        projects.append({
-            "name": _rel,
-            "path": ent.get("sem_path") or r["name"],  # 旧池无 sem_path 回退纯名（不用 tar 内部 path）
-            "remote": remote_name,
-            "groups": ent.get("groups") or [group],
-            "dest_branch": _br or None,
-            "revision": ("refs/heads/%s" % _br) if _br else (r.get("head") or "HEAD"),
-            "linkfiles": ent.get("linkfiles") or [],
-        })
-    comments = ["<!-- 由 pool_mirror.py 自动生成（%s；来源 %s）；四个 remote fetch 同一绝对路径 -->"
-                % (datetime.now().strftime("%Y-%m-%d %H:%M"), group)]
-    prelude = ['    <remote name="%s" fetch="%s" />' % (n, fetch) for n in LOCAL_REMOTE_NAMES]
-    prelude.append('    <default sync-j="%d" />' % REPO_SYNC_J)
-    Path(xml_out).write_text(
-        render_manifest(projects, prelude_lines=prelude, comments=comments),
-        encoding="utf-8")
 
 
-# ---------------------------------------------------------------- F-90：default-local.xml include 化 + 只增不减（TSK-20261211 用户裁定）
-#
-# default-local.xml 不再整文件重写（多桶/多次还原互相覆盖，实锤：linux 桶跑完 zeek 桶再跑，
-# 前者的 project 从清单里消失）。新语义：
-#   - 每桶一个分片 <landing>/manifest/include/group-local-<桶>.xml（与 repo include 片段同构，
-#     全 <manifest> 文档）；同名 project 已存在则一个字节不动，缺失才追加（只增不减）；
-#   - default-local.xml = 四 remote prelude + 全部分片 <include> 并集（排序幂等）；
-#   - pool-manifest.xml 维持旧行为（单次运行快照视图，兼容旧消费方）。
-_PROJ_NAME_RE = re.compile(r'<project\b[^>]*\bname="([^"]+)"')
-_LOCAL_INC_RE = re.compile(r'<include\s+name="(include/group-local-[^"]+\.xml)"')
-
-
-def _local_inc_name(group: str) -> str:
-    return "include/group-local-%s.xml" % group
-
-
-def _upsert_local_fragment(root: Path, group: str, projects: list) -> bool:
-    """写/并集更新 group-local-<group>.xml 分片；返回是否产生内容变化。
-
-    只增不减：已存在 project（按 name）原样保留，仅追加新增 project；
-    同组重跑（revision 变了也不覆盖既有行——历史行即当时还原凭证）。
-    """
-    frag = root / "manifest" / "include" / ("group-local-%s.xml" % group)
-    frag.parent.mkdir(parents=True, exist_ok=True)
-    old_names: set = set()
-    old_lines: list = []
-    if frag.exists():
-        text = frag.read_text(encoding="utf-8")
-        old_lines = [ln for ln in text.splitlines() if ln.strip().startswith("<project")]
-        old_names = set(_PROJ_NAME_RE.findall(text))
-    new_lines = []
-    added = 0
-    for p in projects:
-        name = p.get("name") or ""
-        if name in old_names:
-            continue
-        new_lines.extend(render_project(p))
-        old_names.add(name)
-        added += 1
-    if not old_lines and not added:
-        return False
-    if added or not frag.exists():
-        all_lines = old_lines + new_lines
-        head = '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>'
-        frag.write_text(head + "\n" + "\n".join(all_lines) + "\n</manifest>\n", encoding="utf-8")
-        return True
-    return False
-
-
-def _render_local_default(include_names: list, fetch_base: str) -> str:
-    """default-local.xml：四 remote prelude + 全部分片 include（排序幂等）。"""
-    fetch = fetch_base if fetch_base.endswith("/") else fetch_base + "/"
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<manifest>",
-             "<!-- 由 pool_mirror.py 生成（F-90 只增不减语义）；remote 四原名 fetch 同一绝对路径 -->"]
-    lines += ['    <remote name="%s" fetch="%s" />' % (n, fetch) for n in LOCAL_REMOTE_NAMES]
-    lines.append('    <default sync-j="%d" />' % REPO_SYNC_J)
-    for inc in sorted(set(include_names)):
-        lines.append('    <include name="%s" />' % inc)
-    lines.append("</manifest>")
-    return "\n".join(lines) + "\n"
-
-
-def _write_local_union(root: Path, rows_by_group: dict, fetch_base: str, xml_out: str) -> dict:
-    """按桶并集写出分片 + default-local.xml；返回 {"groups", "changed"}。"""
-    include_names = []
-    frag_dir = root / "manifest" / "include"
-    if frag_dir.is_dir():
-        include_names = [p.name for p in frag_dir.glob("group-local-*.xml")]
-        include_names = [_local_inc_name(n[len("group-local-"):-len(".xml")]) for n in include_names]
-    for g in sorted(rows_by_group):
-        _upsert_local_fragment(root, g, rows_by_group[g]["projects"])
-        include_names.append(_local_inc_name(g))
-    Path(xml_out).write_text(_render_local_default(include_names, fetch_base), encoding="utf-8")
-    return {"groups": sorted(rows_by_group), "changed": True}
 
 
 def _disk_free_kb(path):
@@ -406,7 +271,6 @@ def main(argv=None):
     p.add_argument("--mirror-root", required=True, help="本地 mirror 池根目录")
     p.add_argument("--fetch-base", default=None,
                    help="本地清单 remote fetch 绝对路径（缺省 file://<mirror-root>）")
-    p.add_argument("--xml-out", default=None, help="本地清单输出路径（缺省 <root>/default-local.xml）")
     p.add_argument("--fresh", action="store_true", help="强制重建（忽略 PoolState/HEAD 命中）")
     p.add_argument("--jobs", type=int, default=MIRROR_JOBS,
                    help="并行落位线程数（默认 %d，config.yaml）" % MIRROR_JOBS)
@@ -427,7 +291,6 @@ def main(argv=None):
     # 不下载完才发现盘满；ENOSPC 单仓级识别已有（B13/P1-2）。
     # D10/B7-4：fetch 用绝对路径指向 mirror 真身；默认由 root 派生。
     fetch_base = args.fetch_base or ("file://%s" % Path(root).resolve())
-    xml_out = args.xml_out or str(root / "default-local.xml")
 
     # ---- 清单来源：在线单镜像 / 在线多镜像 / 离线还原产物 ----
     pools_man_list = []
@@ -604,43 +467,9 @@ def main(argv=None):
             ent = dict(by_origin.get(o, {}))
             ent.setdefault("name", o.rsplit("/", 1)[-1].replace(".git", ""))
             landed_rows.append({"name": ent["name"], "head": r.get("head", ""), "entry": ent})
-        # 带语义字段的本地清单（pool-manifest.xml 兼容 + default-local.xml 给 ② 用）
-        pm_xml = str(root / "pool-manifest.xml")
-        src_group = str((pools_man_list[0].get("group") if pools_man_list else None) or "pool")
-        _write_xml(landed_rows, fetch_base, pm_xml, src_group)
-        # F-90（TSK-20261211 用户裁定）：default-local.xml 改 include 化 + 只增不减——
-        # 每桶分片 include/group-local-<桶>.xml（同名 project 不动、缺失才追加），
-        # 多桶/多次还原并集共存，不再整文件互相覆盖。
-        _rows_by_group: dict = {}
-        for r in landed_rows:
-            _o = (r.get("entry") or {}).get("origin")
-            _g = route.get(_o, src_group)
-            _rows_by_group.setdefault(_g, []).append(r)
-        for _g, _rs in _rows_by_group.items():
-            _projs = []
-            for r in _rs:
-                ent = r.get("entry") or {}
-                _br = ent.get("branch")
-                _rel = ent.get("origin") or r.get("origin") or (r["name"] + ".git")
-                plat = str(ent.get("platform") or r.get("platform") or "github").strip()
-                _rn = "%s_https" % plat if plat in ("github", "gitee", "gitlab", "yoctoproject") else "github_https"
-                _projs.append({
-                    "name": _rel,
-                    "path": ent.get("sem_path") or r["name"],
-                    "remote": _rn,
-                    "groups": ent.get("groups") or [_g],
-                    "dest_branch": _br or None,
-                    "revision": ("refs/heads/%s" % _br) if _br else (r.get("head") or "HEAD"),
-                    "linkfiles": ent.get("linkfiles") or [],
-                })
-            _rows_by_group[_g] = {"projects": _projs}
-        _local = _write_local_union(root, _rows_by_group, fetch_base, xml_out)
-        # mdir 副本同步（checkout.sh 把 default-local.xml 拷进 manifest 仓时 include 已就位）
-        _mdir_xml = root / "manifest" / "default-local.xml"
-        try:
-            _mdir_xml.write_text(Path(xml_out).read_text(encoding="utf-8"), encoding="utf-8")
-        except OSError:
-            pass
+        # F-96（TSK-20261212 用户裁定）：pool-manifest.xml / default-local.xml 全部退役——
+        # manifest 侧零本地生成，消费端 checkout.sh 直指真仓 default.xml；
+        # 落位记录仅保留 mirror-manifest.txt（文本清单，见下）。
         mm = root / "mirror-manifest.txt"
         # F-80c：追加写——多桶共用一个 landing_root，逐桶覆盖会只剩最后桶的清单
         # （e2e linux,zeek 实锤：期望 20 vs 实际 27）。消费方（orchestrator/e2e_assert）
@@ -652,8 +481,6 @@ def main(argv=None):
                     fh.write("%s\t%s\t%s\n" % (r["origin"], r.get("dest", ""), r.get("head") or "-"))
         print("mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）"
               % (mm, len(done), len(reused), len(failed)))
-        print("本地清单 -> %s（四个 remote fetch=%s；② repo init -m 用）"
-              % (xml_out, fetch_base))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
         # B20/R09：桶级回执（orchestrator 据此判定「全成才算完成」）。
         # pool_origins = 本桶池内容（构建侧降级仓不在其中 → 只 WARN 不阻断事务）。
