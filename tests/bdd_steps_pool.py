@@ -5587,7 +5587,7 @@ def then_interactive_keypair_wired(ctx):
 def then_landing_env_scripts(ctx):
     s = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
     assert "repo-env.sh" in s and "export REPO_URL" in s, "repo 环境未持久化（新 shell 回落远程源）"
-    assert "checkout.sh" in s and "--local-only" in s, "缺一键检出脚本（全离线优先）"
+    assert "checkout.sh" in s and "--reference=" in s, "缺一键检出脚本（F-95：-g 分组 + 本地对象优先）"
     assert 'source "$MIRROR_ROOT/repo-env.sh"' in s.replace('"$MIRROR_ROOT_ABS"', '"$MIRROR_ROOT"') or 'repo-env.sh"' in s
 
 
@@ -5889,3 +5889,103 @@ def then_f94_dock_branch(ctx):
                       stdout=_sp.PIPE, stderr=_sp.PIPE, text=True)
         assert ls2.returncode == 0 and "ref: refs/heads/main" in ls2.stdout, \
             "repo init 需要的 symref HEAD 应可解析：%s %s" % (ls2.stdout[:200], ls2.stderr[:200])
+
+
+# ---------- F-95：checkout -g 分组同步 + 组累积并集 + --reference 本地对象优先 ----------
+@step("given", r'pool-groups.txt 已含组 (.+)')
+def given_f95_groups_file(ctx, groups):
+    import tempfile as _tf
+    p = Path(_tf.mkdtemp(prefix="f95-")) / "landing" / "pool-groups.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(groups.split(",")) + "\n", encoding="utf-8")
+    ctx["groups_file"] = str(p)
+
+
+@step("when", r'再次合并组 (.+)')
+def when_f95_merge_groups(ctx, groups):
+    import subprocess as _sp, re as _re
+    src = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    m = _re.search(r"^pool_groups_merge\(\) \{.*?^\}$", src, _re.M | _re.S)
+    assert m, "pool_groups_merge 函数应存在于 pool-installer.sh"
+    r = _sp.run(["bash", "-c", 'source <(cat <<\'FN\'\n%s\nFN\n); pool_groups_merge "$1" "$2"; cat "$1"' % m.group(0),
+                 "_", ctx["groups_file"], groups], stdout=_sp.PIPE, stderr=_sp.PIPE, text=True)
+    assert r.returncode == 0, "合并失败: %s" % (r.stderr or r.stdout)[:200]
+    ctx["groups_now"] = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+
+
+@step("then", r'组清单并集为 (.+) 且不覆盖历史')
+def then_f95_union(ctx, expect):
+    got = sorted(ctx["groups_now"])
+    assert got == sorted(expect.split(",")), "组并集应为 %s，实际 %s" % (expect, got)
+
+
+@step("then", r'checkout\.sh 使用 default\.xml 且含 -g/--reference，不再使用 default-local\.xml')
+def then_f95_checkout_script(ctx):
+    import re as _re
+    src = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    m = _re.search(r'cat > "\$MIRROR_ROOT_ABS/checkout\.sh" <<CKEOF\n(.*?)\nCKEOF', src, _re.S)
+    assert m, "checkout.sh heredoc 应存在"
+    ck = m.group(1)
+    assert '-g "\\$GROUP_ARG"' in ck, "repo init 必须带 -g 分组参数"
+    assert '--reference="\\$MIRROR_ROOT/"' in ck, "必须带 --reference 本地对象优先"
+    assert '-b "\\$BRANCH"' in ck, "必须带 -b 分支（F-94 dock 落名分支）"
+    assert "pool-groups.txt" in ck, "组清单必须读 pool-groups.txt（累积并集）"
+    assert "default-local" not in ck, "F-95 后 checkout.sh 不应再使用 default-local.xml"
+    assert "repo sync -j4" in ck, "普通 sync（fetch https，alternates 对象本地优先）"
+
+
+@step("then", r'repo init -g 只同步选中组、未选组仓不参与')
+def then_f95_repo_g_e2e(ctx):
+    import subprocess as _sp, tempfile as _tf
+    def _run(cmd):
+        r = _sp.run(cmd, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True)
+        assert r.returncode == 0, '%s 失败: %s' % (cmd[:2], (r.stderr or r.stdout)[-200:])
+        return r
+    td = Path(tempfile.mkdtemp(prefix="f95-g-"))
+    home = td / "home"; home.mkdir()
+    mirror = td / "mirror"; mirror.mkdir()
+    _run(["git", "init", "-q", "--bare", "-b", "main", str(mirror / "a.git")])
+    _run(["git", "init", "-q", "--bare", "-b", "main", str(mirror / "b.git")])
+    # a.git 有真实 commit；b.git 空（模拟镜像缺仓）
+    seed = td / "seed"; seed.mkdir()
+    _run(["git", "-C", str(seed), "init", "-q", "-b", "main"])
+    (seed / "f.txt").write_text("x", encoding="utf-8")
+    _run(["git", "-C", str(seed), "add", "-A"])
+    _run(["git", "-C", str(seed), "-c", "user.name=t", "-c", "user.email=t@l", "commit", "-qm", "s"])
+    _run(["git", "-C", str(seed), "push", "-q", str(mirror / "a.git"), "main"])
+    # 本地清单仓：gA 仓（镜像有）+ gB 仓（镜像无、remote 指向不可达地址）
+    man = td / "manifest"; (man / "include").mkdir(parents=True)
+    _run(["git", "-C", str(man), "init", "-q", "-b", "main"])
+    (man / "default.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        '  <remote name="ghcr" fetch="file://%s/" />\n'
+        '  <default remote="ghcr" revision="refs/heads/main" sync-j="4" />\n'
+        '  <include name="include/group-gA.xml" />\n'
+        '  <include name="include/group-gB.xml" />\n'
+        '</manifest>\n' % mirror, encoding="utf-8")
+    (man / "include" / "group-gA.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        '  <project name="a.git" path="a" groups="gA" revision="refs/heads/main" />\n'
+        '</manifest>\n', encoding="utf-8")
+    (man / "include" / "group-gB.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        '  <project name="b.git" path="b" groups="gB" revision="refs/heads/main" />\n'
+        '</manifest>\n', encoding="utf-8")
+    _run(["git", "-C", str(man), "add", "-A"])
+    _run(["git", "-C", str(man), "-c", "user.name=t", "-c", "user.email=t@l", "commit", "-qm", "m"])
+    # repo 启动器源：本地 git-repo mirror（免外网）
+    repo_mirror = td / "repo-mirror.git"
+    _run(["git", "clone", "-q", "--mirror", str(_ROOT / "pool-tools" / "git-repo.bundle"), str(repo_mirror)])
+    ws = td / "ws"; ws.mkdir()
+    env = dict(os.environ)
+    env.update({"HOME": str(home), "REPO_URL": "file://%s" % repo_mirror,
+                "GIT_CONFIG_NOSYSTEM": "1", "TERM": "dumb"})
+    r = _sp.run(["repo", "init", "-u", "file://%s" % man, "-b", "main", "-g", "gA",
+                 "--no-clone-bundle"], cwd=str(ws), env=env, stdout=_sp.PIPE,
+                stderr=_sp.STDOUT, text=True, timeout=180)
+    assert r.returncode == 0, "repo init -g gA 失败: %s" % (r.stdout or "")[-400:]
+    r = _sp.run(["repo", "sync", "-j2"], cwd=str(ws), env=env, stdout=_sp.PIPE,
+                stderr=_sp.STDOUT, text=True, timeout=180)
+    assert r.returncode == 0, "repo sync -g gA 失败（未选组仓 b.git 不应参与）: %s" % (r.stdout or "")[-400:]
+    assert (ws / "a" / "f.txt").is_file(), "选中组 gA 的仓 a 应检出"
+    assert not (ws / "b").exists(), "未选组 gB 的仓 b 不应检出（镜像缺失也不报错）"

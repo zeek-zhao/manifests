@@ -1068,7 +1068,21 @@ echo "落位目录: $MIRROR_ROOT_ABS/（裸仓真身 <owner>/<repo>.git，origin
 echo "本地清单仓: $MIRROR_ROOT_ABS/manifest/（default.xml + include/ + remotes/remotes-local.xml）"
 # B13/P1-6：回读清单仓真实分支名填 -b（git 版本不同默认分支可能是 master/main，不写死）。
 _MBRANCH=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('branch','master') or 'master')" "$_MANIFEST_RESULT" 2>/dev/null || echo master)
-echo "① 初次检出（直接读本地清单，零网络）："
+
+# ---- F-95（用户确认方案）：组选择累积文件——只增不减，checkout.sh -g 用 ----
+# 每次安装把本次选中组并入 pool-groups.txt（排序去重；历史组绝不覆盖删除）。
+pool_groups_merge() {  # $1=文件路径  $2=逗号分隔组列表
+  local _f="$1" _csv="$2" _all=""
+  # 逐行读（不能 tr -d 空白——会把行分隔符也吃掉，"1"/"2" 两行粘成 "12"）
+  [ -f "$_f" ] && _all="$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$_f" | grep -v '^$' | paste -sd, -)"
+  local _union="$(
+    printf '%s,%s' "$_all" "$_csv" | tr ',' '\n' \
+      | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u | paste -sd, -)"
+  printf '%s\n' "$_union" | tr ',' '\n' > "$_f"
+}
+pool_groups_merge "$MIRROR_ROOT_ABS/pool-groups.txt" "$GROUP_CSV"
+echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"
+echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"
 echo "   repo init -u file://$MIRROR_ROOT_ABS/manifest -b $_MBRANCH -m default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"
 echo "② 更新（已有工作区）："
 echo "   cd <工作区> && repo sync -j4    # 先重新运行本安装器落位新 tag，清单仓自动追加并集"
@@ -1129,44 +1143,36 @@ if [ -n "\${GH_TOKEN:-}" ]; then
   export GIT_CONFIG_VALUE_1="git@github.com:"
 fi
 ENVEOF
-# F6：一键检出（本地清单 + 本地对象，--local-only 全离线；失败回落在线 sync）
+# F6/F-95：一键检出（default.xml + -g 分组 + --reference 本地对象优先）
 cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
 #!/usr/bin/env bash
-# 由 pool-installer.sh 自动生成：一键检出工作区（先 source repo-env.sh）
-# F-82：离线优先——落位产物自带 default-local.xml（四 remote fetch=file://<mirror>/，
-# project name=<owner>/<repo>.git 正对 mirror 真身布局）。--local-only 下 pool 内仓
-# 全离线秒出；池外仓（Excel 有、本地 mirror 无）自动回落在线 default.xml。
+# 由 pool-installer.sh 自动生成（F-95，用户确认方案）：
+#   repo init -u file://<manifest> -b <branch> -g <组列表> --reference=<mirror>
+# 组策略：-g 只同步选中组；组列表来自 pool-groups.txt（多次安装累积并集，只增不减）。
+# 本地优先：fetch 保持 https://github.com/，--reference（git alternates）让对象先查
+# 本地 mirror；镜像缺失的仓自动回退网络拉取——无需任何本地/远程切换处理。
 set -euo pipefail
 MIRROR_ROOT="$MIRROR_ROOT_ABS"
 BRANCH="$_MBRANCH"
+GROUP_CSV="$GROUP_CSV"
 DEST="\${1:-./workspace}"
 source "\$MIRROR_ROOT/repo-env.sh"
 mkdir -p "\$DEST" && cd "\$DEST"
-# 把镜像根的 default-local.xml 补进清单仓（pool_mirror 写在根，repo -m 只认清单仓内文件）
-if [ -f "\$MIRROR_ROOT/default-local.xml" ] && [ ! -f "\$MIRROR_ROOT/manifest/default-local.xml" ]; then
-  cp "\$MIRROR_ROOT/default-local.xml" "\$MIRROR_ROOT/manifest/default-local.xml"
-  git -C "\$MIRROR_ROOT/manifest" add default-local.xml 2>/dev/null || true
-  git -C "\$MIRROR_ROOT/manifest" -c user.name=pool -c user.email=pool@local commit -qm "F-82: default-local.xml (offline)" 2>/dev/null || true
+GROUPS=()
+GF="\$MIRROR_ROOT/pool-groups.txt"
+if [ -f "\$GF" ]; then
+  while IFS= read -r _g; do
+    _g="\$(printf '%s' "\$_g" | tr -d '[:space:]')"
+    [ -n "\$_g" ] && GROUPS+=("\$_g")
+  done < "\$GF"
 fi
-LOCAL_OK=0
-if [ -f "\$MIRROR_ROOT/manifest/default-local.xml" ]; then
-  # F-85（实证）：--local-only 只更新已有工作树、从不 fetch——新目录下必报
-  # "missing network sync"。file:// 远端是本地磁盘传输，不走外网，直接普通 sync 即离线。
-  if repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default-local.xml \\
-       --reference="\$MIRROR_ROOT/" --no-clone-bundle \\
-    && repo sync -j4; then
-    LOCAL_OK=1
-    echo "离线检出完成（default-local.xml，本地 mirror 直取，零外网）"
-  else
-    echo "离线清单 sync 未全通过（Excel 含本地 mirror 外的仓），回落在线 default.xml…" >&2
-  fi
-fi
-if [ "\$LOCAL_OK" != 1 ]; then
-  repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default.xml \\
-    --reference="\$MIRROR_ROOT/" --no-clone-bundle
-  repo sync -j4 --local-only || { echo "本地 sync 失败，回落在线拉取…" >&2; repo sync -j4; }
-fi
-echo "检出完成: \$DEST（全离线优先；GH_TOKEN 未设时私有仓会在在线回落阶段失败）"
+[ \${#GROUPS[@]} -eq 0 ] && IFS=',' read -ra GROUPS <<< "\$GROUP_CSV"
+GROUP_ARG="\$(IFS=,; echo "\${GROUPS[*]}")"
+echo "同步分组: \$GROUP_ARG（组清单: \$GF，累积并集只增不减）"
+repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" \\
+  -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle
+repo sync -j4
+echo "检出完成: \$DEST（-g 分组同步；对象本地 mirror 优先，镜像缺仓自动回退 https）"
 CKEOF
 chmod +x "$MIRROR_ROOT_ABS/checkout.sh"
 echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"

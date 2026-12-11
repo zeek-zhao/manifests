@@ -144,3 +144,17 @@
 @SC-F94-01
 场景: SC-F94-01 manifests.bundle dock clone 落命名分支（HEAD-only bundle 修复 checkout.sh unable to resolve HEAD，F-94）
   那么 HEAD-only manifests.bundle dock clone 落 main 分支且远端可解析
+
+@SC-F95-01
+场景: SC-F95-01 组清单累积并集只增不减（F-95）
+  假设 pool-groups.txt 已含组 1,2
+  当 再次合并组 3,2
+  那么 组清单并集为 1,2,3 且不覆盖历史
+
+@SC-F95-02
+场景: SC-F95-02 checkout.sh 使用 default.xml + -g + --reference，弃用 default-local.xml（F-95）
+  那么 checkout.sh 使用 default.xml 且含 -g/--reference，不再使用 default-local.xml
+
+@SC-F95-03
+场景: SC-F95-03 repo init -g 只同步选中组、镜像缺仓不参与（F-95，repo 实测）
+  那么 repo init -g 只同步选中组、未选组仓不参与
