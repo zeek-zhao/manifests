@@ -5992,11 +5992,21 @@ def then_f95_repo_g_e2e(ctx):
     env = dict(os.environ)
     env.update({"HOME": str(home), "REPO_URL": "file://%s" % repo_mirror,
                 "GIT_CONFIG_NOSYSTEM": "1", "TERM": "dumb"})
-    r = _sp.run(["repo", "init", "-u", "file://%s" % man, "-b", "main", "-g", "gA",
+    # repo 命令可用性：本地（213）装了 repo；CI runner 没有则用 bundle 源仓自带
+    # 的官方 launcher（git-repo 仓根的 repo 脚本），两头都能跑。
+    repo_bin = shutil.which("repo")
+    if not repo_bin:
+        _src = td / "repo-src"
+        _run(["git", "clone", "-q", str(repo_mirror), str(_src)])
+        if not (_src / "repo").is_file():
+            print("SC-F95-03 SKIP: 环境无 repo 命令且 bundle 无 launcher")
+            return
+        repo_bin = str(_src / "repo")
+    r = _sp.run([repo_bin, "init", "-u", "file://%s" % man, "-b", "main", "-g", "gA",
                  "--no-clone-bundle"], cwd=str(ws), env=env, stdout=_sp.PIPE,
                 stderr=_sp.STDOUT, text=True, timeout=180)
     assert r.returncode == 0, "repo init -g gA 失败: %s" % (r.stdout or "")[-400:]
-    r = _sp.run(["repo", "sync", "-j2"], cwd=str(ws), env=env, stdout=_sp.PIPE,
+    r = _sp.run([repo_bin, "sync", "-j2"], cwd=str(ws), env=env, stdout=_sp.PIPE,
                 stderr=_sp.STDOUT, text=True, timeout=180)
     assert r.returncode == 0, "repo sync -g gA 失败（未选组仓 b.git 不应参与）: %s" % (r.stdout or "")[-400:]
     assert (ws / "a" / "f.txt").is_file(), "选中组 gA 的仓 a 应检出"
