@@ -5973,9 +5973,21 @@ def then_f95_repo_g_e2e(ctx):
         '</manifest>\n', encoding="utf-8")
     _run(["git", "-C", str(man), "add", "-A"])
     _run(["git", "-C", str(man), "-c", "user.name=t", "-c", "user.email=t@l", "commit", "-qm", "m"])
-    # repo 启动器源：本地 git-repo mirror（免外网）
+    # repo 启动器源：优先本地 git-repo.bundle（213 开发机 pool-tools/ 或 CI 提取的 kit/），
+    # 都没有则浅克隆 GitHub 官方仓（CI 有网；避免硬编码 runner 上不存在的路径——F-95 CI 首跑实锤）。
     repo_mirror = td / "repo-mirror.git"
-    _run(["git", "clone", "-q", "--mirror", str(_ROOT / "pool-tools" / "git-repo.bundle"), str(repo_mirror)])
+    _bundle = None
+    _cands = [os.environ.get("KIT_DIR"), str(_ROOT / "kit"), str(_ROOT / "pool-tools")]
+    for _c in _cands:
+        if _c and (Path(_c) / "git-repo.bundle").is_file():
+            _bundle = str(Path(_c) / "git-repo.bundle")
+            break
+    if _bundle:
+        _run(["git", "clone", "-q", "--mirror", _bundle, str(repo_mirror)])
+    else:
+        # 注意不能 --depth 1：shallow mirror 无法被 repo 克隆（浅仓不可作克隆源）
+        _run(["git", "clone", "-q", "--mirror",
+              "https://github.com/GerritCodeReview/git-repo.git", str(repo_mirror)])
     ws = td / "ws"; ws.mkdir()
     env = dict(os.environ)
     env.update({"HOME": str(home), "REPO_URL": "file://%s" % repo_mirror,
