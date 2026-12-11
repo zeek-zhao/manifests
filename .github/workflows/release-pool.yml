@@ -85,19 +85,20 @@ jobs:
             echo 'CMD ["sh", "-c", "git -C /opt/manifests-git/manifests.git log -1 --oneline && head -20 /opt/manifests-git/CONTAINERS.md"]'
           } > pkg/Dockerfile
           REG_HOST="${GHCR_BASE#https://}"
-          REF="$REG_HOST/$POOL_OWNER/manifests-git"
+          # v2 迁移：manifests-git 并入 manifests 包统一命名（GUIDE-image-governance §3）
+          REF="$REG_HOST/$POOL_OWNER"
           echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
-          DATE=$(date -u +%Y%m%d)
-          docker build --provenance=false --sbom=false -t "$REF:main" -t "$REF:main-${DATE}" pkg/
-          docker push "$REF:main"
-          docker push "$REF:main-${DATE}"
+          DATE=$(date -u +%Y%m%d-%H%M)
+          docker build --provenance=false --sbom=false -t "$REF:git" -t "$REF:git-${DATE}" pkg/
+          docker push "$REF:git"
+          docker push "$REF:git-${DATE}"
       - name: 回拉验证（清单仓 + CONTAINERS.md 可读）
         run: |
           set -euxo pipefail
           REG_HOST="${GHCR_BASE#https://}"
-          REF="$REG_HOST/$POOL_OWNER/manifests-git"
+          REF="$REG_HOST/$POOL_OWNER"
           echo "${{ secrets.GH_PAT }}" | docker login "$REG_HOST" -u "$POOL_OWNER" --password-stdin
-          docker pull "$REF:main"
+          docker pull "$REF:git"
           docker run --rm "$REF:main" | grep -q "CONTAINERS.md"
           ID=$(docker create "$REF:main")
           docker cp "$ID:/opt/manifests-git/manifests.git" /tmp/mg && docker rm "$ID"

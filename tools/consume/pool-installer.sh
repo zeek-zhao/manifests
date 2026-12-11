@@ -235,7 +235,7 @@ echo "OK: curl/python3（kit 解包走 registry API）"
 # repo sync 的子进程 git 读 GIT_CONFIG_* 环境即可完成 github.com 的凭据替换；
 # ghcr 拉取链另有 GH_PAT 兜底（pool_restore），此处一并打通：GH_TOKEN 未设时提示。
 if [ -n "${GH_TOKEN:-}" ]; then
-  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
   GIT_CONFIG_COUNT=2
   GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"
   GIT_CONFIG_VALUE_0="https://github.com/"
@@ -615,7 +615,7 @@ menu = snapshot_group_menu(sys.argv[1], STATS)
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     for g in sorted(menu):
         m = menu[g]
-        f.write("%s\t%d\t%.1f\t%d\n" % (g, m["repos"], m["size_mb"], m["private"]))
+        f.write("%s\t%d\t%.1f\t%d\t%s\t%s\n" % (g, m["repos"], m["size_mb"], m["private"], m.get("image_ref", ""), m.get("visibility", "unknown")))
 ' "$SNAPSHOT_JSON" "$MENU_TSV" "$TOOLS_DIR/pool-stats.json" 2>/dev/null && [ -s "$MENU_TSV" ]; then
   :  # B18：菜单即清单，POOL_GROUPS 从 TSV 首列派生（下方统一取）
 else
@@ -687,11 +687,12 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
   # 菜单行：编号) 组名  仓数  估算体积  是否含私有仓
   _mline=$(grep -F "$g"$'\t' "$MENU_TSV" 2>/dev/null | head -1) || true
   if [ -n "$_mline" ]; then
-    IFS=$'\t' read -r _mg _mc _ms _mp <<< "$_mline"
+    IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis <<< "$_mline"
     _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
     # v2-B：体积 0.0=无构建期实测数据 → 显示「未知」而非编造的 0.0 MB
     _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms"
-    printf '%d) %-16s %4s 仓  %8s    %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_priv"
+    _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"
+    printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
   elif [ "${GROUP_COUNTS[$g]}" = 0 ]; then
     echo "$IDX) $g（0 仓，清单获取失败）"
   else
@@ -700,6 +701,7 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
 done
 else
   echo "输入：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出"
+  echo "格式: 编号) 组名  仓数  体积MB  可见性  镜像  私有仓说明"
   # N7/F4（用户裁定）：菜单按镜像桶（还原单元）展示——私有仓 groups 已收敛为 private，
   # 但加密还原按桶拉取，故桶行仍显示私有计数；此处加图例消除「未归组」误读。
   echo "说明: 下列为镜像桶（还原单元）；「含 N 私有仓」= groups 已归 private 的仓按所在桶加密还原，非未归组"
@@ -708,11 +710,12 @@ else
   # 菜单纯本地渲染（MENU_TSV 已有行数据），零网络。
   _IDX=0
   if [ -s "$MENU_TSV" ]; then
-    while IFS=$'\t' read -r _mg _mc _ms _mp; do
+    while IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis; do
       _IDX=$((_IDX+1))
       _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
       _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms MB"
-      printf '%d) %-16s %4s 仓  %8s    %s\n' "$_IDX" "$_mg" "$_mc" "$_mdisp" "$_priv"
+      _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"
+      printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$_IDX" "$_mg" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
     done < "$MENU_TSV"
   elif [ -s "$TOOLS_DIR/.groups.txt" ]; then
     while read -r _mg; do

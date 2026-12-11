@@ -1097,19 +1097,23 @@ def inject_purpose(entry, purpose):
 
 
 def extra_stale_tags(all_tags, keep=3):
-    """prune 扩展（M21/审计 M1）：大仓独立镜像（*-big-<date>）与消费套件（kit-<date>）
-    的日期 tag 超过最近 keep 个的删除；固定 tag（*-big / kit）与组池 tag 不动。"""
+    """prune 扩展（M21/审计 M1）：大仓独立镜像（*-big-<date/分钟>）与消费套件
+    （kit/git-<date|分钟>）的版本 tag 超过最近 keep 个的删除；固定 tag（*-big / kit / git）
+    与组池 tag 不动。v2 迁移：kit/git/testenv 并入 manifests 包（GUIDE-image-governance §3），
+    git 纳入 keep 策略；testenv 内容指纹 tag（hex12 非日期）天然不匹配，永不在删。"""
     buckets = {}
     for t in all_tags:
-        if not re.search(r"-\d{8}$", t):
-            continue  # 固定 tag / 组池固定名
-        stem = t.rsplit("-", 1)[0]
-        if stem.endswith("-big") or stem == "kit":
-            buckets.setdefault(stem, []).append(t.rsplit("-", 1)[-1])
+        m = re.search(r"-(\d{8}-\d{4}|\d{8})$", t)
+        if not m:
+            continue  # 固定 tag / 内容指纹（如 testenv-<hash12>）/ 组池固定名
+        stem = t[: m.start()]
+        if stem.endswith("-big") or stem in ("kit", "git"):
+            buckets.setdefault(stem, []).append(m.group(1))
     stale = []
-    for stem, dates in sorted(buckets.items()):
-        for d in sorted(dates)[:max(len(dates) - keep, 0)]:
-            stale.append("%s-%s" % (stem, d))
+    for stem, vers in sorted(buckets.items()):
+        # 分钟 tag 与遗留日期 tag 混存时按字典序统一排序即可正确保新去旧
+        for v in sorted(vers)[:max(len(vers) - keep, 0)]:
+            stale.append("%s-%s" % (stem, v))
     return stale
 
 

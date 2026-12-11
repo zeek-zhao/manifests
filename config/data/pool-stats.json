@@ -1,72 +1,100 @@
 {
   "embedded": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:embedded",
     "size_bytes": 52013169,
     "size_mb": 49.6,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "linux": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:linux",
     "size_bytes": 617856885,
     "size_mb": 589.2,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "log": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:log",
     "size_bytes": 204364373,
     "size_mb": 194.9,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "openharmony": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:openharmony",
     "size_bytes": 1148997913,
     "size_mb": 1095.8,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "other": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:other",
     "size_bytes": 61753937,
     "size_mb": 58.9,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "private": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:private",
     "size_bytes": 755668336,
     "size_mb": 720.7,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "qt": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:qt",
     "size_bytes": 846221933,
     "size_mb": 807.0,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "rk-bsp": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:rk-bsp",
     "size_bytes": 3532297602,
     "size_mb": 3368.7,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "rk-docs": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:rk-docs",
     "size_bytes": 2197060851,
     "size_mb": 2095.3,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "robot-auto": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:robot-auto",
     "size_bytes": 4141473914,
     "size_mb": 3949.6,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "robot-ros": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:robot-ros",
     "size_bytes": 332339891,
     "size_mb": 316.9,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "tools": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:tools",
     "size_bytes": 226068165,
     "size_mb": 215.6,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "vue": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:vue",
     "size_bytes": 400641392,
     "size_mb": 382.1,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   },
   "zeek": {
+    "image_ref": "ghcr.io/zeek-zhao/manifests:zeek",
     "size_bytes": 269590554,
     "size_mb": 257.1,
-    "updated": "2026-12-10T19:13:34Z"
+    "updated": "2026-12-11T04:15:28Z",
+    "visibility": "public"
   }
 }

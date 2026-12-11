@@ -39,7 +39,7 @@ jobs:
           else
             HASH=${HASH:0:12}
           fi
-          REF=ghcr.io/${GITHUB_REPOSITORY}/testenv
+          REF=ghcr.io/${GITHUB_REPOSITORY}
           TAG=testenv-${HASH}
           echo "image_ref=${REF}:${TAG}" >> "$GITHUB_OUTPUT"
           # 镜像已存在则跳过构建（不遍）

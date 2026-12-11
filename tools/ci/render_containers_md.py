@@ -59,11 +59,11 @@ def main():
             sum(b["enc"] for b in buckets.values())),
         "",
         "还原: 交互 `pool-installer.sh`（首次）→ 编辑 pool-restore.env → `restore-run.sh <env>`（批量）；",
-        "离线清单: manifests-git 镜像 + pool-env.sh（GUIDE-restore-oneclick §7）。",
+        "离线清单: manifests:git 镜像 + pool-env.sh（GUIDE-restore-oneclick §7）。",
     ]
     Path(a.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("CONTAINERS.md: %d 桶, 全部当日tag已发布=%s" % (len(buckets), ok_all))
-    return 0 if ok_all else 1  # 非零=有桶未发布（供编排告警，不阻断 manifests-git）
+    return 0 if ok_all else 1  # 非零=有桶未发布（供编排告警，不阻断 manifests:git）
 
 if __name__ == "__main__":
     sys.exit(main())

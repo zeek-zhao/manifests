@@ -296,7 +296,19 @@ def snapshot_group_menu(snapshot_path, stats_path=None):
         if not g or g in retired:
             continue
         private = str(r.get("仓库属性", "")).strip() == "private"
-        item = menu.setdefault(g, {"repos": 0, "size_mb": stats.get(g, 0.0), "private": 0})
+        item = menu.setdefault(g, {"repos": 0, "size_mb": stats.get(g, 0.0)
+                                   if isinstance(stats.get(g), (int, float)) else 0.0,
+                                   "private": 0,
+                                   "image_ref": "", "visibility": "unknown"})
+        try:
+            from pool_config import IMAGE_REPO as _irepo
+        except Exception:
+            _irepo = "ghcr.io/zeek/manifests"
+        if isinstance(stats.get(g), dict):
+            item["image_ref"] = stats[g].get("image_ref") or "%s:%s" % (_irepo, g)
+            item["visibility"] = stats[g].get("visibility", "unknown")
+        else:
+            item["image_ref"] = "%s:%s" % (_irepo, g)
         item["repos"] += 1
         if private:
             item["private"] += 1

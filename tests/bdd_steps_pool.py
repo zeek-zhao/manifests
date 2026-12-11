@@ -2564,7 +2564,7 @@ def then_b4_version(ctx):
 
 
 # ---------- B5：文档收敛（5 活跃 / 89 归档 / 旧结论清除） ----------
-@step("then", r'docs 活跃文档恰 7 份且各在册')
+@step("then", r'docs 活跃文档恰 8 份且各在册')
 def then_b5_active_five(ctx):
     root = _ROOT / "docs"
     active = [p for p in (root).rglob("*.md") if "90-archive" not in p.parts]
@@ -2572,8 +2572,9 @@ def then_b5_active_five(ctx):
     want = {"GUIDE-repo-download-sync.md", "GUIDE-restore-oneclick.md",
             "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md",
             "GUIDE-git-push-cn.md",  # B12/§3.1：国内推送加速指南
+            "GUIDE-image-governance.md",  # 镜像注册表治理规范（方案 B 单包收敛，2026-12-11）
             "DSN-ci-seven-things.md"}  # 七件事重构设计书（B5.1 白名单随文档演进更新）
-    assert len(active) == 7 and names == want, "活跃文档不符: %s" % sorted(names)
+    assert len(active) == 8 and names == want, "活跃文档不符: %s" % sorted(names)
 
 
 @step("then", r'归档目录含 catalog 且仅保留最新任务书（B20/R15 归档精简）')
@@ -5245,7 +5246,7 @@ def _b23_workdir():
 
 
 def _b23_parse_menu(text):
-    """菜单行形如：1) esp                 2 仓       0.0 MB  公开组"""
+    """菜单行形如：1) esp  2 仓  0.0 MB  public  ghcr.io/OWNER/manifests:esp  公开组"""
     rows = []
     for m in re.finditer(r"^(\d+)\)\s+(\S+)\s+(\d+) 仓\s+(\S+) MB\s+(.+)$", text, re.M):
         rows.append({"idx": int(m.group(1)), "group": m.group(2), "repos": int(m.group(3)),
@@ -5384,7 +5385,7 @@ def then_b23_all(ctx):
     assert m, "未找到 all 展开行"
     expanded = [g for g in re.split("[,，]", m.group(1)) if g]
     assert expanded, "all 未展开任何组"
-    public = [r["group"] for r in ctx["b23_menu"] if r["tail"] == "公开组"]
+    public = [r["group"] for r in ctx["b23_menu"] if r["tail"].split()[-1] == "公开组"]
     assert set(expanded) <= set(public), "展开含非公开组：%s" % expanded
 
 

@@ -140,20 +140,20 @@ export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/gi
 - 落位标记：`./.repo-mirror/.landing-root`（记录绝对路径与创建时间），防止误指两个位置造成半套 mirror。
 - 成功输出：结束语给出两条可复制命令（初次检出 / 更新）与被跳过仓汇总。
 
-## 7.2 全离线 Docker 套件（kit + manifests-git 两镜像）
+## 7.2 全离线 Docker 套件（kit + git 两镜像）
 
 离线机器零外网使用的完整套装（PLN-20261210-001）：
 
 | 镜像 | 内容 | 更新频率 |
 |---|---|---|
 | `ghcr.io/zeek-zhao/manifests:kit` | repo 启动器 + 消费工具链（pool_restore/pool-installer 等） | 低频（代码演进） |
-| `ghcr.io/zeek-zhao/manifests-git:main` | manifests.git 清单仓快照（`/opt/manifests-git/manifests.git`） | 高频（清单变更即重建，按需重拉） |
+| `ghcr.io/zeek-zhao/manifests:git` | manifests.git 清单仓快照（`/opt/manifests-git/manifests.git`） | 高频（清单变更即重建，按需重拉） |
 | ghcr 组池 | 组镜像数据（restore 按组解包落位） | 按组 |
 
 ```bash
 # ① 取物（有网侧 docker save / 离线侧 docker load，或 kit_pull）
 # ② 激活（挂载清单仓 + source 激活脚本）
-docker run -v /srv/manifests-git:/opt/manifests-git ghcr.io/zeek-zhao/manifests-git:main   # 落清单仓
+docker run -v /srv/manifests-git:/opt/manifests-git ghcr.io/zeek-zhao/manifests:git   # 落清单仓
 export MANIFESTS_GIT_DIR=/srv/manifests-git/manifests.git
 source ./pool-kit/pool-env.sh                       # REPO_URL=file://$MANIFESTS_GIT_DIR、REPO_REV=main
 # ③ 两阶段还原（零网络）：先 --configure-only 生成配置，编辑后批量执行（TSK-20261210-009/010）
