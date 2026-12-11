@@ -146,5 +146,8 @@ jobs:
           grep -q "repo-env.sh" tools/consume/pool-installer.sh
           grep -q "export REPO_URL" tools/consume/pool-installer.sh
           grep -q "checkout.sh" tools/consume/pool-installer.sh
-          grep -q '\-\-local-only' tools/consume/pool-installer.sh
-          echo "F2/F6 静态检查 OK"
+          # F-96：manifest 直指真仓 default.xml；本地对象优先走 --reference（--local-only 已退役）
+          grep -q '\-\-reference' tools/consume/pool-installer.sh
+          grep -q 'manifests/default.xml' tools/consume/pool-installer.sh
+          grep -q 'manifests.git' tools/consume/pool-installer.sh
+          echo "F2/F6(F-96) 静态检查 OK"
