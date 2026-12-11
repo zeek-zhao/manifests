@@ -5856,3 +5856,36 @@ def then_f92_installer_wiring(ctx):
     assert '[ -f "$keydir" ] && priv="$keydir"' in src, "key 探测不兼容私钥文件直传"
     for want in ("回车=回退 pool-restore.env KEY_PATH", "KEY_PATH=", "rc=6"):
         assert want in src, "安装器缺 KEY_PATH 回退/强制要素: %s" % want
+
+
+# ---------- F-94：manifests.bundle dock clone 落命名分支（HEAD-only bundle 实锤修复） ----------
+@step("then", r'HEAD-only manifests.bundle dock clone 落 main 分支且远端可解析')
+def then_f94_dock_branch(ctx):
+    import subprocess as _sp, tempfile as _tf
+    from pool_manifest_repo import ensure_manifest_repo
+    with _tf.TemporaryDirectory(prefix="f94-dock-") as _td:
+        # 复刻 CI 旧打包方式：copytree manifests → git init → commit → bundle 只打 HEAD
+        dock = Path(_td) / "dock"
+        shutil.copytree(_ROOT / "manifests", dock,
+                        ignore=shutil.ignore_patterns(".git"))
+        _sp.run(["git", "-C", str(dock), "init", "-q"], check=True)
+        _sp.run(["git", "-C", str(dock), "add", "-A"], check=True)
+        _sp.run(["git", "-C", str(dock), "-c", "user.name=ci", "-c", "user.email=ci@local",
+                 "commit", "-qm", "dock"], check=True)
+        bundle = Path(_td) / "manifests.bundle"
+        _sp.run(["git", "-C", str(dock), "bundle", "create", str(bundle), "HEAD"], check=True)
+        # bundle 只含 HEAD 伪引用（无 refs/heads/*）——旧 bug 的实锤前提
+        ls = _sp.run(["git", "ls-remote", str(bundle)], stdout=_sp.PIPE, text=True).stdout
+        assert "refs/heads/" not in ls, "前提失效：bundle 已含命名分支 %s" % ls[:200]
+        root = Path(_td) / "landing"
+        root.mkdir()
+        r = ensure_manifest_repo(str(root), groups=["kit"], kit_dir=_td, snapshot={})
+        assert r["branch"] == "main", "dock clone 应落命名分支 main，实际 %r（detached 即为 F-94 回归）" % r["branch"]
+        mdir = root / "manifest"
+        head = _sp.run(["git", "-C", str(mdir), "rev-parse", "--abbrev-ref", "HEAD"],
+                       stdout=_sp.PIPE, text=True).stdout.strip()
+        assert head == "main", "mdir HEAD 应为 main，实际 %r" % head
+        ls2 = _sp.run(["git", "ls-remote", "--symref", "--exit-code", str(mdir), "HEAD"],
+                      stdout=_sp.PIPE, stderr=_sp.PIPE, text=True)
+        assert ls2.returncode == 0 and "ref: refs/heads/main" in ls2.stdout, \
+            "repo init 需要的 symref HEAD 应可解析：%s %s" % (ls2.stdout[:200], ls2.stderr[:200])

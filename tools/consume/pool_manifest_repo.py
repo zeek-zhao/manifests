@@ -367,6 +367,18 @@ def ensure_manifest_repo(landing_root: str, groups: list,
                 shutil.copytree(str(_tmpd / "m"), str(mdir), dirs_exist_ok=True)
             finally:
                 shutil.rmtree(_tmpd, ignore_errors=True)
+            # F-94（用户实测 checkout.sh「fatal: unable to resolve HEAD」）：bundle 以
+            # `git bundle create f HEAD` 打包时只含 HEAD 伪引用（ls-remote 仅 HEAD、无
+            # refs/heads/*），clone 后必为 detached HEAD → repo init -b <branch> 无分支
+            # 可解析 → UpdateManifestError。dock 并入后必须落实命名分支。
+            _br = subprocess.run(["git", "-C", str(mdir), "rev-parse", "--abbrev-ref", "HEAD"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if (_br.stdout or "").strip() in ("", "HEAD"):
+                _cb = subprocess.run(["git", "-C", str(mdir), "checkout", "-q", "-b", "main"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if _cb.returncode != 0:
+                    raise ManifestCommitError(
+                        "dock clone 为 detached HEAD 且落分支失败: %s" % ((_cb.stderr or "").strip()[:300]))
 
     default_xml = mdir / "default.xml"
     existing = read_existing_groups(default_xml)

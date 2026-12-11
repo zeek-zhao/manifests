@@ -140,3 +140,7 @@
 @SC-F93-03
 场景: SC-F93-03 无控制终端时仍显式 rc=2（F-93）
   那么 无控制终端 stdin 加密组询问仍显式报错 rc2
+
+@SC-F94-01
+场景: SC-F94-01 manifests.bundle dock clone 落命名分支（HEAD-only bundle 修复 checkout.sh unable to resolve HEAD，F-94）
+  那么 HEAD-only manifests.bundle dock clone 落 main 分支且远端可解析

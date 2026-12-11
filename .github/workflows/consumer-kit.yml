@@ -140,15 +140,18 @@ jobs:
               subprocess.run(["rm", "-rf", "/tmp/manifests-dock"], check=True)
               shutil.copytree("manifests", "/tmp/manifests-dock",
                               ignore=shutil.ignore_patterns(".git"))
-              subprocess.run(["git", "-C", "/tmp/manifests-dock", "init", "-q"], check=True)
+              subprocess.run(["git", "-C", "/tmp/manifests-dock", "init", "-q", "-b", "main"], check=True)
               subprocess.run(["git", "-C", "/tmp/manifests-dock", "add", "-A"], check=True)
               _env = dict(__import__("os").environ)
               _env.update({"GIT_AUTHOR_NAME": "ci", "GIT_AUTHOR_EMAIL": "zeek.zhao@foxmail.com",
                            "GIT_COMMITTER_NAME": "ci", "GIT_COMMITTER_EMAIL": "zeek.zhao@foxmail.com"})
               subprocess.run(["git", "-C", "/tmp/manifests-dock", "commit", "-q",
                               "-m", "manifests dock (consumer-kit)"], check=True, env=_env)
+              # F-94：bundle 必须带 refs/heads/main（只打 HEAD 是伪引用——clone 出
+              # detached HEAD、无命名分支，repo init -b 解析不了，checkout.sh 直接
+              # UpdateManifestError）。
               subprocess.run(["git", "-C", "/tmp/manifests-dock", "bundle", "create",
-                              str(Path("kit/manifests.bundle").resolve()), "HEAD"], check=True)
+                              str(Path("kit/manifests.bundle").resolve()), "main", "HEAD"], check=True)
           PY
           # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发（源路径从 config.yaml owner_xml 派生）
           OWNER_XML_SRC=$(python3 -c 'import sys; from pathlib import Path; sys.path[:0]=[str(Path("tools")),*map(str,Path("tools").iterdir())]; import pool_config; print(pool_config._g("kit","owner_xml","manifests/generated/by-owner/{owner}.xml").format(owner=__import__("os").environ["POOL_OWNER"]))')
