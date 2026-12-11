@@ -36,7 +36,6 @@
 | 稳定别名 | 版本 tag | 产出工作流 | keep | 用途 |
 |---|---|---|---|---|
 | `manifests:<桶>`（14 桶） | `<桶>[-meta]-<YYYYMMDD-HHMM>` | bundle-build.yml | 3 | 还原池本体（private 桶 JWE 加密） |
-| `manifests:kit-full` | `kit-full-<YYYYMMDD-HHMM>` | kit-image.yml | 3 | runnable 全量镜像（FROM testenv，含 pip 依赖）；**不得占用 `:kit` 别名** |
 | `manifests:kit` | `kit-<YYYYMMDD>` | consumer-kit.yml | 3 | bootstrap 工具链（FROM scratch，`kit/` 顶层布局，kit_pull.py 唯一兼容格式） |
 | `manifests:git` | `git-<YYYYMMDD-HHMM>` | release-pool.yml (manifests-git job) | 3 | 清单仓 git bundle 载体（离线还原） |
 | `manifests:testenv` | `testenv-<hash12>` | base-testenv.yml | 指纹（不 prune） | kit 构建基础镜像（缓存） |

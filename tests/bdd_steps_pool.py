@@ -834,7 +834,9 @@ def then_ci_pinned(ctx, a, b):
     assert a in ctx["reqs"] and b in ctx["ci"], (a, b)  # F-85：第三方钉版以 requirements.txt 为准
     assert "ruff==0.6.3" in ctx["ci"], "checks.yml Lint 工具未钉版（F-85）"
     wf_dir = _ROOT / ".github" / "workflows"
-    for wf in ("kit-image.yml",):  # 七件事后：装 pip 依赖的镜像构建工作流仅 kit-image.yml
+    # F-86（2026-12-11 用户裁定）：kit-full/kit-image.yml 退役删除——pip 依赖全部内置于
+    # base-testenv 指纹镜像，不再有工作流在构建期现场装 pip 依赖（守护口径随之撤空）。
+    for wf in ():  # 退役后无 pip 现装工作流；如新增须走 requirements.txt 钉版
         assert "requirements.txt" in (wf_dir / wf).read_text(encoding="utf-8"), wf + " 未走 requirements.txt（F-85/F-92）"
 
 

@@ -1042,10 +1042,26 @@ echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 PO
 # ---- N 系列（F2/F6）：repo 环境持久化 + 一键检出脚本 ----
 # F2：REPO_URL 只在安装器进程内 export 不够——用户在新 shell 里 repo init 仍会从
 # googleapis/清华拉 git-repo 源码。生成 env 文件，source 一次即永久本地源。
-# F-82（用户反馈：repo-env.sh 里 REPO_URL 落成空/清华 https）：REPO_URL 为空但本地
-# 启动器 mirror 已就绪时，直接以 file:// 本地源写入，绝不让空值/外网源落盘。
-if [ -z "${REPO_URL:-}" ] && [ -d "$REPO_LAUNCH_MIRROR" ]; then
+# F-82/F-84（用户裁定：本地 mirror 存在即无条件本地源）：
+# 此前 N1 检查在 kit 下载之前执行——全新目录下 bundle 尚未到达，展开被跳过，
+# repo-env.sh 落盘空 REPO_URL（用户实证）。这里在生成 env 前补一次展开，
+# 且成功后无条件覆盖 REPO_URL（含用户 shell 里残留的清华等外网值）。
+if [ ! -d "$REPO_LAUNCH_MIRROR" ] && [ -f "$TOOLS_DIR/git-repo.bundle" ]; then
+  if git clone -q --mirror "$TOOLS_DIR/git-repo.bundle" "$REPO_LAUNCH_MIRROR" 2>/dev/null; then
+    echo "OK: repo 启动器本地 mirror 就绪（补展开，file://$REPO_LAUNCH_MIRROR）"
+  else
+    echo "警告: git-repo.bundle 补展开失败，repo-env 将保留现有 REPO_URL" >&2
+  fi
+fi
+if [ -d "$REPO_LAUNCH_MIRROR" ]; then
+  case "${REPO_URL:-}" in
+    "file://$REPO_LAUNCH_MIRROR") : ;;  # 已是本地源，不动
+    "") echo "OK: REPO_URL 设为本地源（file://$REPO_LAUNCH_MIRROR）";;
+    *)  echo "OK: 已覆盖外网 REPO_URL=$REPO_URL → 本地源 file://$REPO_LAUNCH_MIRROR";;
+  esac
   export REPO_URL="file://$REPO_LAUNCH_MIRROR"
+elif [ -z "${REPO_URL:-}" ]; then
+  echo "警告: 本地 repo 启动器 mirror 不可用，repo-env 将保留空 REPO_URL（repo init 会走外网源）" >&2
 fi
 cat > "$MIRROR_ROOT_ABS/repo-env.sh" <<ENVEOF
 # 由 pool-installer.sh 自动生成（$(date +%F)）：source 本文件后 repo init/sync 使用本地源
@@ -1080,11 +1096,13 @@ if [ -f "\$MIRROR_ROOT/default-local.xml" ] && [ ! -f "\$MIRROR_ROOT/manifest/de
 fi
 LOCAL_OK=0
 if [ -f "\$MIRROR_ROOT/manifest/default-local.xml" ]; then
+  # F-85（实证）：--local-only 只更新已有工作树、从不 fetch——新目录下必报
+  # "missing network sync"。file:// 远端是本地磁盘传输，不走外网，直接普通 sync 即离线。
   if repo init -u "file://\$MIRROR_ROOT/manifest" -b "\$BRANCH" -m default-local.xml \\
        --reference="\$MIRROR_ROOT/" --no-clone-bundle \\
-    && repo sync -j4 --local-only; then
+    && repo sync -j4; then
     LOCAL_OK=1
-    echo "离线检出完成（default-local.xml，本地 mirror 直取）"
+    echo "离线检出完成（default-local.xml，本地 mirror 直取，零外网）"
   else
     echo "离线清单 sync 未全通过（Excel 含本地 mirror 外的仓），回落在线 default.xml…" >&2
   fi
