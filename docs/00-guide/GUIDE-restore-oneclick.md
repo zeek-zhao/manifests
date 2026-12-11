@@ -41,7 +41,11 @@
 
 ## 3. 运行入口
 
+先下载脚本再执行（不要直接运行仓库外的旧副本）：
+
 ```bash
+curl -fsSL -o pool-installer.sh \
+  https://raw.githubusercontent.com/zeek-zhao/manifests/main/tools/consume/pool-installer.sh
 bash pool-installer.sh
 ```
 

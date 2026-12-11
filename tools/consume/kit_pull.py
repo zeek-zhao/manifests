@@ -142,6 +142,12 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
             if declared and actual != declared:
                 raise RuntimeError("kit 层 %d digest 校验失败（声明 %s / 实际 %s）" % (i, declared[:16], actual[:16]))
             out.extend(_extract_layer(blob, dest))
+    # 2026-12-11：:kit 曾被 runnable 全量镜像（FROM testenv，路径 /opt/pool-tools/…）
+    # 覆盖，解出 0 文件却报 KIT_PULL_OK → 菜单空转。空解包必须显式失败。
+    if not out:
+        raise RuntimeError(
+            "kit 解包得到 0 文件（镜像不含 kit/ 顶层内容——疑似 :kit 被非 bootstrap 布局覆盖）；"
+            "请核对 manifests:kit 应由 consumer-kit.yml（FROM scratch）产出")
     return out
 
 

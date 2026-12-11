@@ -67,9 +67,12 @@ jobs:
           EOF
           docker build -f /tmp/Dockerfile.kit \
             --build-arg BASE_IMAGE="$BASE" \
-            -t "$REF:kit" -t "$REF:kit-$DATE_TAG" .
-          docker push "$REF:kit"
-          docker push "$REF:kit-$DATE_TAG"
-          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$REF:kit-$DATE_TAG" 2>/dev/null || echo "$REF:kit-$DATE_TAG")
-          echo "kit_ref=${DIGEST%%@*}@kit-$DATE_TAG" >> "$GITHUB_OUTPUT"
+            -t "$REF:kit-full" -t "$REF:kit-full-$DATE_TAG" .
+          # 2026-12-11：stable 别名改 kit-full——`manifests:kit` 专属 consumer-kit.yml 的
+          # FROM scratch bootstrap kit（kit_pull.py 只认 kit/ 顶层布局）；本工作流的
+          # runnable 全量镜像（FROM testenv）此前覆盖 :kit，导致消费侧解包 0 文件、菜单空转。
+          docker push "$REF:kit-full"
+          docker push "$REF:kit-full-$DATE_TAG"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$REF:kit-full-$DATE_TAG" 2>/dev/null || echo "$REF:kit-full-$DATE_TAG")
+          echo "kit_ref=${DIGEST%%@*}@kit-full-$DATE_TAG" >> "$GITHUB_OUTPUT"
           echo "kit digest: $DIGEST"

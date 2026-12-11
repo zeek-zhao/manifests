@@ -1107,7 +1107,7 @@ def extra_stale_tags(all_tags, keep=3):
         if not m:
             continue  # 固定 tag / 内容指纹（如 testenv-<hash12>）/ 组池固定名
         stem = t[: m.start()]
-        if stem.endswith("-big") or stem in ("kit", "git"):
+        if stem.endswith("-big") or stem in ("kit", "git", "kit-full"):
             buckets.setdefault(stem, []).append(m.group(1))
     stale = []
     for stem, vers in sorted(buckets.items()):
