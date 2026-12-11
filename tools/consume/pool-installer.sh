@@ -210,18 +210,34 @@ fi
 
 # B4.3：所有交互 read 统一走本 helper——stdin EOF（pty/CI 未输入）时打印用法并 exit 0。
 ask() {  # $1=提示语  $2=变量名 → 成功回填变量；EOF → usage + exit 0
-  # TSK-20261210-010（用户实测反馈）：stdin 非终端（IDE 运行/重定向/管道残留）时 read 不等待
-  # 直接 EOF 或读到残留数据 → “没按回车就继续了/密钥没提示就跳过”。先验终端再读，非终端即
-  # 显式报错退出（rc=2），绝不静默继续；交互终端下 EOF（Ctrl-D）仍走 usage 友好退出。
-  if [ ! -t 0 ]; then
-    echo "错误: 本步骤需要交互终端输入（检测到 stdin 不是终端——请在真实终端中直接运行脚本；" >&2
+  # TSK-20261210-010（用户实测反馈①）：stdin 被包装（管道/重定向）时 read 不等待，直接
+  # EOF 或读到残留数据 → “没按回车就继续了”。不再一刀切 rc=2：
+  # F-93（用户实测反馈②「还是没能和我交互」）：stdin 非终端但进程仍有控制终端（IDE 内嵌
+  # 终端里 echo x | bash installer 这类包装）时回退 /dev/tty 继续真实交互；
+  # 完全无控制终端（CI/无人值守）才显式报错退出（rc=2），绝不静默继续。
+  if [ -t 0 ]; then
+    if ! read -rp "$1" "$2"; then
+      echo >&2
+      usage
+      exit 0
+    fi
+  elif exec 3<>/dev/tty 2>/dev/null; then
+    # F-93：控制终端兜底。注意不能用 [ -r /dev/tty ] 探测——无控制终端时权限检查
+    # 仍通过但 open 返回 ENXIO，read 直接 EOF 误入「友好退出」分支；必须真打开验证。
+    # bash 在 stdin 非终端时会抑制 read -p 的提示输出，故提示语手动写 stderr 保证可见。
+    printf '%s' "$1" >&2
+    local _ask_ok=1
+    if ! read -r "$2" <&3; then _ask_ok=0; fi
+    exec 3<&- 3>&-
+    if [ "$_ask_ok" = 0 ]; then
+      echo >&2
+      usage
+      exit 0
+    fi
+  else
+    echo "错误: 本步骤需要交互终端输入（检测到 stdin 不是终端且无控制终端 /dev/tty——请在真实终端中直接运行脚本；" >&2
     echo "      非交互批量请用: pool-installer.sh --group <桶[,桶...]> --yes --key <file>（或 --key-dir <目录>）或 restore-run.sh）" >&2
     exit 2
-  fi
-  if ! read -rp "$1" "$2"; then
-    echo >&2
-    usage
-    exit 0
   fi
 }
 
@@ -894,8 +910,20 @@ echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted
 # ---- 私钥：跨所有选中组一次判定；整段只问一次；回车=跳过加密仓并列出 N 仓 ----
 _NEED_KEY=0
 for g in "${SELECTED[@]}"; do
-  if grep -q " / 加密$" "$TOOLS_DIR/.list-$g.txt" 2>/dev/null; then _NEED_KEY=1; break; fi
+  if [ -f "$TOOLS_DIR/.list-$g.txt" ] && grep -q "/ 加密" "$TOOLS_DIR/.list-$g.txt"; then _NEED_KEY=1; break; fi
 done
+# F-93（用户实测反馈「plan 显示『需要私钥: 是』却始终不询问」）：.list 缺失或未命中时
+# 用快照派生兜底（与 plan 的 need_key / configure-only 判定同源），杜绝静默不问。
+if [ "$_NEED_KEY" = 0 ] && [ -f "$SNAPSHOT_JSON" ]; then
+  _encgroups=$(PYTHONPATH="$_PYPATH" python3 -c '
+import sys
+from pool_installer import snapshot_group_listing
+sel = set((sys.argv[2] or "").split(","))
+enc = [g for g in sorted(sel) if any("/ 加密" in r for r in snapshot_group_listing(sys.argv[1], g))]
+print(",".join(enc))
+' "$SNAPSHOT_JSON" "$(IFS=,; echo "${SELECTED[*]}")" 2>/dev/null || true)
+  [ -n "$_encgroups" ] && _NEED_KEY=1
+fi
 SKIP_PRIVATE=0
 if [ "$_NEED_KEY" = 1 ]; then
   echo "-- 所选组含加密仓，需要 JWE 私钥（≠ GitHub PAT）——只询问一次--"

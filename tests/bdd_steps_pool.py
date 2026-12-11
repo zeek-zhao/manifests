@@ -2547,15 +2547,106 @@ def then_t01_usage(ctx):
 
 @step("then", r'启动器非终端 stdin 加密组询问显式报错 rc2')
 def then_t01_ask_nontty(ctx):
+    # F-93：ask() 现有 /dev/tty 兜底——本用例必须 start_new_session 断开控制终端，
+    # 模拟 CI/无人值守（无 /dev/tty）场景，否则在开发者的真终端下会挂起等待输入。
     import subprocess as _sp, tempfile as _tf
     sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
     with _tf.TemporaryDirectory(prefix="t01-ask-") as _td:
         r = _sp.run(["bash", str(sh), "--group", "private", "--landing-root", _td],
                     stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True,
-                    timeout=300, cwd=str(sh.parent.parent))
+                    timeout=300, cwd=str(sh.parent.parent), start_new_session=True)
     assert r.returncode == 2, "非终端 stdin 应显式 rc=2，实际 %s：%s" % (r.returncode, r.stdout[-400:])
     assert "需要交互终端" in r.stdout, "未给出交互终端指引：%s" % r.stdout[-400:]
     assert "将跳过" not in r.stdout, "非终端下静默跳过加密仓"
+
+
+@step("then", r'ask 私钥询问经 /dev/tty 兜底可交互')
+def then_f93_ask_tty_fallback(ctx):
+    # F-93（SC-F93-01）：stdin 非终端但仍有控制终端（IDE 内嵌终端/管道包装）时，
+    # ask() 应回退 /dev/tty 继续真实交互而不是 rc=2 退出。
+    # 做法：pty.fork 的子进程里 exec `bash -c 'bash ask-harness.sh </dev/null'`
+    # —— 子进程 stdin=EOF（非终端），控制终端=pty → ask 读 /dev/tty；
+    # 父进程经 pty 喂入答案，断言回显。
+    import os as _os, re as _re, tempfile as _tf, time as _time
+    import pty as _pty, select as _select, signal as _signal
+    sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
+    src = sh.read_text(encoding="utf-8")
+    m = _re.search(r"^ask\(\) \{.*?^\}$", src, _re.M | _re.S)
+    assert m, "installer 中未找到 ask() 定义"
+    with _tf.TemporaryDirectory(prefix="f93-ask-") as _td:
+        harness = _os.path.join(_td, "ask-harness.sh")
+        Path(harness).write_text(
+            m.group(0) + '\nask "请输入私钥路径: " _v\necho "GOT:$_v"\n', encoding="utf-8")
+        pid, fd = _pty.fork()
+        if pid == 0:
+            try:
+                _os.chdir(_td)
+                _os.environ["TERM"] = "dumb"
+                # stdin 显式接 /dev/null → 非终端；/dev/tty 仍指向 pty → 走兜底分支
+                _os.execvp("bash", ["bash", "-c", "exec bash %s </dev/null" % harness])
+            except Exception:
+                _os._exit(127)
+        buf = b""
+        text = ""
+        sent = False
+        t0 = _time.time()
+        deadline = _time.time() + 30
+        while True:
+            r, _, _ = _select.select([fd], [], [], 0.5)
+            if fd in r:
+                try:
+                    chunk = _os.read(fd, 4096)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    break
+                buf += chunk
+                text = buf.decode("utf-8", "replace")
+            # 提示语可见即发送；同时设 1.5s 定时兜底——read -p 提示在部分 pty/缓冲
+            # 组合下可见性不确定（实测偶发整段静默），不能只依赖提示触发。
+            if not sent and ("请输入私钥路径" in text or _time.time() - t0 > 1.5):
+                _os.write(fd, "/tmp/fake.key\n".encode("utf-8"))
+                sent = True
+            if _time.time() > deadline:
+                _os.kill(pid, _signal.SIGKILL)
+                break
+        try:
+            _os.close(fd)
+        except OSError:
+            pass
+        _, status = _os.waitpid(pid, 0)
+        out = buf.decode("utf-8", "replace")
+        rc = _os.waitstatus_to_exitcode(status)
+    assert rc == 0, "ask /dev/tty 兜底应正常交互退出，rc=%s：%s" % (rc, out[-400:])
+    assert "GOT:/tmp/fake.key" in out, "经 /dev/tty 键入未回传（out=%s）" % out[-400:]
+    assert "需要交互终端" not in out, "有控制终端时不应走 rc=2 分支"
+
+
+@step("then", r'启动器加密组判定含快照兜底与计划同源')
+def then_f93_needkey_snapshot_fallback(ctx):
+    # F-93（SC-F93-02）：plan 的 need_key 来自快照（pool_orchestrator），而主流程
+    # 旧判定只看 .list-<g>.txt——清单缺失时静默不询问。源级断言：主流程判定段
+    # 必须含「.list 命中 + 快照派生兜底」双通道，且两处判定文案同源。
+    sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
+    src = sh.read_text(encoding="utf-8")
+    assert src.count("snapshot_group_listing") >= 2, \
+        "快照派生兜底应至少出现两处（configure-only + 主流程），实际 %d" % src.count("snapshot_group_listing")
+    assert 'grep -q "/ 加密"' in src, "加密行判定应统一为宽松匹配（无行尾锚），防 CRLF/尾空白漏判"
+    assert 'grep -q " / 加密$"' not in src, "仍残留带行尾锚的旧判定（清单行尾空白时漏判致不询问）"
+    assert "plan 显示" in src or "静默不问" in src, "兜底注释缺失（F-93 语义未标注）"
+
+
+@step("then", r'无控制终端 stdin 加密组询问仍显式报错 rc2')
+def then_f93_ask_no_tty(ctx):
+    # F-93（SC-F93-03）：完全无控制终端（新会话 + stdin 关闭）时保持 rc=2 显式报错。
+    import subprocess as _sp, tempfile as _tf
+    sh = Path(__file__).resolve().parent.parent / "tools" / "consume" / "pool-installer.sh"
+    with _tf.TemporaryDirectory(prefix="f93-notty-") as _td:
+        r = _sp.run(["bash", str(sh), "--group", "private", "--landing-root", _td],
+                    stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True,
+                    timeout=300, cwd=str(sh.parent.parent), start_new_session=True)
+    assert r.returncode == 2, "无控制终端应 rc=2，实际 %s：%s" % (r.returncode, r.stdout[-400:])
+    assert "/dev/tty" in r.stdout, "报错应说明缺少控制终端 /dev/tty：%s" % r.stdout[-400:]
 
 
 @step("then", r'启动器版本号从 config 读取无硬编码')
