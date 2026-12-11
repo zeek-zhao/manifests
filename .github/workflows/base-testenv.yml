@@ -55,7 +55,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GH_PAT }}   # manifests 包由 PAT 创建、仓库未获 GITHUB_TOKEN 授权，与 bundle-build 同口径用 GH_PAT
 
       - name: 构建并推送（仅指纹变化时）
         if: steps.ref.outputs.exists == 'false'
