@@ -13,29 +13,26 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 import json
 import os
-import sys  # B9-1/P0-1：kit_executor_factory 用 sys.executable；此前仅 import sys as _bootstrap_sys 导致 NameError
+import sys  # B9-1/P0-1：kit_executor_factory 用 sys.executable
 from pool_registry import PoolError, DiskError, RepoLimitError  # B20/R07+R08：领域异常透传
 def _origin(repo: Dict) -> str:
     return str(repo.get("origin") or repo.get("name") or "").strip()
 def _size_mb(repo: Dict) -> float:
     return 0.0
 def load_bucket_sizes(snapshot_path: str) -> Dict[str, float]:
-    import os
     stats_path = os.path.join(os.path.dirname(str(snapshot_path)), "pool-stats.json")
     try:
-        with open(stats_path, encoding="utf-8") as f:
-            raw = json.load(f)
+        raw = json.loads(Path(stats_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    if not isinstance(raw, dict):
-        return {}
     out: Dict[str, float] = {}
-    for bucket, v in raw.items():
-        if isinstance(v, dict):
-            try:
-                out[str(bucket)] = float(v.get("size_mb") or 0.0)
-            except (TypeError, ValueError):
-                pass
+    if isinstance(raw, dict):
+        for bucket, v in raw.items():
+            if isinstance(v, dict):
+                try:
+                    out[str(bucket)] = float(v.get("size_mb") or 0.0)
+                except (TypeError, ValueError):
+                    pass
     return out
 def _is_private(repo: Dict) -> bool:
     return str(repo.get("仓库属性") or "").strip() == "private" or str(repo.get("image") or "").strip() == "private"
@@ -45,9 +42,7 @@ def plan(selection: Iterable[str], repositories: List[Dict],
          bucket_sizes: Optional[Dict[str, float]] = None) -> Dict:
     sizes = {k: float(v) for k, v in (bucket_sizes or {}).items() if isinstance(v, (int, float))}
     sel = set(g.strip() for g in (selection or []) if str(g).strip())
-    selected = [r for r in repositories
-                if (str(r.get("image") or "").strip() or "other") in sel]
-    origins = [_origin(r) for r in selected]
+    selected = [r for r in repositories if (str(r.get("image") or "").strip() or "other") in sel]
     route = image_route or {}
     images: Dict[str, List[str]] = defaultdict(list)
     volume: Dict[str, float] = defaultdict(float)
@@ -59,17 +54,13 @@ def plan(selection: Iterable[str], repositories: List[Dict],
         volume[image] = sizes.get(image, _size_mb(r))
         if _is_private(r):
             need_key = True  # 私钥一次判定（E2：key 只问一次）
-    return {
-        "groups": sorted(sel),
-        "repo_count": len(selected),
-        "origins": sorted(set(origins)),
-        "images": {k: sorted(set(v)) for k, v in sorted(images.items())},
-        "image_count": len(images),
-        "volume_mb": {k: round(v, 1) for k, v in sorted(volume.items())},
-        "total_volume_mb": round(sum(volume.values()), 1),
-        "need_key": need_key,
-        "landing_root": str(landing_root),
-    }
+    return {"groups": sorted(sel), "repo_count": len(selected),
+            "origins": sorted({_origin(r) for r in selected}),
+            "images": {k: sorted(set(v)) for k, v in sorted(images.items())},
+            "image_count": len(images),
+            "volume_mb": {k: round(v, 1) for k, v in sorted(volume.items())},
+            "total_volume_mb": round(sum(volume.values()), 1), "need_key": need_key,
+            "landing_root": str(landing_root)}
 def plan_from_snapshot(groups: Iterable[str], snapshot_path: str,
                        landing_root: str = "mirror") -> Dict:
     data = json_load(snapshot_path)
@@ -82,10 +73,8 @@ def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, L
     out: Dict[str, List[str]] = defaultdict(list)
     for r in repositories:
         image = str(r.get("image") or "").strip() or "other"
-        if image not in sel:
-            continue
         origin = _origin(r)
-        if origin and origin not in out[image]:
+        if image in sel and origin and origin not in out[image]:
             out[image].append(origin)
     return {k: sorted(v) for k, v in sorted(out.items())}
 def precheck_images(groups: Iterable[str], repositories: List[Dict],
@@ -95,9 +84,8 @@ def precheck_images(groups: Iterable[str], repositories: List[Dict],
     enc_map = image_encryption_map(repositories)
     tags = {str(t).strip() for t in (published_tags or []) if str(t).strip()}
     wanted = str(tag or "").strip()
-    required = sorted(routed)
     missing, detail = [], {}
-    for image in required:
+    for image in sorted(routed):
         if wanted:
             base_ok = (image + "-" + wanted) in tags
             meta_present = (image + "-meta-" + wanted) in tags
@@ -108,28 +96,23 @@ def precheck_images(groups: Iterable[str], repositories: List[Dict],
             meta_tag = image + "-meta"
             meta_present = meta_tag in tags or any(t.startswith(meta_tag + "-") for t in tags)
         meta_required = bool(enc_map.get(image, False))
-        meta_ok = (not meta_required) or meta_present
         detail[image] = {"base": base_ok, "meta": meta_present,
                          "has_encrypted": meta_required, "meta_required": meta_required}
-        if not (base_ok and meta_ok):
+        if not (base_ok and ((not meta_required) or meta_present)):
             missing.append(image)
-    return {"ok": not missing, "required": required, "missing": missing,
+    return {"ok": not missing, "required": sorted(routed), "missing": missing,
             "impact": routed, "detail": detail, "tag": wanted}
 def json_load(path: str) -> Dict:
-    import json
     return json.loads(Path(path).read_text(encoding="utf-8"))
 def render_plan_text(plan_data: Dict) -> str:
-    lines = [
-        "== 还原计划（零下载）==",
-        "选中组数: %d" % len(plan_data.get("groups", [])),
-        "组: %s" % (", ".join(plan_data.get("groups", [])) or "(无)"),
-        "仓库数: %d" % plan_data.get("repo_count", 0),
-        "所需镜像(%d): %s" % (plan_data.get("image_count", 0),
-                             ", ".join(plan_data.get("images", {}).keys()) or "(无)"),
-    ]
+    lines = ["== 还原计划（零下载）==",
+             "选中组数: %d" % len(plan_data.get("groups", [])),
+             "组: %s" % (", ".join(plan_data.get("groups", [])) or "(无)"),
+             "仓库数: %d" % plan_data.get("repo_count", 0),
+             "所需镜像(%d): %s" % (plan_data.get("image_count", 0),
+                                  ", ".join(plan_data.get("images", {}).keys()) or "(无)")]
     for image, mb in sorted(plan_data.get("volume_mb", {}).items()):
-        lines.append("  - %s: %.1f MB（%d 仓）" % (
-            image, mb, len(plan_data.get("images", {}).get(image, []))))
+        lines.append("  - %s: %.1f MB（%d 仓）" % (image, mb, len(plan_data.get("images", {}).get(image, []))))
     lines.append("总体积: %.1f MB" % plan_data.get("total_volume_mb", 0))
     lines.append("是否需要私钥: %s" % ("是（含私有仓，一次询问 key）" if plan_data.get("need_key") else "否（全公开仓，无需 key）"))
     _lr = str(plan_data.get("landing_root", "mirror"))
@@ -178,11 +161,8 @@ def verify(plan_data: Dict, landed_origins: Iterable[str] = None,
         missing, checked = [], 0
         for origin in sorted(want):
             dest = Path(project_objects_path(root, origin))
-            head_file = dest / "HEAD"
-            if not head_file.is_file():
-                missing.append(origin)
-                continue
-            if not _git_head(dest):  # HEAD 存在但 git rev-parse 失败 → 视为未落位
+            # HEAD 缺失，或 HEAD 存在但 git rev-parse 失败 → 视为未落位
+            if not (dest / "HEAD").is_file() or not _git_head(dest):
                 missing.append(origin)
                 continue
             checked += 1
@@ -197,12 +177,8 @@ def _collect_landed(landing_root: str) -> set:
     mm = Path(landing_root) / "mirror-manifest.txt"
     if not mm.is_file():
         return set()
-    out = set()
-    for line in mm.read_text(encoding="utf-8").splitlines():
-        origin = line.split("\t", 1)[0].strip()
-        if origin:
-            out.add(origin)
-    return out
+    return {origin for line in mm.read_text(encoding="utf-8").splitlines()
+            if (origin := line.split("\t", 1)[0].strip())}
 def state_load(landing_root: str) -> Dict:
     p = Path(landing_root) / STATE_FILE
     if not p.is_file():
@@ -227,9 +203,7 @@ def _state_landed_origins(state: Dict, image: str, digest: str) -> set:
     return set(((state.get(image) or {}).get(digest) or {}).get("origins") or [])
 def _manifest_origins(landing_root: str):
     mm = Path(landing_root) / "mirror-manifest.txt"
-    if not mm.is_file():
-        return None
-    return _collect_landed(landing_root)
+    return _collect_landed(landing_root) if mm.is_file() else None
 def _bucket_report(landing_root: str, image: str):
     rp = Path(landing_root) / (".pool-bucket-%s.json" % image)
     if not rp.is_file():
@@ -249,11 +223,9 @@ def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], Non
         if want and want <= have:
             skipped.append(image)
             continue
-        todo = sorted(want - have) or list(origins)
-        executor(image, todo, need_key)
+        executor(image, sorted(want - have) or list(origins), need_key)
         report = _bucket_report(landing_root, image)
-        entry = state.setdefault(image, {}).setdefault(
-            dg, {"origins": [], "landed_at": ""})
+        entry = state.setdefault(image, {}).setdefault(dg, {"origins": [], "landed_at": ""})
         if report:
             pool = set(report.get("pool_origins") or [])
             landed = set(report.get("landed") or []) & want
@@ -269,9 +241,7 @@ def apply_cached(plan_data: Dict, executor: Callable[[str, List[str], bool], Non
             required = want
             print("warn: 桶 %s 无桶级回执（executor 未提供），R09 强校验跳过，"
                   "缺失仓按降级 WARN 处理" % image, file=sys.stderr)
-        for o in sorted(landed):
-            if o not in entry["origins"]:
-                entry["origins"].append(o)
+        entry["origins"] = sorted(set(entry["origins"]) | landed)
         missing = sorted(required - landed)
         if missing and not report:
             entry["degraded"] = sorted(set(entry.get("degraded") or []) | set(missing))
@@ -305,14 +275,16 @@ def run(groups: Iterable[str], snapshot_path: str,
     landed = _collect_landed(landing_root)
     extra = sorted(landed - set(plan_data.get("origins", [])))
     if extra:
-        known = {str(r.get("origin") or r.get("name") or "").strip() for r in data.get("repositories", [])}
+        known = {_origin(r) for r in data.get("repositories", [])}
         stray = sorted(e for e in extra if e not in known)
         if stray:
             raise RuntimeError("F-80 计划外落位（桶路由/清单口径错误）：%s" % ", ".join(stray))
         print("[WARN] 复用落位目录含历史桶落位 %d 仓（不属于本次组集，跳过校验）：%s"
               % (len(extra), ", ".join(extra)), file=sys.stderr)
         landed -= set(extra)
-    if disk_verify and landed:
+    if not disk_verify:
+        vp = verify(plan_data, plan_data.get("origins", []))  # noop 演练：claim 模式
+    elif landed:
         vp = verify(plan_data, landed_origins=landed)
         deg = vp.get("missing", [])
         vp["degraded"] = deg
@@ -321,13 +293,10 @@ def run(groups: Iterable[str], snapshot_path: str,
                   % (len(deg), ", ".join(deg)), file=sys.stderr)
         vp["missing"] = []
         vp["ok"] = True
-    elif disk_verify:
-        vp = verify(plan_data, landing_root=landing_root)  # B9-3/P0-7：真 stat 磁盘
     else:
-        vp = verify(plan_data, plan_data.get("origins", []))  # noop 演练：claim 模式
+        vp = verify(plan_data, landing_root=landing_root)  # B9-3/P0-7：真 stat 磁盘
     return {"plan": plan_data, "apply": applied, "verify": vp,
-            "local_manifest": local_manifest,
-            "tag": str(tag or ""),
+            "local_manifest": local_manifest, "tag": str(tag or ""),
             "ok": vp["ok"] and not vp.get("missing", [])}
 def kit_executor_factory(tools_dir: str, landing_root: str,
                          key_file: str = "", decoder: str = "",
@@ -350,19 +319,19 @@ def kit_executor_factory(tools_dir: str, landing_root: str,
         meta_required = bool(enc_map.get(image, False))
         if meta_required:
             cmd += ["--meta", meta_ref]
-        if need_key and key_file and meta_required:
-            cmd += ["--key", key_file]
-        if decoder and meta_required:
-            cmd += ["--decoder", decoder]
+            if need_key and key_file:
+                cmd += ["--key", key_file]
+            if decoder:
+                cmd += ["--decoder", decoder]
         print("apply[%s]: meta=%s tag=%s → %s" % (image, meta_required, suffix or "stable", " ".join(cmd)), flush=True, file=sys.stderr)
         _r = subprocess.run(cmd, cwd=tools_abs, stdout=sys.stderr, stderr=sys.stderr)
+        if _r.returncode == 9:
+            raise DiskError("apply[%s] 磁盘空间不足（rc=9）：换大盘落位目录或清理空间后重跑，"
+                            "已落位仓自动续做" % image)
+        if _r.returncode == 10:
+            raise RepoLimitError("apply[%s] 尺寸约束违规（rc=10）：单仓超过上限或 big-* 桶多仓，"
+                                 "见上方 FATAL 明细" % image)
         if _r.returncode:
-            if _r.returncode == 9:
-                raise DiskError("apply[%s] 磁盘空间不足（rc=9）：换大盘落位目录或清理空间后重跑，"
-                                "已落位仓自动续做" % image)
-            if _r.returncode == 10:
-                raise RepoLimitError("apply[%s] 尺寸约束违规（rc=10）：单仓超过上限或 big-* 桶多仓，"
-                                     "见上方 FATAL 明细" % image)
             raise PoolError("apply[%s] 落位失败（rc=%d，见上方 MIRROR_* 明细）"
                             % (image, _r.returncode))
     return _exec
@@ -370,9 +339,11 @@ def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(description="B4/B7-3 编排三段（plan 零下载 / apply / verify / run）")
     sub = p.add_subparsers(dest="cmd", required=True)
+    def _gs(sub_p):
+        sub_p.add_argument("--groups", default="", help="逗号分隔组名")
+        sub_p.add_argument("--snapshot", required=True, help="快照 JSON 路径")
     pl = sub.add_parser("plan")
-    pl.add_argument("--groups", default="", help="逗号分隔组名")
-    pl.add_argument("--snapshot", required=True, help="快照 JSON 路径")
+    _gs(pl)
     pl.add_argument("--landing-root", default="mirror")
     pl.add_argument("--text", action="store_true", help="输出人类可读文本而非 JSON")
     ap = sub.add_parser("apply")
@@ -381,23 +352,20 @@ def main(argv=None):
     vf.add_argument("--plan", required=True, help="计划 JSON 路径")
     vf.add_argument("--landed", default="", help="逗号分隔已落位 origin")
     pc = sub.add_parser("precheck", help="B10-3：组→仓→image 集合，逐桶校验 ghcr tag 存在")
-    pc.add_argument("--groups", default="", help="逗号分隔组名")
-    pc.add_argument("--snapshot", required=True, help="快照 JSON 路径")
+    _gs(pc)
     pc.add_argument("--published", default="", help="逗号分隔已发布 tag（来自 registry tags/list）")
     pc.add_argument("--published-file", default="", help="已发布 tag 清单文件（每行一个，优先于 --published）")
-    pc.add_argument("--tag", default="", help="B14/P0-3：固定 tag 精确校验（如 ci123456-20261206；空=稳定 tag）")
+    pc.add_argument("--tag", default="", help="B14/P0-3：固定 tag 精确校验（空=稳定 tag）")
     rn = sub.add_parser("run", help="B7-3：plan→apply→verify 全链（installer 透传调用）")
-    rn.add_argument("--groups", default="", help="逗号分隔组名")
-    rn.add_argument("--snapshot", required=True, help="快照 JSON 路径")
+    _gs(rn)
     rn.add_argument("--tools-dir", default=".", help="kit 工具目录（pool_mirror.py 所在）")
     rn.add_argument("--landing-root", default="mirror")
     rn.add_argument("--key", default="", help="JWE 私钥路径（need_key 时注入，仅一次）")
     rn.add_argument("--decoder", default="ctd-decoder")
     rn.add_argument("--executor", choices=["kit", "noop"], default="kit",
                     help="kit=真实落位；noop=零下载演练（BDD/离线）")
-    rn.add_argument("--jobs", type=int, default=4,
-                    help="B10-1：pool_mirror 落位并发度（默认 4，目录隔离后安全）")
-    rn.add_argument("--tag", default="", help="B14/P0-3：固定镜像日期/ci tag（如 ci123456-20261206；空=稳定 tag）")
+    rn.add_argument("--jobs", type=int, default=4, help="B10-1：pool_mirror 落位并发度（默认 4）")
+    rn.add_argument("--tag", default="", help="B14/P0-3：固定镜像日期/ci tag（空=稳定 tag）")
     rn.add_argument("--verify-only", action="store_true")
     rn.add_argument("--result-json", default="",
                     help="B17/P1-2：结果 JSON 额外落盘路径（stdout 仍输出；落盘失败仅告警）")
@@ -415,14 +383,13 @@ def main(argv=None):
         landed = [x.strip() for x in args.landed.split(",") if x.strip()]
         print(json.dumps(verify(data, landed), ensure_ascii=False, indent=2))
     elif args.cmd == "precheck":
-        groups = [g.strip() for g in args.groups.split(",") if g.strip()]
         data = json_load(args.snapshot)
         if args.published_file and Path(args.published_file).is_file():
-            tags = [l.strip() for l in Path(args.published_file).read_text(
-                encoding="utf-8").splitlines() if l.strip()]
+            tags = [l.strip() for l in Path(args.published_file).read_text(encoding="utf-8").splitlines() if l.strip()]
         else:
             tags = [t.strip() for t in args.published.split(",") if t.strip()]
-        result = precheck_images(groups, data.get("repositories", []), tags, tag=args.tag)
+        result = precheck_images([g.strip() for g in args.groups.split(",") if g.strip()],
+                                 data.get("repositories", []), tags, tag=args.tag)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if not result["ok"]:
             for image in result["missing"]:
@@ -434,14 +401,12 @@ def main(argv=None):
     elif args.cmd == "run":
         groups = [g.strip() for g in args.groups.split(",") if g.strip()]
         if args.executor == "noop":
-            def _noop(image, origins, need_key):
+            def executor(image, origins, need_key):
                 print("noop apply[%s]: %d 仓（need_key=%s，零下载）" % (image, len(origins), need_key), file=sys.stderr)
-            executor = _noop
         else:
-            _snap_repos = json_load(args.snapshot).get("repositories", [])
-            executor = kit_executor_factory(args.tools_dir, args.landing_root,
-                                            args.key, args.decoder, jobs=args.jobs,
-                                            repositories=_snap_repos, tag=args.tag)
+            executor = kit_executor_factory(args.tools_dir, args.landing_root, args.key, args.decoder,
+                                            jobs=args.jobs, tag=args.tag,
+                                            repositories=json_load(args.snapshot).get("repositories", []))
         result = run(groups, args.snapshot, executor,
                      landing_root=args.landing_root, verify_only=args.verify_only,
                      disk_verify=(args.executor != "noop"), tag=args.tag)  # B9-3：noop 演练不 stat 磁盘
