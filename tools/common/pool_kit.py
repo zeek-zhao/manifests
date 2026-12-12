@@ -42,7 +42,7 @@ A1  该仓属私有分桶，向管理员索取 JWE 私钥后加 --key-dir <私�
 Q2  是否需要 GitHub 令牌（PAT）？
 A2  还原与拉取默认匿名、不需要 PAT；仅在回推代码或克隆远端清单时按 GitHub 惯例注入。
 
-完整文档：manifests 仓库 docs/00-guide/GUIDE-restore-oneclick.md
+完整文档：manifests 仓库 docs/00-guide/GUIDE-main.md
 """
 def render_readme(groups, date_tag=""):
     lines = ["  组镜像（%s）      仓库数   private" % pool_config.IMAGE_REPO,

@@ -44,7 +44,14 @@
 ## 6. 文档编号规则
 
 - `docs/` 按类别目录组织：`00-guide`（使用说明 GUIDE）、`10-task`（任务书 TSK）、`20-design`（设计文档 DSN）、`30-plan`（落地计划 PLN）、`40-log`（操作日志 LOG）、`50-report`（报告 RPT）、`60-reference`（参考文档 REF）；
-- 活跃人工文档仅 5 份（`docs/00-guide/` 四本 GUIDE + `docs/20-design/DSN-overview.md`）；其余历史 md 归入 `docs/90-archive/`（按原子目录分层，不删除）。
+- 活跃人工文档仅 2 份（`docs/00-guide/GUIDE-main.md` 一本通 + `docs/20-design/DSN-overview.md`）；其余历史 md 归入 `docs/90-archive/`（按原子目录分层，不删除）。
 - 命名（ISO 风格）：历史文档沿用 `<类型>-<YYYYMMDD>-<序号>-<slug>-v<major>.<minor>.md`（如 `TSK-20261128-007-excel-template-docs-rev-v1.0.md`）；生成产物 `docs/90-archive/catalog.md` 由工具路径固定，随归档目录存放，不参与编号；
 - 类型：`TSK`=任务书，`PLN`=落地计划，`LOG`=AI 操作日志，`RPT`=报告，`DSN`=设计文档（方案类，须含设计决策点与待确认项，审核通过后方可实施），`GUIDE`=使用说明，`REF`=参考文档；
 - 每份文档须含文档头（编号/版本/日期/编制/审核/状态），符合 ISO 质量记录风格；内容实质变更须递增版本号并在文末（或文头）维护变更记录。
+- 活跃 GUIDE 命名不带日期前缀（`GUIDE-main.md`）；旧 GUIDE 与旧 DSN 内容已冻结归档 `90-archive/`，仅供追溯，不随代码更新。
+
+## 7. F-98 后的 v2 架构与维护注意
+
+- 工具代码已收敛（tools/ 约 4000 行）：消费链入口 `tools/consume/pool-installer.sh`（薄壳）+ `tools/pool-tools/` 打包副本；sync/ 支撑逻辑单体 `tools/engine/support.py`；行为验收锚为 `features/*.feature`（259 场景冻结）+ `tests/bdd_steps_pool.py`。
+- `tools/pool-tools/pool-installer.sh` 内含大段 `python3 -c '...'` 单引号字符串：安装器交互/组装逻辑以**逐字节字面量**嵌入，任何改动必须保持其中代码逐字不变（缩进、引号、换行）；修改安装器逻辑时优先改 consume 侧源文件，再整体同步 pool-tools 副本，并跑全量 BDD 验证。
+- 对外逐字兼容面（BDD 钉住，不可随意改）：安装器全部 CLI 参数与交互流程、`pool-restore.env` 字段、`checkout.sh` 生成内容、kit 打包清单（config.yaml kit.files / consumer-kit.yml / checksums / README.txt 生成）。

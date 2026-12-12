@@ -64,4 +64,4 @@ bash .repo-mirror/checkout.sh ~/ws      # 出可用的 repo 工作区
 - 更新：重跑安装器（比对 `:kit` digest 自动重取新 kit；清单仓自动追加并集）；桶数量/基础镜像未变时镜像周更（周一 cron）。
 - 缺私钥：`rc=6`，加 `--key-dir` 重跑；只跳过加密仓其余照常。
 - kit 校验失败：删除 `pool-tools/` 重跑（安装器自动重取）。
-- 更多背景：`GUIDE-restore-oneclick.md`（仓库 docs/00-guide/，kit 内 README.txt 有镜像清单）。
+- 更多背景：`GUIDE-main.md`（仓库 docs/00-guide/，kit 内 README.txt 有镜像清单）。
