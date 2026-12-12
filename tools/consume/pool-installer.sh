@@ -1,12 +1,5 @@
-set -euo pipefail
-JWE_KEY="${JWE_KEY:-}"
-POOL_KEY_DIR="${POOL_KEY_DIR:-}"
-KEY_DIR_ARG="${KEY_DIR_ARG:-}"
-KEY_FILE_ARG="${KEY_FILE_ARG:-}"
-_SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-MIRROR_CANDIDATES=()
-IMAGE=""
-VERSION=""   # B4：必须在循环外初始化；旧版误置于循环内导致每行重置、version 读配置失效
+set -euo pipefail; JWE_KEY="${JWE_KEY:-}"; POOL_KEY_DIR="${POOL_KEY_DIR:-}"; KEY_DIR_ARG="${KEY_DIR_ARG:-}"; KEY_FILE_ARG="${KEY_FILE_ARG:-}"; _SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"; MIRROR_CANDIDATES=()
+IMAGE=""; VERSION=""   # B4：必须在循环外初始化；旧版误置于循环内导致每行重置、version 读配置失效
 while IFS=$'\t' read -r _k _v; do
   case "$_k" in
     IMAGE) IMAGE="$_v" ;;
@@ -27,8 +20,7 @@ except Exception:
     sys.exit(1)
 PY
 )
-[ -n "$IMAGE" ] || IMAGE="ghcr.io/${POOL_OWNER:-zeek-zhao}/manifests"
-[ -n "$VERSION" ] || VERSION="v1.3"
+[ -n "$IMAGE" ] || IMAGE="ghcr.io/${POOL_OWNER:-zeek-zhao}/manifests"; [ -n "$VERSION" ] || VERSION="v1.3"
 if [ -n "${POOL_PROXIES:-}" ]; then
   while IFS= read -r _px; do
     [ -n "$_px" ] || continue
@@ -36,22 +28,13 @@ if [ -n "${POOL_PROXIES:-}" ]; then
     MIRROR_CANDIDATES+=("$_px")
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
-MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0
-TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"
-PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
+MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0; TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"; PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
 JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
-DRY_RUN=0 PLAN_ONLY=0 SNAPSHOT_ARG=""
-LANDING_ROOT="./.repo-mirror"
-LANDING_ROOT_EXPLICIT=0
-LANDING_MARK=".landing-root"
+DRY_RUN=0 PLAN_ONLY=0 SNAPSHOT_ARG=""; LANDING_ROOT="./.repo-mirror"; LANDING_ROOT_EXPLICIT=0; LANDING_MARK=".landing-root"
 fail() {
-  local rc="$1"; shift
-  printf '\n' >&2
-  printf '✗ 失败（rc=%s）：%s\n' "$rc" "$1" >&2; shift
-  local _l
+  local rc="$1"; shift; printf '\n' >&2; printf '✗ 失败（rc=%s）：%s\n' "$rc" "$1" >&2; shift; local _l
   for _l in "$@"; do printf '  %s\n' "$_l" >&2; done
-  printf '  原始日志目录：%s（.precheck.err / .pubtags.err）+%s/.orch.err\n' "$TOOLS_DIR" "$MIRROR_ROOT_ABS" >&2
-  exit "$rc"
+  printf '  原始日志目录：%s（.precheck.err / .pubtags.err）+%s/.orch.err\n' "$TOOLS_DIR" "$MIRROR_ROOT_ABS" >&2; exit "$rc"
 }
 usage() {
   cat <<EOF
@@ -105,8 +88,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --configure-only) CONFIG_ONLY=1;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
 if [ ! -t 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$LIST_ONLY" = 0 ] && [ "$PLAN_ONLY" = 0 ] && [ -z "$GROUP_ARG" ] && [ "$CONFIG_ONLY" = 0 ]; then
-  usage
-  exit 0
+  usage; exit 0
 fi
 write_restore_env() {  # $1=env 输出绝对路径；依赖 GROUP_CSV/MIRROR_ROOT_ABS/DATE_TAG/JOBS/GHCR_BASE/_KEYF
   cat > "$1" <<ENVEOF
@@ -130,16 +112,11 @@ _pick_code_dir() {
     if [ -d "$_d/.git" ] && [ -f "$_d/tools/consume/pool_orchestrator.py" ]; then
       printf '%s' "$_d/tools/consume"; return 0
     fi
-    _d="$(cd "$_d/.." 2>/dev/null && pwd)" || break
-    [ "$_d" = "/" ] && break
-    _i=$((_i+1))
+    _d="$(cd "$_d/.." 2>/dev/null && pwd)" || break; [ "$_d" = "/" ] && break; _i=$((_i+1))
   done
   printf '%s' "$TOOLS_DIR"   # 离线消费者：只有 kit 解包目录，无仓库
 }
-CODE_DIR="$(_pick_code_dir)"
-_CODE_SHA="$(git -C "$CODE_DIR" rev-parse --short HEAD 2>/dev/null || printf 'no-git(kit)')"
-echo "执行代码来源: $CODE_DIR（git $_CODE_SHA）"
-_PYPATH="$CODE_DIR"
+CODE_DIR="$(_pick_code_dir)"; _CODE_SHA="$(git -C "$CODE_DIR" rev-parse --short HEAD 2>/dev/null || printf 'no-git(kit)')"; echo "执行代码来源: $CODE_DIR（git $_CODE_SHA）"; _PYPATH="$CODE_DIR"
 for _pd in "$CODE_DIR/../common" "$CODE_DIR/../consume" "$CODE_DIR/../generate" \
            "$CODE_DIR/../build" "$CODE_DIR/../sync" "$TOOLS_DIR"; do
   [ -d "$_pd" ] && _PYPATH="$_PYPATH:$_pd"
@@ -149,12 +126,10 @@ if [ "$PLAN_ONLY" = 1 ]; then
   for _candidate in "$CODE_DIR/pool_orchestrator.py" "$_SELF_DIR/pool_orchestrator.py" "$TOOLS_DIR/pool_orchestrator.py" "tools/consume/pool_orchestrator.py"; do
     [ -f "$_candidate" ] && { _orch="$_candidate"; break; }
   done
-  [ -n "$SNAPSHOT_ARG" ] && [ -f "$SNAPSHOT_ARG" ] && _snap="$SNAPSHOT_ARG"
-  [ -z "$_snap" ] && [ -f "$TOOLS_DIR/manifests-excel-snapshot.json" ] && _snap="$TOOLS_DIR/manifests-excel-snapshot.json"
+  [ -n "$SNAPSHOT_ARG" ] && [ -f "$SNAPSHOT_ARG" ] && _snap="$SNAPSHOT_ARG"; [ -z "$_snap" ] && [ -f "$TOOLS_DIR/manifests-excel-snapshot.json" ] && _snap="$TOOLS_DIR/manifests-excel-snapshot.json"
   [ -z "$_snap" ] && [ -f "$_SELF_DIR/../../config/data/manifests-excel-snapshot.json" ] && _snap="$_SELF_DIR/../../config/data/manifests-excel-snapshot.json"
   if [ -z "$_orch" ] || [ -z "$_snap" ]; then
-    echo "错误：--dry-run 需要 pool_orchestrator.py 与快照 JSON（可用 --snapshot 指定）" >&2
-    exit 1
+    echo "错误：--dry-run 需要 pool_orchestrator.py 与快照 JSON（可用 --snapshot 指定）" >&2; exit 1
   fi
   _groups="$GROUP_ARG"   # orchestrator 按逗号拆分组名，保持原样
   if [ "$DRY_RUN" = 1 ]; then
@@ -168,39 +143,28 @@ ask() {  # $1=提示语  $2=变量名 → 成功回填变量；EOF → usage + e
   if [ -t 0 ]; then
     if ! read -rp "$1" "$2"; then
       echo >&2
-      usage
-      exit 0
+      usage; exit 0
     fi
   elif exec 3<>/dev/tty 2>/dev/null; then
-    printf '%s' "$1" >&2
-    local _ask_ok=1
+    printf '%s' "$1" >&2; local _ask_ok=1
     if ! read -r "$2" <&3; then _ask_ok=0; fi
     exec 3<&- 3>&-
     if [ "$_ask_ok" = 0 ]; then
       echo >&2
-      usage
-      exit 0
+      usage; exit 0
     fi
   else
-    echo "错误: 本步骤需要交互终端输入（检测到 stdin 不是终端且无控制终端 /dev/tty——请在真实终端中直接运行脚本；" >&2
-    echo "      非交互批量请用: pool-installer.sh --group <桶[,桶...]> --yes --key <file>（或 --key-dir <目录>）或 restore-run.sh）" >&2
-    exit 2
+    echo "错误: 本步骤需要交互终端输入（检测到 stdin 不是终端且无控制终端 /dev/tty——请在真实终端中直接运行脚本；" >&2; echo "      非交互批量请用: pool-installer.sh --group <桶[,桶...]> --yes --key <file>（或 --key-dir <目录>）或 restore-run.sh）" >&2; exit 2
   fi
 }
 echo "== [1/5] 环境自检 =="
 for c in curl python3; do
   command -v "$c" >/dev/null || { echo "缺少依赖: $c（必需）"; exit 1; }
 done
-command -v git >/dev/null || echo "警告: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"
-echo "OK: curl/python3（kit 解包走 registry API）"
+command -v git >/dev/null || echo "警告: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"; echo "OK: curl/python3（kit 解包走 registry API）"
 if [ -n "${GH_TOKEN:-}" ]; then
-  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
-  GIT_CONFIG_COUNT=2
-  GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"
-  GIT_CONFIG_VALUE_0="https://github.com/"
-  GIT_CONFIG_KEY_1="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"
-  GIT_CONFIG_VALUE_1="git@github.com:"
-  echo "OK: gh token 已注入（env GIT_CONFIG，私有仓 github.com 拉取/回推免 ssh）"
+  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1; GIT_CONFIG_COUNT=2; GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"; GIT_CONFIG_VALUE_0="https://github.com/"
+  GIT_CONFIG_KEY_1="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"; GIT_CONFIG_VALUE_1="git@github.com:"; echo "OK: gh token 已注入（env GIT_CONFIG，私有仓 github.com 拉取/回推免 ssh）"
 elif [ "${NEED_KEY:-0}" != "1" ]; then
   echo "提示: 未设 GH_TOKEN——私有仓 repo sync 将失败；export GH_TOKEN=<PAT> 后重跑"
 fi
@@ -224,14 +188,11 @@ elif [ -n "${REPO_URL:-}" ]; then
   echo "  REPO_URL=$REPO_URL bash -c 'mkdir -p ~/bin && curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo && export PATH=\$HOME/bin:\$PATH'" >&2
   echo "  （repo 脚本本体仍取自 googleapis；其引用的 git-repo 源码将走上面本地 mirror。）" >&2
 else
-  echo "提示: 未找到 repo（② 检出需要）。国内请按以下两行安装/配置，再重跑本安装器：" >&2
-  echo '  1) curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo' >&2
-  echo '  2) export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo' >&2
-  echo "  （repo 源码源实测 502 时用清华镜像；gitee 镜像需鉴权不可用。不影响 ① 之前的落位流程。）" >&2
+  echo "提示: 未找到 repo（② 检出需要）。国内请按以下两行安装/配置，再重跑本安装器：" >&2; echo '  1) curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo' >&2
+  echo '  2) export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo' >&2; echo "  （repo 源码源实测 502 时用清华镜像；gitee 镜像需鉴权不可用。不影响 ① 之前的落位流程。）" >&2
 fi
 key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归一）→ 命中则 echo 密钥所在目录
-  local p="${1//\\//}"
-  [ -n "$p" ] || return 1
+  local p="${1//\\//}"; [ -n "$p" ] || return 1
   if [ -f "$p" ]; then
     case "$(basename "$p")" in jwe.key|key.txt) dirname "$p"; return 0;; *) echo "$p"; return 0;; esac  # --key FILE：任意 PEM 私钥文件全路径
   fi
@@ -239,27 +200,19 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   return 1
 }
 check_key_pair() {  # $1=私钥所在目录 → 0 匹配/跳过，非 0 不匹配
-  local keydir="$1"
-  local pub="$keydir/jwe.pub"
-  local priv=""
-  [ -f "$keydir/jwe.key" ] && priv="$keydir/jwe.key"
-  [ -z "$priv" ] && [ -f "$keydir/key.txt" ] && priv="$keydir/key.txt"
+  local keydir="$1"; local pub="$keydir/jwe.pub"; local priv=""; [ -f "$keydir/jwe.key" ] && priv="$keydir/jwe.key"; [ -z "$priv" ] && [ -f "$keydir/key.txt" ] && priv="$keydir/key.txt"
   [ -z "$priv" ] && [ -f "$keydir" ] && priv="$keydir"   # --key FILE：直接给私钥文件
   [ -n "$priv" ] || { echo "KEYPAIR_SKIP: 未找到私钥文件"; return 0; }
   if [ ! -f "$pub" ]; then
-    echo "KEYPAIR_SKIP: 本地无 jwe.pub（公钥在加密桶 <桶>-meta 镜像层内，文件名 jwe.pub）"
-    echo "  导出方法: python3 $TOOLS_DIR/pool_restore.py --list --meta <桶>-meta（人工从 meta 层取 jwe.pub）或向管理员索取后放入 $keydir/jwe.pub；跳过前置校验，还原时试解兜底"
-    return 0
+    echo "KEYPAIR_SKIP: 本地无 jwe.pub（公钥在加密桶 <桶>-meta 镜像层内，文件名 jwe.pub）"; echo "  导出方法: python3 $TOOLS_DIR/pool_restore.py --list --meta <桶>-meta（人工从 meta 层取 jwe.pub）或向管理员索取后放入 $keydir/jwe.pub；跳过前置校验，还原时试解兜底"; return 0
   fi
   command -v openssl >/dev/null || { echo "KEYPAIR_SKIP: 无 openssl，跳过校验"; return 0; }
-  local a b
-  a=$(openssl pkey -in "$priv" -pubout -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+  local a b; a=$(openssl pkey -in "$priv" -pubout -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
   b=$(openssl pkey -pubin -in "$pub" -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
   [ -n "$b" ] || { echo "KEYPAIR_SKIP: jwe.pub 无法解析（格式异常），跳过前置校验"; return 0; }
   if [ -z "$a" ]; then echo "KEYPAIR_FAIL: 私钥无法解析（非 PKCS8？）" >&2; return 2; fi
   if [ "$a" = "$b" ]; then echo "KEYPAIR_OK: 私钥/公钥指纹匹配（${a:0:12}…），继续拉取 image"; return 0; fi
-  echo "KEYPAIR_FAIL: 私钥与 jwe.pub 不匹配（priv ${a:0:12}… vs pub ${b:0:12}…）——中止，不拉取 image" >&2
-  return 2
+  echo "KEYPAIR_FAIL: 私钥与 jwe.pub 不匹配（priv ${a:0:12}… vs pub ${b:0:12}…）——中止，不拉取 image" >&2; return 2
 }
 # JWE 私钥（还原 ghcr 加密层）与 GitHub PAT（拉取私有包/克隆 manifest/回推）是两类不同凭证，分层处理。
 KEY_FOUND=""
@@ -276,8 +229,7 @@ elif [ -n "$KEY_DIR_ARG" ]; then
     exit 2
   fi
 fi
-echo "== [2/5] 镜像源（自动探测直连，失败才列代理；无需输入任何 URL）=="
-probe() { local c; c=$(curl -sm 8 -o /dev/null -w "%{http_code}" "${1:-https://ghcr.io}/v2/" 2>/dev/null); [ "$c" = 200 ] || [ "$c" = 401 ]; }
+echo "== [2/5] 镜像源（自动探测直连，失败才列代理；无需输入任何 URL）=="; probe() { local c; c=$(curl -sm 8 -o /dev/null -w "%{http_code}" "${1:-https://ghcr.io}/v2/" 2>/dev/null); [ "$c" = 200 ] || [ "$c" = 401 ]; }
 if [ "$ASSUME_YES" = 1 ] && [ "$LIST_ONLY" = 0 ] && [ -z "$GROUP_ARG" ]; then
   echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1
 fi
@@ -286,25 +238,18 @@ if [ -n "$MIRROR" ]; then
   if probe "$MIRROR"; then
     echo "已用 --registry-base/--mirror 指定镜像源: $MIRROR（探测可用）"
   else
-    echo "错误: 指定的镜像源 $MIRROR 探测不可用（/v2/ 无 200/401）——该站可能不代理 ghcr 包 API" >&2
-    echo "处置: 改用 POOL_GHCR_BASE 留空（自动探测直连/代理），或换 ghcr 可用代理（如 ghcr.nju.edu.cn）" >&2
-    exit 5
+    echo "错误: 指定的镜像源 $MIRROR 探测不可用（/v2/ 无 200/401）——该站可能不代理 ghcr 包 API" >&2; echo "处置: 改用 POOL_GHCR_BASE 留空（自动探测直连/代理），或换 ghcr 可用代理（如 ghcr.nju.edu.cn）" >&2; exit 5
   fi
 elif probe ""; then
-  echo "探测: ghcr.io 直连可用 —— 自动选择直连（无需输入任何 URL）"
-  pick=0
+  echo "探测: ghcr.io 直连可用 —— 自动选择直连（无需输入任何 URL）"; pick=0
 else
-  echo "探测: ghcr.io 直连不可用"
-  echo "提示: 国内镜像代理的 token 端点常返回 502（如 ghcr.nju.edu.cn），不要据此判定 ghcr 故障；优先直连 ghcr.io（实测 200/0.5s）"
+  echo "探测: ghcr.io 直连不可用"; echo "提示: 国内镜像代理的 token 端点常返回 502（如 ghcr.nju.edu.cn），不要据此判定 ghcr 故障；优先直连 ghcr.io（实测 200/0.5s）"
   if [ "${#MIRROR_CANDIDATES[@]}" -eq 0 ]; then
-    echo "未配置任何代理（POOL_PROXIES 为空）——继续尝试直连，失败会在工具包阶段报错"
-    pick=0
+    echo "未配置任何代理（POOL_PROXIES 为空）——继续尝试直连，失败会在工具包阶段报错"; pick=0
   elif [ "$ASSUME_YES" = 1 ] || [ "$LIST_ONLY" = 1 ]; then
-    echo "非交互模式：直连 ghcr.io 失败且无可选代理，仍尝试直连"
-    pick=0
+    echo "非交互模式：直连 ghcr.io 失败且无可选代理，仍尝试直连"; pick=0
   else
-    echo "自动探测失败，可选代理（输入编号；回车=仍尝试直连）："
-    i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（registry API 前缀）"; i=$((i+1)); done
+    echo "自动探测失败，可选代理（输入编号；回车=仍尝试直连）："; i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（registry API 前缀）"; i=$((i+1)); done
     while :; do
       ask "选择代理编号（回车=直连）: " pick
       case "$pick" in "") pick=0; break ;; *[!0-9]*) echo "无效编号「$pick」，请重新输入"; continue ;; esac
@@ -314,19 +259,15 @@ else
   fi
 fi
 if [ "$pick" = 0 ]; then
-  MIRROR=""
-  echo "当前模式: 直连 ghcr.io"
+  MIRROR=""; echo "当前模式: 直连 ghcr.io"
 else
-  MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"
-  echo "当前镜像源: $MIRROR（registry API 经 GHCR_BASE 走代理）"
+  MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"; echo "当前镜像源: $MIRROR（registry API 经 GHCR_BASE 走代理）"
 fi
 export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
 if [ -n "$MIRROR" ] && [ "${GHCR_BASE}" = "https://ghcr.io" ]; then
   export GHCR_BASE="https://$MIRROR"
 fi
-PULL_REF="$IMAGE"
-echo "== [3/5] 工具包（比对远程 :kit digest，旧则自动重取）=="
-IMG_REF="${KIT_REF:-${PULL_REF}:kit}"
+PULL_REF="$IMAGE"; echo "== [3/5] 工具包（比对远程 :kit digest，旧则自动重取）=="; IMG_REF="${KIT_REF:-${PULL_REF}:kit}"
 _kit_from_yaml=$(python3 - 2>/dev/null <<'PY' || true
 import sys
 sys.path.insert(0, "tools")
@@ -345,20 +286,16 @@ fi
 kit_ok() { for f in $KIT_FILES; do [ -f "$TOOLS_DIR/$f" ] || return 1; done; return 0; }
 if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
   if ! kit_ok; then
-    echo "检测到 $TOOLS_DIR 不完整（缺关键文件，可能为密钥放置目录或旧版布局）——自动降级为强制重取"
-    FORCE=1
+    echo "检测到 $TOOLS_DIR 不完整（缺关键文件，可能为密钥放置目录或旧版布局）——自动降级为强制重取"; FORCE=1
   else
     _remote_kit_digest=""
     if [ -f "$TOOLS_DIR/kit_pull.py" ]; then
       _remote_kit_digest=$(timeout 12 python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
     fi
-    _local_kit_digest=""
-    [ -f "$TOOLS_DIR/.kit-digest" ] && _local_kit_digest="$(cat "$TOOLS_DIR/.kit-digest" 2>/dev/null || true)"
+    _local_kit_digest=""; [ -f "$TOOLS_DIR/.kit-digest" ] && _local_kit_digest="$(cat "$TOOLS_DIR/.kit-digest" 2>/dev/null || true)"
     if [ -n "$_remote_kit_digest" ]; then
       if [ "$_local_kit_digest" != "$_remote_kit_digest" ]; then
-        _local_short="无"; [ -n "$_local_kit_digest" ] && _local_short="${_local_kit_digest:0:12}"
-        echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"
-        FORCE=1
+        _local_short="无"; [ -n "$_local_kit_digest" ] && _local_short="${_local_kit_digest:0:12}"; echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"; FORCE=1
       fi
     elif [ -z "$_local_kit_digest" ]; then
       echo "警告: 无法获取远程 kit digest 且本地无 .kit-digest，缓存版本未知（可 --force 重取）"
@@ -435,38 +372,31 @@ PY
 }
 if [ "$FORCE" = 1 ] && [ -d "$TOOLS_DIR/mirror" ]; then
   if [ "$LANDING_ROOT_EXPLICIT" = 0 ]; then
-    echo "错误：$TOOLS_DIR/mirror 中存在已落位的 mirror 数据，--force 重拉 kit 会将其删除。" >&2
-    echo "请用 --landing-root <dir> 指定一个位于 kit 解包目录（$TOOLS_DIR）之外的落位目录后重试。" >&2
-    exit 1
+    echo "错误：$TOOLS_DIR/mirror 中存在已落位的 mirror 数据，--force 重拉 kit 会将其删除。" >&2; echo "请用 --landing-root <dir> 指定一个位于 kit 解包目录（$TOOLS_DIR）之外的落位目录后重试。" >&2; exit 1
   fi
 fi
 case "$(cd "$TOOLS_DIR" 2>/dev/null && pwd || echo "$TOOLS_DIR")" in
   "$LANDING_ROOT"|"$LANDING_ROOT"/*)
-    echo "错误：--landing-root 不得位于 kit 解包目录内（$TOOLS_DIR）。" >&2
-    exit 1 ;;
+    echo "错误：--landing-root 不得位于 kit 解包目录内（$TOOLS_DIR）。" >&2; exit 1 ;;
 esac
 if [ "$FORCE" = 1 ] && [ -d "$LANDING_ROOT/" ]; then
   _landed_cnt=$(find "$LANDING_ROOT/" -name HEAD -type f 2>/dev/null | wc -l)
   if [ "${_landed_cnt:-0}" -gt 0 ]; then
-    echo "提示：落位根 $LANDING_ROOT 已存在 $_landed_cnt 个裸仓；--force 仅重拉工具包，不会删除已落位数据。"
-    echo "       如需迁移到新目录请用 --landing-root <dir>（PoolState 命中会跳过未变仓）。"
+    echo "提示：落位根 $LANDING_ROOT 已存在 $_landed_cnt 个裸仓；--force 仅重拉工具包，不会删除已落位数据。"; echo "       如需迁移到新目录请用 --landing-root <dir>（PoolState 命中会跳过未变仓）。"
   fi
 fi
 if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
-  mkdir -p "$TOOLS_DIR"
-  _boot_ok=0
+  mkdir -p "$TOOLS_DIR"; _boot_ok=0
   while :; do
     if kit_bootstrap "$IMG_REF" "$TOOLS_DIR"; then _boot_ok=1; break; fi
     [ "$ASSUME_YES" = 1 ] && { echo "--yes: 工具包 bootstrap 失败即退出"; exit 1; }
     ask "工具包 bootstrap 失败，重试(r) 或 退出(q): " _a
     case "$_a" in r|R) continue ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
   done
-  [ "$_boot_ok" = 1 ] || fail 1 "工具包 bootstrap 未成功"
-  _pull_ok=0
+  [ "$_boot_ok" = 1 ] || fail 1 "工具包 bootstrap 未成功"; _pull_ok=0
   for _pull_try in 1 2 3 4 5; do
     if python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR"; then _pull_ok=1; break; fi
-    echo "工具包解包失败（第 $_pull_try 次），${_pull_try}/5 ..."
-    [ "$_pull_try" -lt 5 ] && sleep $((_pull_try * 2))
+    echo "工具包解包失败（第 $_pull_try 次），${_pull_try}/5 ..."; [ "$_pull_try" -lt 5 ] && sleep $((_pull_try * 2))
   done
   if [ "$_pull_ok" -ne 1 ]; then
     [ "$ASSUME_YES" = 1 ] && fail 1 "工具包解包失败（重试 5 次），--yes 模式退出"
@@ -475,13 +405,10 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
       case "$_a" in r|R) python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR" && break ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
     done
   fi
-  (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"
-  [ -f "$TOOLS_DIR/ctd-decoder" ] && chmod +x "$TOOLS_DIR/ctd-decoder" 2>/dev/null || true
-  [ -f "$TOOLS_DIR/pool-installer.sh" ] && chmod +x "$TOOLS_DIR/pool-installer.sh" 2>/dev/null || true
-  _new_kit_digest=$(python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
+  (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"; [ -f "$TOOLS_DIR/ctd-decoder" ] && chmod +x "$TOOLS_DIR/ctd-decoder" 2>/dev/null || true
+  [ -f "$TOOLS_DIR/pool-installer.sh" ] && chmod +x "$TOOLS_DIR/pool-installer.sh" 2>/dev/null || true; _new_kit_digest=$(python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
   if [ -n "$_new_kit_digest" ]; then
-    printf '%s\n' "$_new_kit_digest" > "$TOOLS_DIR/.kit-digest"
-    printf 'version=%s ref=%s\n' "$VERSION" "$IMG_REF" > "$TOOLS_DIR/.kit-version"
+    printf '%s\n' "$_new_kit_digest" > "$TOOLS_DIR/.kit-digest"; printf 'version=%s ref=%s\n' "$VERSION" "$IMG_REF" > "$TOOLS_DIR/.kit-version"
   fi
   echo "更新 $TOOLS_DIR（:kit digest 变了或首次拉取，已重取）"
   if [ -f "$TOOLS_DIR/key.txt" ] || [ -f "$TOOLS_DIR/jwe.key" ]; then
@@ -490,17 +417,13 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
 else
   echo "复用 $TOOLS_DIR（digest 与 :kit 一致）"
 fi
-echo "== [4/5] 选组（唯一需要人工的一步；快照派生，--group 非交互直选）=="
-rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
-      "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true
-_REPO_ROOT=""
+echo "== [4/5] 选组（唯一需要人工的一步；快照派生，--group 非交互直选）=="; rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
+      "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true; _REPO_ROOT=""
 case "$CODE_DIR" in
   */tools/consume) _REPO_ROOT="${CODE_DIR%/tools/consume}" ;;
-esac
-SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
+esac; SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
 if [ -n "$_REPO_ROOT" ] && [ -f "$_REPO_ROOT/config/data/manifests-excel-snapshot.json" ]; then
-  SNAPSHOT_JSON="$_REPO_ROOT/config/data/manifests-excel-snapshot.json"
-  echo "快照来源: 仓库内 config/data/manifests-excel-snapshot.json"
+  SNAPSHOT_JSON="$_REPO_ROOT/config/data/manifests-excel-snapshot.json"; echo "快照来源: 仓库内 config/data/manifests-excel-snapshot.json"
 fi
 MENU_TSV="$TOOLS_DIR/.menu.tsv"; : > "$MENU_TSV"
 if [ -f "$SNAPSHOT_JSON" ] && PYTHONPATH="$_PYPATH" python3 -c '
@@ -553,8 +476,7 @@ if [ -n "$GROUP_ARG" ]; then
     _gn="$(echo "$_gn" | tr -d '[:space:]')"; [ -n "$_gn" ] || continue
     case " $RETIRED_LIST " in
       *" $_gn "*) echo "组/桶 '$_gn' 已退役，可选: ${AVAILABLE_GROUPS[*]}" >&2; exit 2 ;;
-    esac
-    _valid=0; for _pg in "${AVAILABLE_GROUPS[@]}"; do [ "$_pg" = "$_gn" ] && _valid=1 && break; done
+    esac; _valid=0; for _pg in "${AVAILABLE_GROUPS[@]}"; do [ "$_pg" = "$_gn" ] && _valid=1 && break; done
     if [ "$_valid" = 1 ]; then SELECTED+=("$_gn"); else
       echo "非交互模式未知组: $_gn（可选: ${AVAILABLE_GROUPS[*]}）" >&2; exit 2
     fi
@@ -579,11 +501,8 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
   GROUP_COUNTS[$g]=$(grep -c "^  - " "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
   _mline=$(grep -F "$g"$'\t' "$MENU_TSV" 2>/dev/null | head -1) || true
   if [ -n "$_mline" ]; then
-    IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis <<< "$_mline"
-    _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
-    _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms"
-    _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"
-    printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
+    IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis <<< "$_mline"; _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"; _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms"
+    _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"; printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
   elif [ "${GROUP_COUNTS[$g]}" = 0 ]; then
     echo "$IDX) $g（0 仓，清单获取失败）"
   else
@@ -591,16 +510,11 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
   fi
 done
 else
-  echo "输入：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出"
-  echo "格式: 编号) 组名  仓数  体积MB  可见性  镜像  私有仓说明"
-  echo "说明: 下列为镜像桶（还原单元）；「含 N 私有仓」= groups 已归 private 的仓按所在桶加密还原，非未归组"
-  _IDX=0
+  echo "输入：1 5 9 / 1,5,9 / all（仅公开组）/ 回车=退出"; echo "格式: 编号) 组名  仓数  体积MB  可见性  镜像  私有仓说明"; echo "说明: 下列为镜像桶（还原单元）；「含 N 私有仓」= groups 已归 private 的仓按所在桶加密还原，非未归组"; _IDX=0
   if [ -s "$MENU_TSV" ]; then
     while IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis; do
       _IDX=$((_IDX+1))
-      _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"
-      _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms MB"
-      _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"
+      _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"; _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms MB"; _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"
       printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$_IDX" "$_mg" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
     done < "$MENU_TSV"
   elif [ -s "$TOOLS_DIR/.groups.txt" ]; then
@@ -609,15 +523,12 @@ else
     done < "$TOOLS_DIR/.groups.txt"
   fi
   while :; do
-    ask "选择组编号: " picks
-    [ -z "$picks" ] && { echo "退出。"; exit 0; }
+    ask "选择组编号: " picks; [ -z "$picks" ] && { echo "退出。"; exit 0; }
     if [ "$picks" = "all" ] || [ "$picks" = "ALL" ]; then
-      picks="$(awk -F'\t' '$4==0{print NR}' "$MENU_TSV" | paste -sd' ' -)"
-      [ -n "$picks" ] || { echo "没有可选公开组"; continue; }
+      picks="$(awk -F'\t' '$4==0{print NR}' "$MENU_TSV" | paste -sd' ' -)"; [ -n "$picks" ] || { echo "没有可选公开组"; continue; }
       echo "all → 仅公开组：$(awk -F'\t' '$4==0{printf "%s,", $1}' "$MENU_TSV" | sed 's/,$//')"
     fi
-    _pn="$(printf '%s' "$picks" | tr ',' ' ')"
-    _GROUPS_SRC="$MENU_TSV"; [ -s "$MENU_TSV" ] || _GROUPS_SRC="$TOOLS_DIR/.groups.txt"
+    _pn="$(printf '%s' "$picks" | tr ',' ' ')"; _GROUPS_SRC="$MENU_TSV"; [ -s "$MENU_TSV" ] || _GROUPS_SRC="$TOOLS_DIR/.groups.txt"
     if ! SEL_JSON=$(GHCR_BASE="$GHCR_BASE" PYTHONPATH="$_PYPATH" python3 -c 'import sys
 from pool_installer import parse_group_selection
 groups = [l.split("\t")[0].strip() for l in open(sys.argv[2], encoding="utf-8") if l.strip()]
@@ -674,9 +585,7 @@ print(",".join(enc))
     if [ -t 0 ]; then
       echo "所选桶含加密仓（private）——还原需 JWE 私钥（jwe.key/key.txt 所在目录）"
       while :; do
-        ask "私钥目录（回车跳过=执行期将以 rc=6 阻断）: " _keyin
-        [ -n "$_keyin" ] || break
-        _kf=$(key_dir_probe "$_keyin" || true)
+        ask "私钥目录（回车跳过=执行期将以 rc=6 阻断）: " _keyin; [ -n "$_keyin" ] || break; _kf=$(key_dir_probe "$_keyin" || true)
         if [ -n "$_kf" ]; then
           if check_key_pair "$_kf"; then _KEYF="$_kf/jwe.key"; [ -f "$_kf/key.txt" ] && _KEYF="$_kf/key.txt"; break; fi
           echo "私钥与公钥不匹配或无法解析，请重新输入"; continue
@@ -687,24 +596,19 @@ print(",".join(enc))
       echo "警告: 非交互配置且所选桶含加密仓、未提供 --key-dir——POOL_KEY_DIR 留空，执行期将以 rc=6 阻断（用 --key-dir <目录> 预置）" >&2
     fi
   fi
-  write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
-  echo "== 配置已生成（configure-only，零下载未还原）: $MIRROR_ROOT_ABS/pool-restore.env =="
-  echo "下一步（两步工作流）: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env"
-  exit 0
+  write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"; echo "== 配置已生成（configure-only，零下载未还原）: $MIRROR_ROOT_ABS/pool-restore.env =="; echo "下一步（两步工作流）: bash pool-tools/restore-run.sh $MIRROR_ROOT_ABS/pool-restore.env"; exit 0
 fi
 # ---- plan（零下载）：组/仓/镜像列表/总体积/是否需私钥/落位目录 ----
 echo "-- 计划（plan，零下载）--"
 if [ "$ASSUME_YES" = 0 ]; then
   python3 "$_ORCH" plan --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --landing-root "$MIRROR_ROOT_ABS" --text
 fi
-PUBLISHED_TAGS="$TOOLS_DIR/.published-tags.txt"
-GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$CODE_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
+PUBLISHED_TAGS="$TOOLS_DIR/.published-tags.txt"; GHCR_BASE="$GHCR_BASE" timeout 30 python3 "$CODE_DIR/pool_restore.py" --list-tags > "$PUBLISHED_TAGS" 2>"$TOOLS_DIR/.pubtags.err" || true
 if [ ! -s "$PUBLISHED_TAGS" ]; then
   fail 5 "无法从 registry 获取已发布镜像 tag 全集（链路不可达），阻断还原" \
     "下一步：检查网络/ghcr.io 可达性，或重新执行 CI 发布（release-pool.yml）"
 fi
-_PRECHECK_OK=0
-GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" precheck \
+_PRECHECK_OK=0; GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" precheck \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" --published-file "$PUBLISHED_TAGS" \
   --tag "$DATE_TAG" \
   > "$TOOLS_DIR/.precheck.json" 2>"$TOOLS_DIR/.precheck.err" || _PRECHECK_OK=$?
@@ -743,8 +647,7 @@ PY
     "这些桶从未发布过，属首次发布场景（O6 bootstrap 放行 PENDING，见 release-pool.yml 编排）" \
     "下一步：重新执行 CI 发布缺失的桶（release-pool.yml，build_images 留空=全部桶）"
 fi
-echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted 决定是否需要 meta）"
-_NEED_KEY=0
+echo "依赖镜像预检通过（组→仓→image 集合，按桶 has_encrypted 决定是否需要 meta）"; _NEED_KEY=0
 for g in "${SELECTED[@]}"; do
   if [ -f "$TOOLS_DIR/.list-$g.txt" ] && grep -q "/ 加密" "$TOOLS_DIR/.list-$g.txt"; then _NEED_KEY=1; break; fi
 done
@@ -760,8 +663,7 @@ print(",".join(enc))
 fi
 SKIP_PRIVATE=0
 if [ "$_NEED_KEY" = 1 ]; then
-  echo "-- 所选组含加密仓，需要 JWE 私钥（≠ GitHub PAT）——只询问一次--"
-  echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=回推代码用，二者互不可替代（本脚本不询问 PAT）。"
+  echo "-- 所选组含加密仓，需要 JWE 私钥（≠ GitHub PAT）——只询问一次--"; echo "凭证分层：JWE 私钥(jwe.key/key.txt)=解 ghcr 加密镜像层；GitHub PAT=回推代码用，二者互不可替代（本脚本不询问 PAT）。"
   if [ "$ASSUME_YES" = 1 ]; then
     [ -z "$KEY_FOUND" ] && fail 6 "所选组含加密仓但未提供可用的 JWE 私钥（rc=6）" \
       "请加 --key <file>（私钥文件完整路径）或 --key-dir <dir> 后重试" \
@@ -779,8 +681,7 @@ if [ "$_NEED_KEY" = 1 ]; then
         done
         if [ -n "$_env_key" ] && [ -f "${_env_key//\\//}" ]; then
           KEY_FOUND=$(key_dir_probe "$_env_key" || true)
-          [ -n "$KEY_FOUND" ] || KEY_FOUND="$_env_key"
-          echo "回退 pool-restore.env KEY_PATH: $KEY_FOUND"
+          [ -n "$KEY_FOUND" ] || KEY_FOUND="$_env_key"; echo "回退 pool-restore.env KEY_PATH: $KEY_FOUND"
           if ! check_key_pair "$KEY_FOUND"; then exit 2; fi
           echo "密钥状态: 已就绪（只读引用 $KEY_FOUND）"; break
         fi
@@ -803,21 +704,17 @@ if [ "$_NEED_KEY" = 1 ]; then
 fi
 _KEYF=""
 for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }; done
-[ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"
-[ -n "$_KEYF" ] && _KEYF="$(cd "$(dirname "$_KEYF")" 2>/dev/null && pwd)/$(basename "$_KEYF")"
-_DECODER_ABS="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)/$CTD"
+[ -f "$KEY_FOUND" ] && [ -z "$_KEYF" ] && _KEYF="$KEY_FOUND"; [ -n "$_KEYF" ] && _KEYF="$(cd "$(dirname "$_KEYF")" 2>/dev/null && pwd)/$(basename "$_KEYF")"; _DECODER_ABS="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)/$CTD"
 if [ "$ASSUME_YES" = 0 ]; then
   ask "确认按以上计划执行？[Y/n]: " _confirm
   case "$_confirm" in n|N|no|NO) echo "已取消。"; exit 0 ;; esac
 fi
-set +e
-GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
+set +e; GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
   --tools-dir "$CODE_DIR" --landing-root "$MIRROR_ROOT_ABS" \
   --key "$_KEYF" --decoder "$_DECODER_ABS" --jobs "$JOBS" --tag "$DATE_TAG" \
   >"$MIRROR_ROOT_ABS/.orch-result.json" 2> >(tee "$MIRROR_ROOT_ABS/.orch.err" >&2)
-_orch_rc=$?
-sleep 1  # B17/P1-2：等 tee 进程替换的异步写盘完成，防 fail 读 .orch.err 时截断
+_orch_rc=$?; sleep 1  # B17/P1-2：等 tee 进程替换的异步写盘完成，防 fail 读 .orch.err 时截断
 set -e
 if [ "$_orch_rc" -ne 0 ]; then
   if [ "$_orch_rc" -eq 9 ] || grep -q "ENOSPC" "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null; then
@@ -836,22 +733,13 @@ if [ "$_orch_rc" -ne 0 ]; then
     "原始错误（.orch.err 末 8 行）：" \
     "$(tail -8 "$MIRROR_ROOT_ABS/.orch.err" 2>/dev/null)"
 fi
-echo "== 落位完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="
-echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify 全部通过 =="
-echo ""
-echo "落位目录: $MIRROR_ROOT_ABS/（裸仓真身 <owner>/<repo>.git，origin 唯一键）"
-_MBRANCH="main"
+echo "== 落位完成：${#SELECTED[@]} 组 plan→apply→verify 通过（verify 已 stat 磁盘）=="; echo "== 完成：${#SELECTED[@]} 组 plan→apply→verify 全部通过 =="; echo ""; echo "落位目录: $MIRROR_ROOT_ABS/（裸仓真身 <owner>/<repo>.git，origin 唯一键）"; _MBRANCH="main"
 pool_groups_merge() {  # $1=文件路径  $2=逗号分隔组列表
-  local _f="$1" _csv="$2" _all=""
-  [ -f "$_f" ] && _all="$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$_f" | grep -v '^$' | paste -sd, -)"
-  local _union="$(
+  local _f="$1" _csv="$2" _all=""; [ -f "$_f" ] && _all="$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$_f" | grep -v '^$' | paste -sd, -)"; local _union="$(
     printf '%s,%s' "$_all" "$_csv" | tr ',' '\n' \
-      | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u | paste -sd, -)"
-  printf '%s\n' "$_union" | tr ',' '\n' > "$_f"
+      | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u | paste -sd, -)"; printf '%s\n' "$_union" | tr ',' '\n' > "$_f"
 }
-pool_groups_merge "$MIRROR_ROOT_ABS/pool-groups.txt" "$GROUP_CSV"
-MREF="$MIRROR_ROOT_ABS/manifests.git"
-_BUNDLE="$TOOLS_DIR/manifests.bundle"
+pool_groups_merge "$MIRROR_ROOT_ABS/pool-groups.txt" "$GROUP_CSV"; MREF="$MIRROR_ROOT_ABS/manifests.git"; _BUNDLE="$TOOLS_DIR/manifests.bundle"
 if [ ! -d "$MREF" ]; then
   if [ -f "$_BUNDLE" ]; then
     git init -q --bare "$MREF" &&
@@ -868,10 +756,8 @@ elif [ -d "$MREF" ]; then
 else
   echo "警告: manifests 本地镜像不可用，checkout.sh 将回退 https 直连真仓"
 fi
-echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"
-echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"
-echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"
-echo "② 更新（已有工作区）："
+echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"
+echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新（已有工作区）："
 echo "   cd <工作区> && repo sync -j4    # 真仓 default.xml 更新后 sync 即得新仓（-g 并集见 pool-groups.txt）"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
@@ -882,12 +768,8 @@ if [ -n "${REPO_URL:-}" ]; then
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"
-echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"
-echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
-echo "更新 mirror: 重新运行本安装器（已落位仓自动复用，增量补齐新仓/新提交）"
-echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git；编排结果: $TOOLS_DIR/.orch-result.json"
-write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
+echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"; echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"; echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
+echo "更新 mirror: 重新运行本安装器（已落位仓自动复用，增量补齐新仓/新提交）"; echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git；编排结果: $TOOLS_DIR/.orch-result.json"; write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
 echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 POOL_GROUPS 后用 restore-run.sh 批量落位）"
 if [ ! -d "$REPO_LAUNCH_MIRROR" ] && [ -f "$TOOLS_DIR/git-repo.bundle" ]; then
   if git clone -q --mirror "$TOOLS_DIR/git-repo.bundle" "$REPO_LAUNCH_MIRROR" 2>/dev/null; then
@@ -901,8 +783,7 @@ if [ -d "$REPO_LAUNCH_MIRROR" ]; then
     "file://$REPO_LAUNCH_MIRROR") : ;;  # 已是本地源，不动
     "") echo "OK: REPO_URL 设为本地源（file://$REPO_LAUNCH_MIRROR）";;
     *)  echo "OK: 已覆盖外网 REPO_URL=$REPO_URL → 本地源 file://$REPO_LAUNCH_MIRROR";;
-  esac
-  export REPO_URL="file://$REPO_LAUNCH_MIRROR"
+  esac; export REPO_URL="file://$REPO_LAUNCH_MIRROR"
 elif [ -z "${REPO_URL:-}" ]; then
   echo "警告: 本地 repo 启动器 mirror 不可用，repo-env 将保留空 REPO_URL（repo init 会走外网源）" >&2
 fi
@@ -972,9 +853,7 @@ repo init -u "\$MURL" -b "\$BRANCH" \
 repo sync -j4
 echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https）"
 CKEOF
-chmod +x "$MIRROR_ROOT_ABS/checkout.sh"
-echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"
-echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"
+chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"
 echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then
   echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/ 加速"
