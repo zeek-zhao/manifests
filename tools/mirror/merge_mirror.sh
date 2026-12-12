@@ -14,13 +14,13 @@ LS3="${LS3:-/home/jenkins/lstorage/git-sa525m-le3.0}"
 DST="${DST:-/home/jenkins/git-mirror}"
 TMP="/tmp/merge_mirror.$$"
 
-[ -d "$LS3" ] || { echo "FATAL 缺主体树 $LS3"; exit 1; }
 [ -d "$LS1" ] || { echo "FATAL 缺待并入树 $LS1"; exit 1; }
 
 if [ -e "$DST" ] && [ -n "$(find "$DST" -mindepth 1 -name '*.git' -type d -print -quit 2>/dev/null)" ]; then
   echo "RESUME 目标树已存在，续传模式: 跳过 [1/4] mv"
 else
   [ -e "$DST" ] && { echo "FATAL 目标 $DST 存在但不含 .git，状态异常"; exit 1; }
+  [ -d "$LS3" ] || { echo "FATAL 缺主体树 $LS3"; exit 1; }
   echo "[1/4] mv 主体树 $LS3 -> $DST"
   mv "$LS3" "$DST"
 fi

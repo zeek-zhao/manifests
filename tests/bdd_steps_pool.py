@@ -2159,6 +2159,11 @@ def then_f97_wired(ctx):
     assert "跳过无效组条目" in ck, "净化告警缺失"
     # -g 传的是净化后的 GROUP_ARG（不得把整行 TSV 直接喂给 repo）
     assert '-g "\\$GROUP_ARG"' in ck, "-g 未走净化后列表"
+    # F-97a：GROUPS 是 bash 特殊变量（用户组 ID 数组，+= 静默失效）——checkout.sh
+    # 必须用 _SYNC_GROUPS，禁止裸 GROUPS 变量（数字 1000,989,27 的真正根源）
+    assert "_SYNC_GROUPS" in ck and "GROUPS=(" not in ck.replace("_SYNC_GROUPS=(", ""), "checkout 使用了 bash 特殊变量 GROUPS"
+    assert "[0-9]*" in ck, "纯数字条目拒收缺失"
+    assert "无有效组名" in ck, "全垃圾清单的显式报错缺失"
 
 
 

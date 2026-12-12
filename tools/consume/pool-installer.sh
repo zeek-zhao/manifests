@@ -1144,21 +1144,29 @@ mkdir -p "\$DEST" && cd "\$DEST"
 # F-97 组名净化：pool-groups.txt 逐行取首个字段（cut -f1，兼容历史 TSV 行），
 # 只保留合法组名（字母开头，字母/数字/点/横线/下划线），纯数字序号等垃圾条目
 # 跳过并告警——合法组仍只增不减，坏条目不再流进 repo -g。
-GROUPS=()
+_SYNC_GROUPS=()
 GF="\$MIRROR_ROOT/pool-groups.txt"
 if [ -f "\$GF" ]; then
   while IFS= read -r _raw; do
     _g="\$(printf '%s' "\$_raw" | cut -f1 | tr -d '[:space:]')"
     [ -n "\$_g" ] || continue
     case "\$_g" in
-      *[!A-Za-z0-9._-]*)
-        echo "跳过无效组条目（F-97 净化）: \$_raw" >&2; continue ;;
+      *[!A-Za-z0-9._-]*|[0-9]*|-*|.*)
+        # 数字开头=历史序号垃圾；横线/点开头与含非法字符均不可能是组名
+        echo "跳过无效组条目（F-97 净化，数字序号/非法字符）: \$_raw" >&2; continue ;;
     esac
-    GROUPS+=("\$_g")
+    _SYNC_GROUPS+=("\$_g")
   done < "\$GF"
 fi
-[ \${#GROUPS[@]} -eq 0 ] && IFS=',' read -ra GROUPS <<< "\$GROUP_CSV"
-GROUP_ARG="\$(IFS=,; echo "\${GROUPS[*]}")"
+if [ \${#_SYNC_GROUPS[@]} -eq 0 ]; then
+  if [ -n "\$GROUP_CSV" ] && printf '%s' "\$GROUP_CSV" | grep -qE '^[A-Za-z][A-Za-z0-9._-]*(,[A-Za-z][A-Za-z0-9._-]*)*$'; then
+    IFS=',' read -ra _SYNC_GROUPS <<< "\$GROUP_CSV"
+  else
+    echo "错误: \$GF 中无有效组名（仅数字序号等历史垃圾），请重新运行安装器选组后再执行本脚本" >&2
+    exit 2
+  fi
+fi
+GROUP_ARG="\$(IFS=,; echo "\${_SYNC_GROUPS[*]}")"
 # F-97 清单源：本地 manifests.git 镜像优先（离线/直连不稳定可用），缺失回退 https 真仓
 MURL="https://github.com/zeek-zhao/manifests.git"
 if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
