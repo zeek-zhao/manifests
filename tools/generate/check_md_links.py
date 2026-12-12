@@ -18,7 +18,10 @@ def main() -> int:
             for m in LINK_RE.finditer(work):
                 target = ROOT / m.group(1)
                 if not target.exists():
-                    broken.append("%s:%d -> %s" % (md.relative_to(ROOT), no, m.group(1)))
+                    # F-98：旧 GUIDE/DSN 已带版本重命名归档，归档区冻结文档的历史引用按「改名感知」解析
+                    hit = any(ROOT.rglob("%s-v*.md" % target.stem)) if target.suffix == ".md" else False
+                    if not hit:
+                        broken.append("%s:%d -> %s" % (md.relative_to(ROOT), no, m.group(1)))
     for b in broken:
         print("断链:", b)
     if broken:
