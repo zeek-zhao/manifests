@@ -97,6 +97,7 @@ jobs:
       - name: 组装 kit 并校验
         run: |
           set -euxo pipefail
+          mkdir -p kit
           # P1：打包清单唯一权威源 = config.yaml kit.files；workflow 从它派生 cp，
           # 不再手写枚举。ctd-decoder/README.txt/checksums.txt 为构建期产物，跳过源 cp。
           python3 - <<'PY'
