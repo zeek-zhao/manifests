@@ -580,12 +580,12 @@ def when_check_kit_wf(ctx):
 @step("when", r"检查 manifest-usage-guide 文本")
 def when_check_usage(ctx):
     # B5：活跃文档 GUIDE-repo-download-sync（取代旧 GUIDE-004/usage-guide）
-    ctx["usage"] = (_ROOT / "docs" / "00-guide" / "GUIDE-repo-download-sync.md").read_text(encoding="utf-8")
+    ctx["usage"] = (_ROOT / "docs" / "90-archive" / "00-guide" / "GUIDE-repo-download-sync-v1.1.md").read_text(encoding="utf-8")
 
 @step("when", r"检查 pool-consume 手册文本")
 def when_check_consume(ctx):
     # B5：活跃文档 GUIDE-restore-oneclick（取代旧 GUIDE-005/pool-consume）
-    ctx["consume"] = (_ROOT / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
+    ctx["consume"] = (_ROOT / "docs" / "90-archive" / "00-guide" / "GUIDE-restore-oneclick-v1.5.md").read_text(encoding="utf-8")
 
 @step("given", r"快照组全集 (\[.*\])")
 def given_snapshot_groups(ctx, payload):
@@ -688,7 +688,7 @@ def then_text2(ctx, a, b):
 
 # ===== M21 治理守护（SC-M21-01~08，审计整改轮）=====
 
-_GUIDE_DIR = _ROOT / "docs" / "00-guide"
+_GUIDE_DIR = _ROOT / "docs" / "90-archive" / "00-guide"  # F-98：旧 GUIDE 归档
 
 
 def _doc_versions(path):
@@ -706,7 +706,9 @@ def _doc_versions(path):
     if sec:
         rows = _re.findall(r"\|\s*v(\d+\.\d+)\s*\|", sec.group(1))
         if rows:
-            last_ver = rows[-1]
+            # F-98：两份归档 GUIDE 变更记录为「最新在上」排序，末行≠最新版；
+            # 语义改为「变更记录中出现过的最新版本」= max，对升/降序两种排版都稳。
+            last_ver = max(rows, key=lambda v: tuple(map(int, v.split("."))))
     return {"file": path.name, "fname": fname_ver, "head": head_ver, "changelog": last_ver}
 
 
@@ -2610,15 +2612,14 @@ def then_b4_version(ctx):
 def then_b5_active_five(ctx):
     root = _ROOT / "docs"
     # F-92（2026-12-11）：40-log 为操作流水（LOG-YYYYMMDD-* 随任务增长），不计入活跃文档白名单
+    # F-98（2026-12-12）：10-task/30-plan 同为过程文档（TSK/PLN 随任务增长），同口径排除
     active = [p for p in (root).rglob("*.md")
-              if "90-archive" not in p.parts and "40-log" not in p.parts]
+              if "90-archive" not in p.parts and "40-log" not in p.parts
+              and "10-task" not in p.parts and "30-plan" not in p.parts]
     names = {p.name for p in active}
-    want = {"GUIDE-repo-download-sync.md", "GUIDE-restore-oneclick.md",
-            "GUIDE-excel-to-manifest.md", "GUIDE-config-reference.md", "DSN-overview.md",
-            "GUIDE-git-push-cn.md",  # B12/§3.1：国内推送加速指南
-            "GUIDE-image-governance.md",  # 镜像注册表治理规范（方案 B 单包收敛，2026-12-11）
-            "DSN-ci-seven-things.md"}  # 七件事重构设计书（B5.1 白名单随文档演进更新）
-    assert len(active) == 8 and names == want, "活跃文档不符: %s" % sorted(names)
+    # F-98（2026-12-12）：瘦身重构——旧 GUIDE×6/DSN-ci-seven-things 已归档，重写后白名单 {GUIDE-main.md, DSN-overview.md}
+    want = {"DSN-overview.md"}
+    assert len(active) == 1 and names == want, "活跃文档不符: %s" % sorted(names)
 
 
 @step("then", r'归档目录含 catalog 且仅保留最新任务书（B20/R15 归档精简）')
@@ -2643,7 +2644,7 @@ def then_b5_archive(ctx):
 
 @step("then", r'一键还原文档无禁用词且含三个填写示例')
 def then_b5_oneclick(ctx):
-    t = (_ROOT / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
+    t = (_ROOT / "docs" / "90-archive" / "00-guide" / "GUIDE-restore-oneclick-v1.5.md").read_text(encoding="utf-8")
     # 七件事后：一键还原 = ghcr 镜像拉取 + docker 解包，镜像词不再是禁用词；
     # 改验镜像指引就位 + 旧容器化迁移残留（manifests-pool- 旧名）不得回流。
     assert "bundle-build" in t, "B5.1：缺 bundle-build 周更/分发节奏指引（新架构主路径）"
@@ -2667,7 +2668,7 @@ def then_b6_submodule(ctx):
     src = (Path(__file__).resolve().parent.parent / "tools" / "build" / "pool_build.py").read_text(encoding="utf-8")
     assert "def detect_submodules" in src and "HEAD:.gitmodules" in src, "缺子模块检测"
     assert "警告[E12 子模块]" in src and "submodule_warning" in src, "缺子模块告警/清单透传"
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "00-guide" / "GUIDE-excel-to-manifest.md").read_text(encoding="utf-8")
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "90-archive" / "00-guide" / "GUIDE-excel-to-manifest-v1.0.md").read_text(encoding="utf-8")
     assert "子模块仓" in doc and ".gitmodules" in doc, "文档缺子模块提示"
 
 
@@ -3436,7 +3437,7 @@ def then_b12_meta_wiring(ctx):
 @step("given", r"审视推送加速脚本与指南")
 def given_b12_push(ctx):
     ctx["b12_pushsh"] = (_ROOT / "tools" / "sync" / "push_fast.sh").read_text(encoding="utf-8")
-    ctx["b12_pushdoc"] = (_ROOT / "docs" / "00-guide" / "GUIDE-git-push-cn.md").read_text(encoding="utf-8")
+    ctx["b12_pushdoc"] = (_ROOT / "docs" / "90-archive" / "00-guide" / "GUIDE-git-push-cn-v1.0.md").read_text(encoding="utf-8")
     ctx["b12_rest"] = (_ROOT / "tools" / "sync" / "_rest_push.py").read_text(encoding="utf-8")
 
 
@@ -3802,7 +3803,7 @@ def then_b16_e2e_norepo(ctx):
 def when_b16_testenv_text(ctx):
     ctx["b16_df"] = (_ROOT / "Dockerfile.testenv").read_text(encoding="utf-8")
     ctx["b16_tv"] = (_ROOT / ".github" / "workflows" / "base-testenv.yml").read_text(encoding="utf-8")
-    ctx["b16_guide"] = (_ROOT / "docs" / "00-guide" / "GUIDE-repo-download-sync.md").read_text(encoding="utf-8")
+    ctx["b16_guide"] = (_ROOT / "docs" / "90-archive" / "00-guide" / "GUIDE-repo-download-sync-v1.1.md").read_text(encoding="utf-8")
 
 
 @step("then", r"Dockerfile 含消费链系统依赖 且 workflow 推双 tag 并指纹复用 且 GUIDE 含 testenv 章节")
@@ -5240,8 +5241,8 @@ def then_b21_header(ctx):
 @step("when", r"扫描 restore 与 excel 手册")
 def when_b21_guides(ctx):
     root = _B21_TOOLS.parent
-    ctx["b21_restore"] = (root / "docs" / "00-guide" / "GUIDE-restore-oneclick.md").read_text(encoding="utf-8")
-    ctx["b21_excel"] = (root / "docs" / "00-guide" / "GUIDE-excel-to-manifest.md").read_text(encoding="utf-8")
+    ctx["b21_restore"] = (root / "docs" / "90-archive" / "00-guide" / "GUIDE-restore-oneclick-v1.5.md").read_text(encoding="utf-8")
+    ctx["b21_excel"] = (root / "docs" / "90-archive" / "00-guide" / "GUIDE-excel-to-manifest-v1.0.md").read_text(encoding="utf-8")
 
 
 @step("then", r"restore 手册无体积估算表述 且含最低水位闸门与 rc 契约 且 excel 手册关键列为现行 13 列")
