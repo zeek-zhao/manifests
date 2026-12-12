@@ -47,10 +47,45 @@ POOL_GROUPS="$(grep -E '^POOL_GROUPS=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -
 REPORT="$ROOT/pool-sync-report.txt"; : > "$REPORT"
 RC=0
 
+# ---- F-99b：manifest XML name→url 映射（origin 缺失仓兜底推导真仓 URL）----
+# 解析 <mirror根>/manifests/default.xml 与 include/*.xml（递归合并）的 <project name= url=>；
+# 无 origin 且路径无法直接推导的仓，按 project name 查此映射注入 origin。
+declare -A XML_URL=()
+XML_DIR="$ROOT/manifests"
+if [ -d "$XML_DIR" ] && command -v python3 >/dev/null 2>&1; then
+  mapfile -t XML_ROWS < <(python3 - "$XML_DIR" <<'PYEOF' 2>/dev/null
+import os, sys
+import xml.etree.ElementTree as ET
+root = sys.argv[1]
+seen = {}
+def load(path):
+    try:
+        tree = ET.parse(path)
+    except Exception:
+        return
+    for inc in tree.getroot().findall("include"):
+        nm = inc.get("name", "")
+        if nm:
+            load(os.path.join(root, nm))
+    for pr in tree.getroot().findall("project"):
+        name = pr.get("name")
+        if name:
+            seen.setdefault(name, pr.get("url") or name)
+load(os.path.join(root, "default.xml"))
+for n, u in sorted(seen.items()):
+    print("%s\t%s" % (n, u))
+PYEOF
+)
+  for _row in "${XML_ROWS[@]}"; do
+    [ -n "$_row" ] || continue
+    XML_URL[${_row%%$'\t'*}]="${_row#*$'\t'}"
+  done
+fi
+
 # ================= repos：git 裸镜像增量同步（只增不减） =================
 if [ "$MODE" != "images" ]; then
   echo "== mirror-sync repos：根=$ROOT prefix=${GIT_URL_PREFIX:-<空>} =="
-  OK=0; FAIL=0
+  OK=0; FAIL=0; NET_HINT=0
   mapfile -t REPOS < <(find "$ROOT" -type d -name '*.git' 2>/dev/null | sort)
   for r in "${REPOS[@]}"; do
     name="${r#"$ROOT"/}"; base="$(basename "$r" .git)"
@@ -59,7 +94,19 @@ if [ "$MODE" != "images" ]; then
       case "$r" in
         *manifests.git) target="$(prefix_join "$GIT_URL_PREFIX" "https://github.com/${POOL_OWNER:-zeek-zhao}/manifests.git")";;
         */projects/*) rel="${r#*/projects/}"; rel="${rel%.git}"; target="$(prefix_join "$GIT_URL_PREFIX" "https://github.com/${rel}.git")";;
-        *) echo "SKIP $name（无 origin 且无法推导真仓 URL）" | tee -a "$REPORT"; continue;;
+        *)
+          # F-99b：bundle/本地种子落位常无 origin——按落位相对路径/仓名查 manifest XML 映射兜底
+          rel="${name%.git}"
+          xu="${XML_URL[$rel]:-}"; [ -n "$xu" ] || xu="${XML_URL[$base]:-}"
+          if [ -n "$xu" ]; then
+            case "$xu" in *.git) ;; *) xu="$xu.git";; esac
+            case "$xu" in https://*|http://*|/*) ;; *) xu="https://github.com/$xu";; esac
+            target="$(prefix_join "$GIT_URL_PREFIX" "$xu")"
+          elif [ -d "$XML_DIR" ]; then
+            echo "SKIP $name（xml 无此 project）" | tee -a "$REPORT"; continue
+          else
+            echo "SKIP $name（无 origin 无 xml）" | tee -a "$REPORT"; continue
+          fi;;
       esac
       if git -C "$r" remote add origin "$target" 2>/dev/null; then url="$target"; else echo "FAIL $name（origin 写入失败）" | tee -a "$REPORT"; FAIL=$((FAIL+1)); RC=1; continue; fi
     else
@@ -71,7 +118,9 @@ if [ "$MODE" != "images" ]; then
       [ -n "$def" ] && ahead="$(git -C "$r" rev-list --count "refs/remotes/origin/${def#refs/heads/}..refs/heads/$def" 2>/dev/null || echo '?')"
       echo "OK $name${ahead:+（ahead $ahead）}" | tee -a "$REPORT"; OK=$((OK+1))
     else
-      echo "FAIL $name（fetch 失败，本地引用未动）" | tee -a "$REPORT"; FAIL=$((FAIL+1)); RC=1
+      # F-99b：首次网络失败附排障 hint（直连 GitHub 超时→设 GIT_URL_PREFIX 后重跑）
+      hint=""; [ "$NET_HINT" = 0 ] && { hint=" hint: 直连 GitHub 超时可设 GIT_URL_PREFIX=CF 反代后重跑"; NET_HINT=1; }
+      echo "FAIL $name（fetch 失败，本地引用未动）$hint" | tee -a "$REPORT"; FAIL=$((FAIL+1)); RC=1
     fi
   done
   echo "== repos 完成: OK=$OK FAIL=$FAIL（只增不减，未删任何本地分支/引用）=="

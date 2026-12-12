@@ -35,6 +35,9 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
   bash $HOME/mirror/checkout.sh <目标目录>
   # 日常增量同步（F-99）：git 裸镜像 fetch 只增不减 + 镜像层可达校验
   bash mirror-sync.sh $HOME/mirror            # --repos-only / --images-only 可选
+  # 更新代码（F-99b）：mirror-sync 后重跑 checkout.sh——repo sync 按 manifest 钉的新 revision
+  # 挪动工作区，落位仓保持 detached HEAD（设计使然）；开发用 repo start <branch> [--all]
+  # 建分支后正常 git pull。直连 GitHub 超时的仓：pool-restore.env 设 GIT_URL_PREFIX 后重跑。
   # 等价手工：repo init -u https://github.com/zeek-zhao/manifests.git -b main \
   #   -m manifests/default.xml -g <组列表> --reference=$HOME/mirror/ --no-clone-bundle && repo sync -j4
 
@@ -43,6 +46,9 @@ Q1  提示"位于加密层，需 --key"？
 A1  该仓属私有分桶，向管理员索取 JWE 私钥后加 --key-dir <私钥目录> 再执行。
 Q2  是否需要 GitHub 令牌（PAT）？
 A2  还原与拉取默认匿名、不需要 PAT；仅在回推代码或克隆远端清单时按 GitHub 惯例注入。
+Q3  mirror-sync 某仓 FAIL（直连 GitHub 超时）？
+A3  在 pool-restore.env 设 GIT_URL_PREFIX=CF 反代前缀后重跑 mirror-sync.sh（FAIL 行附 hint）；
+    镜像源同理设 GHCR_BASE=ghcr.nju.edu.cn。origin 缺失的落位仓由 manifests XML 映射兜底注入。
 
 完整文档：manifests 仓库 docs/00-guide/GUIDE-main.md
 """

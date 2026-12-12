@@ -20,3 +20,10 @@ Feature: F-99 mirror 本地增量同步与镜像源前缀开关（TSK-20261212-0
     And prefix_join 纯主机头自动补 https:// 且拼完整原 URL
     And ghcr_ref 主机头替换正确（ghcr.nju.edu.cn）且默认 ghcr.io
     And installer 模板含 GIT_URL_PREFIX 空默认与 GHCR_BASE=ghcr.io 且 checkout.sh 回退读 GIT_URL_PREFIX
+
+  @SC-F99-03
+  Scenario: origin 缺失落位仓由 manifest XML 兜底推导，网络失败 FAIL 附前缀 hint（F-99b）
+    Given 沙箱落位根含 manifests XML 登记仓、无 origin 裸仓、xml 外仓与坏 origin 仓
+    When 运行 mirror-sync.sh --repos-only（F-99b：XML 兜底与 hint 生效）
+    Then xml 登记仓 origin 由映射注入且 fetch OK
+    And xml 外仓报 SKIP（xml 无此 project）且 FAIL 行附 GIT_URL_PREFIX hint

@@ -155,3 +155,64 @@ def and_f99_installer(ctx):
     assert 'GHCR_BASE="${GHCR_BASE:-ghcr.io}"' in sh, "env 模板缺 GHCR_BASE 默认"
     assert 'url.\\${GIT_URL_PREFIX}https://github.com/.insteadOf' in sh, "repo-env 缺 insteadOf 重写"
     assert 'MURL="\\${GIT_URL_PREFIX:-}https://github.com/' in ck, "checkout.sh 真仓回退未读 GIT_URL_PREFIX"
+
+
+# ---- SC-F99-03（F-99b）：origin 缺失仓 XML 兜底推导 + 网络 FAIL hint ----
+
+@step("given", r"沙箱落位根含 manifests XML 登记仓、无 origin 裸仓、xml 外仓与坏 origin 仓")
+def given_f99b_xml(ctx):
+    tmp = tempfile.mkdtemp(prefix="f99b-")
+    root = Path(tmp); pool = root / "pool"
+    up = root / "upstream" / "acme-b"
+    up.mkdir(parents=True)
+    _git("init", "-b", "main", cwd=str(up))
+    (up / "h.txt").write_text("v1", encoding="utf-8")
+    _git("add", ".", cwd=str(up)); _git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "v1", cwd=str(up))
+    origin = root / "origin-b.git"
+    _git("clone", "--mirror", str(up), str(origin))
+    repo = pool / "acme" / "b.git"
+    repo.mkdir(parents=True)
+    _git("clone", "--mirror", str(origin), str(repo))
+    _git("remote", "remove", "origin", cwd=str(repo))  # bundle/本地种子落位形态：无 origin
+    zz = pool / "zz.git"; zz.mkdir(parents=True)
+    _git("init", "--bare", "-b", "main", str(zz))
+    bad = pool / "bad.git"; bad.mkdir(parents=True)
+    _git("init", "--bare", "-b", "main", str(bad))
+    _git("remote", "add", "origin", str(root / "no-such-origin.git"), cwd=str(bad))
+    man = pool / "manifests"; man.mkdir(parents=True)
+    (man / "default.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n'
+        '  <project name="acme/b" url="https://github.com/acme/b.git"/>\n</manifest>\n',
+        encoding="utf-8")
+    ctx["f99b"] = root; ctx["f99b_repo"] = repo
+    link = root / "gh" / "acme"; link.mkdir(parents=True)
+    os.symlink(root / "origin-b.git", link / "b.git")
+    home = root / "home"; home.mkdir()
+    (home / ".gitconfig").write_text(
+        '[url "%s/"]\n\tinsteadOf = https://github.com/\n' % (root / "gh"), encoding="utf-8")
+    ctx["f99b_home"] = home
+
+
+@step("when", r"运行 mirror-sync\.sh --repos-only（F-99b：XML 兜底与 hint 生效）")
+def when_f99b_sync(ctx):
+    root = ctx["f99b"]
+    env = dict(os.environ); env["HOME"] = str(ctx["f99b_home"])
+    r = subprocess.run(["bash", str(_SYNC), str(root / "pool"), "--repos-only"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    ctx["f99b_rc"] = r.returncode
+    ctx["f99b_report"] = (root / "pool" / "pool-sync-report.txt").read_text(encoding="utf-8")
+
+
+@step("then", r"xml 登记仓 origin 由映射注入且 fetch OK")
+def then_f99b_xml(ctx):
+    assert "OK acme/b.git" in ctx["f99b_report"], ctx["f99b_report"]
+    url = _git("config", "--get", "remote.origin.url", cwd=str(ctx["f99b_repo"]))
+    assert url == "https://github.com/acme/b.git", url
+
+
+@step("then", r"xml 外仓报 SKIP（xml 无此 project）且 FAIL 行附 GIT_URL_PREFIX hint")
+def and_f99b_skip_hint(ctx):
+    rep = ctx["f99b_report"]
+    assert "SKIP zz.git（xml 无此 project）" in rep, rep
+    assert "hint: 直连 GitHub 超时可设 GIT_URL_PREFIX" in rep, rep
+    assert ctx["f99b_rc"] == 1, ctx["f99b_rc"]

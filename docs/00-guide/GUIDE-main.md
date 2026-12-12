@@ -121,9 +121,17 @@ GHCR_BASE=ghcr.io # registry 主机头，默认 ghcr.io；南大镜像填 ghcr.n
                   # restore-run.sh 经 --mirror 透传给镜像拉取
 ```
 
+### 6.1 更新代码的正确姿势（repo sync 语义，F-99b）
+
+- **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision。落位仓保持 detached HEAD 是 manifest 钉版本的设计使然，不是异常。
+- **开发** = `repo start <branch> [--all]` 建工作分支后正常 `git pull`，不再回 detached。
+- **排障**：某仓 FAIL 且报直连 GitHub 超时时，在 `pool-restore.env` 设 `GIT_URL_PREFIX=CF 反代前缀` 后重跑 `mirror-sync.sh`（报告 FAIL 行会附此 hint）；镜像源同理换 `GHCR_BASE`。
+- origin 缺失的落位仓（bundle/本地种子形态）由 `manifests/default.xml`（含 include 递归）的 project name→url 映射兜底注入 origin；XML 也没有的仓报 SKIP 并附原因。
+
 ## 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-12 | 首版：F-98 P4 按 v2 精简架构重写，合并归档 6 本旧 GUIDE 的活跃内容 |
 | v1.1 | 2026-12-12 | F-99：新增 §6 mirror 增量同步与 GIT_URL_PREFIX/GHCR_BASE 前缀开关 |
+| v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
