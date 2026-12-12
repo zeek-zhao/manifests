@@ -1,15 +1,8 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ("common", "generate", "sync", "build", "consume")
-_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ("common", "generate", "sync", "build", "consume"); _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-import re
-ROOT = _ROOT
-LINK_RE = re.compile(r"`?(docs/[A-Za-z0-9._/\-]+\.(?:md|xml|xlsx|json))`?")
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT; import re; ROOT = _ROOT; LINK_RE = re.compile(r"`?(docs/[A-Za-z0-9._/\-]+\.(?:md|xml|xlsx|json))`?")
 def iter_docs():
     yield ROOT / "README.md"
     yield from sorted((ROOT / "docs").rglob("*.md"))
@@ -29,9 +22,7 @@ def main() -> int:
     for b in broken:
         print("断链:", b)
     if broken:
-        print("共 %d 处断链" % len(broken))
-        return 1
-    print("md 内链校验 OK（README + docs/**/*.md）")
-    return 0
+        print("共 %d 处断链" % len(broken)); return 1
+    print("md 内链校验 OK（README + docs/**/*.md）"); return 0
 if __name__ == "__main__":
     raise SystemExit(main())

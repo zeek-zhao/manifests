@@ -1,20 +1,7 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ('common', 'generate', 'sync', 'build', 'consume')
-_TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ('common', 'generate', 'sync', 'build', 'consume'); _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
-import argparse
-import hashlib
-import json
-import sys
-import re
-from collections import defaultdict
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Dict, Iterable, List, Tuple
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT; import argparse; import hashlib; import json; import sys; import re; from collections import defaultdict; from datetime import datetime, timezone; from pathlib import Path; from typing import Dict, Iterable, List, Tuple
 try: from openpyxl import load_workbook as _load_xlsx
 except ImportError: _load_xlsx = None
 PROJECT_ROOT = _ROOT
@@ -42,8 +29,7 @@ def slugify(value: str) -> str:
     return re.sub('-+', '-', slug).strip('-')
 def unique(values: Iterable[str]) -> List[str]: return list(dict.fromkeys((v for v in values if v)))
 def get_owner(repo_name: str) -> str: return repo_name.partition('/')[0]
-IMAGE_PRIVATE = 'private'
-IMAGE_OTHER = 'other'
+IMAGE_PRIVATE = 'private'; IMAGE_OTHER = 'other'
 def derive_image(repo: Dict, self_owner: str='') -> str:
     if str(repo.get('仓库属性') or '').strip() == 'private': return IMAGE_PRIVATE
     if self_owner and get_owner(str(repo.get('name') or '')) == self_owner: return 'zeek'
@@ -54,17 +40,9 @@ def derive_groups(repo: Dict, self_owner: str) -> List[str]:
     if not groups: groups.append('other')
     return unique(groups)
 def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
-    errors: List[str] = []
-    matrix = set(build_matrix or [])
-    seen_ob: Dict[Tuple[str, str], int] = {}
-    seen_path: Dict[str, int] = {}
+    errors: List[str] = []; matrix = set(build_matrix or []); seen_ob: Dict[Tuple[str, str], int] = {}; seen_path: Dict[str, int] = {}
     for (i, r) in enumerate(repositories, 1):
-        origin = str(r.get('name') or '').strip()
-        branch = str(r.get('branch') or '').strip()
-        path = str(r.get('path') or '').strip()
-        image = str(r.get('image') or '').strip()
-        groups = r.get('groups') or []
-        private = str(r.get('仓库属性') or '').strip() == 'private'
+        origin = str(r.get('name') or '').strip(); branch = str(r.get('branch') or '').strip(); path = str(r.get('path') or '').strip(); image = str(r.get('image') or '').strip(); groups = r.get('groups') or []; private = str(r.get('仓库属性') or '').strip() == 'private'
         if not origin: errors.append('row %d: origin（name）为空' % i)
         key = (origin, branch)
         if key in seen_ob: errors.append('row %d: origin 重复且 branch 相同：%s @ %s（首见 row %d）' % (i, origin, branch, seen_ob[key]))
@@ -90,13 +68,11 @@ def _split_linkfiles(value: str, row_no: int, errors: List[str]) -> List[Dict[st
     for part in (p.strip() for p in value.split(';')):
         if not part: continue
         if ':' not in part: errors.append(f'repos row {row_no}: linkfiles 语法错误（应为 src:dest，分号分隔）：{part}'); continue
-        (src, dest) = part.split(':', 1)
-        items.append({'src': src.strip(), 'dest': dest.strip()})
+        (src, dest) = part.split(':', 1); items.append({'src': src.strip(), 'dest': dest.strip()})
     return items
 def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool=False, skip_gate: bool=False) -> Dict:
     if _load_xlsx is None: raise RuntimeError('openpyxl is required for --excel mode (pip install openpyxl)')
-    errors: List[str] = []
-    wb = _load_xlsx(xlsx_path, read_only=True, data_only=True)
+    errors: List[str] = []; wb = _load_xlsx(xlsx_path, read_only=True, data_only=True)
     try:
         for sheet in ('repos', 'remotes', 'config', 'readme'):
             if sheet not in wb.sheetnames: raise ValueError(f'缺少 sheet: {sheet}（实际: {wb.sheetnames}）')
@@ -110,18 +86,11 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool=False, ski
             remotes[platform] = {'https': _s(row[1]) if len(row) > 1 else '', 'git': _s(row[2]) if len(row) > 2 else '', 'proxy_https': _s(row[3]) if len(row) > 3 else ''}
             if not remotes[platform]['https'] and (not remotes[platform]['git']): errors.append(f'remotes 行 {platform}: https_url/git_url 均为空')
         if not remotes: errors.append('remotes 表为空')
-        ws = wb['repos']
-        header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
-        missing = [c for c in REPO_COLUMNS if c not in header]
+        ws = wb['repos']; header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]; missing = [c for c in REPO_COLUMNS if c not in header]
         if missing and (not (allow_missing_machine_cols and all((c in MACHINE_COLUMNS for c in missing)))): raise ValueError(f'repos 表缺少列: {missing}')
-        idx = {name: header.index(name) for name in REPO_COLUMNS if name in header}
-        repositories: List[Dict] = []
-        seen_paths: Dict[str, int] = {}
-        slug_seen: Dict[str, Dict[str, str]] = {'topic': {}}
-        row_no = DATA_START_ROW - 1
+        idx = {name: header.index(name) for name in REPO_COLUMNS if name in header}; repositories: List[Dict] = []; seen_paths: Dict[str, int] = {}; slug_seen: Dict[str, Dict[str, str]] = {'topic': {}}; row_no = DATA_START_ROW - 1
         for row in ws.iter_rows(min_row=DATA_START_ROW, values_only=True):
-            row_no += 1
-            cells = {name: _s(row[i]) if i < len(row) and row[i] is not None else '' for (name, i) in idx.items()}
+            row_no += 1; cells = {name: _s(row[i]) if i < len(row) and row[i] is not None else '' for (name, i) in idx.items()}
             for name in REPO_COLUMNS: cells.setdefault(name, '')
             if not any(cells.values()): continue
             if cells['name'] == '合计': break
@@ -141,8 +110,7 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool=False, ski
                 bucket[topic_slug] = topic_raw
             repositories.append({'name': name, 'path': path, 'branch': cells['branch'], 'platform': cells['platform'], 'topic': cells['topic'], 'groups': _split_groups(cells['groups_manual']), 'linkfiles': _split_linkfiles(cells['linkfiles'], row_no, errors), 'description': cells['description'], 'purpose': cells['purpose'], '仓库属性': cells['仓库属性'], '标签分类': cells['标签分类'], 'image': cells.get('image', ''), 'note': cells['note'], '_row': row_no})
         if errors: raise ValueError('Excel 校验失败（DSN §9）:\n' + '\n'.join(errors))
-        owners: Dict[str, Dict] = {}
-        self_owner = config.get('self_owner', '')
+        owners: Dict[str, Dict] = {}; self_owner = config.get('self_owner', '')
         if self_owner and any((r['name'].startswith(self_owner + '/') for r in repositories)): owners[self_owner] = {}
         for r in repositories: manual = str(r.get('image') or '').strip(); r['image'] = manual if manual.startswith('mirror-') else derive_image(r, self_owner); r['groups'] = derive_groups(r, self_owner)
         build_matrix = sorted({r['image'] for r in repositories})
@@ -158,14 +126,11 @@ def get_effective_protocol(config: Dict, repo: Dict, requested_protocol: str=Non
 def build_groups(config: Dict, repo: Dict, protocol: str) -> List[str]:
     repo_groups = repo.get('groups', [])
     if str(repo.get('name') or '').startswith(_CFG_OWNER + '/'): visibility = (repo.get('仓库属性') or '').strip(); return unique([visibility] if visibility else repo_groups)
-    derived = [repo['platform'], repo['topic']]
-    visibility = (repo.get('仓库属性') or '').strip()
+    derived = [repo['platform'], repo['topic']]; visibility = (repo.get('仓库属性') or '').strip()
     if visibility: derived.append(f'visibility-{visibility}')
     return unique(repo_groups + derived)
 def build_project_entry(config: Dict, repo: Dict, requested_protocol: str=None) -> Dict:
-    protocol = get_effective_protocol(config, repo, requested_protocol)
-    branch = repo['branch']
-    return {'name': repo['name'], 'path': repo['path'], 'remote': f"{repo['platform']}_{protocol}", 'groups': build_groups(config, repo, protocol), 'dest_branch': branch, 'revision': f'refs/heads/{branch}', 'linkfiles': repo.get('linkfiles', [])}
+    protocol = get_effective_protocol(config, repo, requested_protocol); branch = repo['branch']; return {'name': repo['name'], 'path': repo['path'], 'remote': f"{repo['platform']}_{protocol}", 'groups': build_groups(config, repo, protocol), 'dest_branch': branch, 'revision': f'refs/heads/{branch}', 'linkfiles': repo.get('linkfiles', [])}
 def find_repository(config: Dict, repo_name: str) -> Dict:
     for repo in config.get('repositories', []):
         if repo['name'] == repo_name: return repo
@@ -174,17 +139,13 @@ def render_xml_manifest(projects: List[Dict]) -> str: return _shared_render_mani
 def render_index_manifest(include_paths: Iterable[str]) -> str: lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']; lines += [f'    <include name="{p}" />' for p in include_paths]; lines.append('</manifest>'); return '\n'.join(lines) + '\n'
 def render_hooks() -> str: return '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n    <include name="manifests/_remotes.xml" />\n</manifest>\n'
 def render_remotes(config: Dict) -> str:
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>', '    <!-- 使用 HTTPS 协议 -->']
-    remotes = config.get('remotes', {})
-    use_proxy = bool(config.get('_use_proxy_https'))
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>', '    <!-- 使用 HTTPS 协议 -->']; remotes = config.get('remotes', {}); use_proxy = bool(config.get('_use_proxy_https'))
     for platform in sorted(remotes):
-        entry = remotes[platform]
-        fetch = entry['https']
+        entry = remotes[platform]; fetch = entry['https']
         if use_proxy and entry.get('proxy_https') and (entry['proxy_https'] != fetch): lines.append(f'''    <remote name="{platform}_https" fetch="{entry['proxy_https']}" pushurl="{fetch}" />''')
         else:
             lines.append(f'    <remote name="{platform}_https" fetch="{fetch}" />')
-    lines.append('</manifest>')
-    return '\n'.join(lines) + '\n'
+    lines.append('</manifest>'); return '\n'.join(lines) + '\n'
 def render_remotes_local() -> str:
     names = ('github_https', 'gitee_https', 'gitlab_https', 'yoctoproject_https')
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<!-- 本地 mirror remote（B10/P1-2）：四原名，fetch 绝对路径由生成时注入，非 remote="pool" -->', '<manifest>']
@@ -192,29 +153,18 @@ def render_remotes_local() -> str:
     lines += ['    <default remote="%s" sync-j="%d" />' % (names[0], _CFG_SYNC_J), '</manifest>', '']
     return '\n'.join(lines)
 def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
-    cfg = config.get('config') or {}
-    (https_repo, self_repo) = (cfg.get('quickstart_https_repo'), cfg.get('quickstart_self_repo'))
+    cfg = config.get('config') or {}; (https_repo, self_repo) = (cfg.get('quickstart_https_repo'), cfg.get('quickstart_self_repo'))
     if not (https_repo and self_repo): return QUICKSTART_EXAMPLES
     return {'manifests/examples/quickstart-https.xml': {'repo_name': https_repo, 'protocol': 'https'}, 'manifests/examples/quickstart-zeek-zhao.xml': {'repo_name': self_repo, 'protocol': 'https'}}
 def build_render_plan(config: Dict) -> Dict[str, str]:
-    plan: Dict[str, str] = {}
-    by_platform: Dict[str, List[Dict]] = defaultdict(list)
-    by_topic: Dict[str, List[Dict]] = defaultdict(list)
-    by_group: Dict[str, List[Dict]] = defaultdict(list)
+    plan: Dict[str, str] = {}; by_platform: Dict[str, List[Dict]] = defaultdict(list); by_topic: Dict[str, List[Dict]] = defaultdict(list); by_group: Dict[str, List[Dict]] = defaultdict(list)
     for repo in config.get('repositories', []):
-        project = build_project_entry(config, repo)
-        is_own = get_owner(repo['name']) == _CFG_OWNER
+        project = build_project_entry(config, repo); is_own = get_owner(repo['name']) == _CFG_OWNER
         if repo['platform'] and (not is_own): by_platform[repo['platform']].append(project)
         topic_slug = slugify(repo['topic'])
         if topic_slug and (not is_own): by_topic[topic_slug].append(project)
-        groups = [str(g).strip() for g in repo.get('groups') or [] if str(g).strip()]
-        bucket = str(repo.get('image') or '').strip()
-        primary = bucket if bucket.startswith('mirror') else groups[0] if groups else 'other'
-        by_group[primary].append(project)
-    plan['manifests/remotes/remotes-public.xml'] = render_remotes(config)
-    plan['manifests/remotes/remotes-local.xml'] = render_remotes_local()
-    plan['manifests/_remotes.xml'] = render_remotes(config)
-    plan['manifests/_base.xml'] = render_hooks()
+        groups = [str(g).strip() for g in repo.get('groups') or [] if str(g).strip()]; bucket = str(repo.get('image') or '').strip(); primary = bucket if bucket.startswith('mirror') else groups[0] if groups else 'other'; by_group[primary].append(project)
+    plan['manifests/remotes/remotes-public.xml'] = render_remotes(config); plan['manifests/remotes/remotes-local.xml'] = render_remotes_local(); plan['manifests/_remotes.xml'] = render_remotes(config); plan['manifests/_base.xml'] = render_hooks()
     for (group, projects) in sorted(by_group.items()): plan[f'manifests/include/group-{group}.xml'] = _shared_render_manifest(projects, headers=())
     for (platform, projects) in sorted(by_platform.items()): plan[f'manifests/generated/by-platform/{platform}.xml'] = render_xml_manifest(projects)
     for (topic, projects) in sorted(by_topic.items()): plan[f'manifests/generated/by-topic/{topic}.xml'] = render_xml_manifest(projects)
@@ -222,14 +172,10 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         try: repo = find_repository(config, example['repo_name'])
         except KeyError: print('WARN: quickstart 示例引用的仓库不在快照中，跳过 %s: %s' % (path, example['repo_name'])); continue
         plan[path] = render_xml_manifest([build_project_entry(config, repo, example['protocol'])])
-    group_includes = ['manifests/remotes/remotes-public.xml'] + [f'manifests/include/group-{g}.xml' for g in sorted(by_group)]
-    plan['manifests/default.xml'] = render_index_manifest(group_includes)
-    return plan
+    group_includes = ['manifests/remotes/remotes-public.xml'] + [f'manifests/include/group-{g}.xml' for g in sorted(by_group)]; plan['manifests/default.xml'] = render_index_manifest(group_includes); return plan
 SNAPSHOT_REPO_ORDER = ['name', 'path', 'branch', 'platform', '仓库属性', 'topic', 'groups', 'linkfiles', 'description', 'purpose', '标签分类', 'note', 'image']
 def compute_source_digest(repositories: List[Dict]) -> str:
-    core = [{key: repo.get(key) for key in SNAPSHOT_REPO_ORDER if key != 'image'} for repo in repositories]
-    raw = json.dumps(core, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
-    return 'sha256:' + hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    core = [{key: repo.get(key) for key in SNAPSHOT_REPO_ORDER if key != 'image'} for repo in repositories]; raw = json.dumps(core, sort_keys=True, ensure_ascii=False, separators=(',', ':')); return 'sha256:' + hashlib.sha256(raw.encode('utf-8')).hexdigest()
 def export_snapshot(merged: Dict, out_path: Path) -> None:
     repositories = [{key: repo.get(key) for key in SNAPSHOT_REPO_ORDER} for repo in merged.get('repositories', [])]
     payload = {'source_digest': compute_source_digest(repositories), 'generated_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'repositories': repositories, 'remotes': {platform: {key: entry[key] for key in ('https', 'git', 'proxy_https') if key in entry} for (platform, entry) in merged.get('remotes', {}).items()}, 'config': {**merged.get('config', {}), 'retired_images': _cfg_retired_images()}}
@@ -238,8 +184,7 @@ def export_snapshot(merged: Dict, out_path: Path) -> None:
 DOCS_ROW_FALLBACK = 2
 def writeback_machine_columns(xlsx_path: Path, merged: Dict, size_overrides: Dict[str, float]=None) -> List[str]:
     if _load_xlsx is None: raise RuntimeError('openpyxl is required for --writeback (pip install openpyxl)')
-    from openpyxl import load_workbook as _lw
-    wb = _lw(xlsx_path)
+    from openpyxl import load_workbook as _lw; wb = _lw(xlsx_path)
     try:
         ws = wb['repos']
         header = [c.value for c in ws[1]]
@@ -250,14 +195,11 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict, size_overrides: Dic
         by_name = {str(r.get('name') or '').strip(): r for r in merged.get('repositories', [])}
         touched: List[str] = []
         for row in range(DATA_START_ROW, ws.max_row + 1):
-            nm = str(ws.cell(row=row, column=name_col).value or '').strip()
-            repo = by_name.get(nm) if nm and nm != '合计' else None
+            nm = str(ws.cell(row=row, column=name_col).value or '').strip(); repo = by_name.get(nm) if nm and nm != '合计' else None
             if not repo: continue
             if str(ws.cell(row=row, column=img_col).value or '').strip().startswith(_BIG_PREFIX): touched.append(nm); continue
-            ws.cell(row=row, column=img_col).value = repo.get('image', '')
-            touched.append(nm)
-        wb.save(xlsx_path)
-        return touched
+            ws.cell(row=row, column=img_col).value = repo.get('image', ''); touched.append(nm)
+        wb.save(xlsx_path); return touched
     finally:
         wb.close()
 def write_plan(root: Path, plan: Dict[str, str]) -> None:
@@ -291,11 +233,9 @@ def main() -> int:
         if args.writeback:
             overrides = {}
             if args.size_overrides and args.size_overrides.is_file(): payload = json.loads(args.size_overrides.read_text(encoding='utf-8')); overrides = payload.get('sizes', payload)
-            touched = writeback_machine_columns(args.xlsx, merged, overrides)
-            merged = load_from_excel(args.xlsx, skip_gate=True)
+            touched = writeback_machine_columns(args.xlsx, merged, overrides); merged = load_from_excel(args.xlsx, skip_gate=True)
             if args.export_json: export_snapshot(merged, Path(args.export_json))
-            print('B7-1 writeback: %d 仓 image 列已回写，size 实测覆盖 %d 仓，快照已刷新' % (len(touched), len(overrides)))
-            return 0
+            print('B7-1 writeback: %d 仓 image 列已回写，size 实测覆盖 %d 仓，快照已刷新' % (len(touched), len(overrides))); return 0
         if args.bucket_report:
             repos = merged.get('repositories', [])
             report = image_bucket_report(repos)
@@ -310,11 +250,7 @@ def main() -> int:
         if args.skip_deleted:
             del_path = Path('config/data/deleted-repos.json')
             if del_path.is_file():
-                deleted = set(json.loads(del_path.read_text(encoding='utf-8')))
-                repos = merged.get('repositories', [])
-                before = len(repos)
-                merged['repositories'] = [r for r in repos if str(r.get('name') or '') not in deleted]
-                print('skip_deleted: %d -> %d 仓（剔除 %d 个已删除候选）' % (before, len(merged['repositories']), before - len(merged['repositories'])))
+                deleted = set(json.loads(del_path.read_text(encoding='utf-8'))); repos = merged.get('repositories', []); before = len(repos); merged['repositories'] = [r for r in repos if str(r.get('name') or '') not in deleted]; print('skip_deleted: %d -> %d 仓（剔除 %d 个已删除候选）' % (before, len(merged['repositories']), before - len(merged['repositories'])))
             else:
                 print('skip_deleted: 无 config/data/deleted-repos.json，跳过')
         plan = build_render_plan(merged)
@@ -325,6 +261,5 @@ def main() -> int:
             for mismatch in mismatches: print(mismatch)
             return 1
         return 0
-    write_plan(args.output, plan)
-    return 0
+    write_plan(args.output, plan); return 0
 if __name__ == '__main__': raise SystemExit(main())

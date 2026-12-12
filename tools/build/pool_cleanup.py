@@ -1,39 +1,21 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ('common', 'generate', 'sync', 'build', 'consume')
-_TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ('common', 'generate', 'sync', 'build', 'consume'); _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
-import argparse
-import sys
-from pool_build import cleanup_after_build, cleanup_history
-from pool_config import KEEP_VERSIONS, cred_ghcr_token
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT; import argparse; import sys; from pool_build import cleanup_after_build, cleanup_history; from pool_config import KEEP_VERSIONS, cred_ghcr_token
 def cleanup_ci_tags(keep=2, dry_run=True, token=None):
-    import re
-    import urllib.error
-    import urllib.request
-    tok = (token or cred_ghcr_token() or '').strip()
+    import re; import urllib.error; import urllib.request; tok = (token or cred_ghcr_token() or '').strip()
     if not tok: print('::warning::ci-tags 清理跳过：GH_PAT 未设置', file=sys.stderr); return []
-    api = 'https://api.github.com'
-    headers = {'Authorization': 'Bearer %s' % tok, 'Accept': 'application/vnd.github+json'}
-    ci_re = re.compile('^(ci[0-9]{6})-(?:.*)$')
-    (versions, page) = ([], 1)
+    api = 'https://api.github.com'; headers = {'Authorization': 'Bearer %s' % tok, 'Accept': 'application/vnd.github+json'}; ci_re = re.compile('^(ci[0-9]{6})-(?:.*)$'); (versions, page) = ([], 1)
     while True:
         req = urllib.request.Request(api + '/user/packages/container/manifests/versions?per_page=100&page=%d' % page, headers=headers)
         with urllib.request.urlopen(req, timeout=60) as resp: import json as _json; batch = _json.load(resp)
         if not batch: break
-        versions += batch
-        page += 1
+        versions += batch; page += 1
     by_run = {}
     for v in versions:
-        tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []
-        runs = {m.group(1) for t in tags for m in [ci_re.match(t)] if m}
+        tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []; runs = {m.group(1) for t in tags for m in [ci_re.match(t)] if m}
         if runs: run = sorted(runs)[0]; by_run.setdefault(run, []).append(v)
-    runs_sorted = sorted(by_run, reverse=True)
-    stale_runs = set(runs_sorted[keep:])
-    plan = []
+    runs_sorted = sorted(by_run, reverse=True); stale_runs = set(runs_sorted[keep:]); plan = []
     for run in sorted(stale_runs):
         for v in by_run[run]: tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []; plan.append(('%s:%s' % (run, ','.join(tags)[:60]), v['id']))
     print('ci-tags 清理：共 %d 轮 ci*，保留最新 %d 轮，计划删除 %d 个版本%s' % (len(by_run), keep, len(plan), '（dry-run）' if dry_run else ''))
@@ -45,29 +27,19 @@ def cleanup_ci_tags(keep=2, dry_run=True, token=None):
             with urllib.request.urlopen(req, timeout=60) as resp:
                 if resp.status == 204: deleted += 1
         except Exception as e: print('::warning::ci-tags 删除失败 %s: %s' % (desc, e), file=sys.stderr)
-    print('ci-tags 已删除 %d / %d' % (deleted, len(plan)))
-    return plan
+    print('ci-tags 已删除 %d / %d' % (deleted, len(plan))); return plan
 def cleanup_retired(dry_run=True, token=None, retired=None):
-    import urllib.request
-    from pool_config import retired_images
-    names = list(retired if retired is not None else retired_images())
-    tok = (token or cred_ghcr_token() or '').strip()
+    import urllib.request; from pool_config import retired_images; names = list(retired if retired is not None else retired_images()); tok = (token or cred_ghcr_token() or '').strip()
     if not tok: print('::warning::retired 清理跳过：GH_PAT 未设置', file=sys.stderr); return []
-    api = 'https://api.github.com'
-    headers = {'Authorization': 'Bearer %s' % tok, 'Accept': 'application/vnd.github+json'}
-    import re as _re
-    pats = [_re.compile(_re.escape(n) + '(?:-meta)?(?:-\\d{8}(?:-\\d{4})?)?$') for n in names]
-    (versions, page) = ([], 1)
+    api = 'https://api.github.com'; headers = {'Authorization': 'Bearer %s' % tok, 'Accept': 'application/vnd.github+json'}; import re as _re; pats = [_re.compile(_re.escape(n) + '(?:-meta)?(?:-\\d{8}(?:-\\d{4})?)?$') for n in names]; (versions, page) = ([], 1)
     while True:
         req = urllib.request.Request(api + '/user/packages/container/manifests/versions?per_page=100&page=%d' % page, headers=headers)
         with urllib.request.urlopen(req, timeout=60) as resp: import json as _json; batch = _json.load(resp)
         if not batch: break
-        versions += batch
-        page += 1
+        versions += batch; page += 1
     plan = []
     for v in versions:
-        tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []
-        hit = [t for t in tags if any((pp.fullmatch(t) for pp in pats))]
+        tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []; hit = [t for t in tags if any((pp.fullmatch(t) for pp in pats))]
         if hit: plan.append((','.join(hit)[:60], v['id']))
     print('retired 清理：名单=%s，命中 %d 个版本%s' % (','.join(names), len(plan), '（dry-run）' if dry_run else ''))
     if dry_run: return plan
@@ -78,8 +50,7 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
             with urllib.request.urlopen(req, timeout=60) as resp:
                 if resp.status == 204: deleted += 1
         except Exception as e: print('::warning::retired 删除失败 %s: %s' % (desc, e), file=sys.stderr)
-    print('retired 已删除 %d / %d' % (deleted, len(plan)))
-    return plan
+    print('retired 已删除 %d / %d' % (deleted, len(plan))); return plan
 def main(argv=None):
     p = argparse.ArgumentParser(description='ghcr 清理 CLI（TSK-034 N4）')
     sub = p.add_subparsers(dest='cmd', required=True)

@@ -1,14 +1,7 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ('common', 'generate', 'sync', 'build', 'consume')
-_TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
-_kit_dirs = ('pool-tools', '__pycache__')
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ('common', 'generate', 'sync', 'build', 'consume'); _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE; _kit_dirs = ('pool-tools', '__pycache__')
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in _kit_dirs]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
-import os
-CONFIG_PATH = _ROOT / 'config' / 'config.yaml'
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT; import os; CONFIG_PATH = _ROOT / 'config' / 'config.yaml'
 def _load_yaml():
     try:
         import yaml

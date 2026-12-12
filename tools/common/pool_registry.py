@@ -1,17 +1,10 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ("common", "generate", "sync", "build", "consume")
-_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ("common", "generate", "sync", "build", "consume"); _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-import re
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT; import re
 def pure_name(entry):
-    raw = str(entry.get("name") or "")
-    pure = raw.rsplit("/", 1)[-1]
-    return pure[:-4] if pure.endswith(".git") else pure
+    raw = str(entry.get("name") or ""); pure = raw.rsplit("/", 1)[-1]; return pure[:-4] if pure.endswith(".git") else pure
 class PoolError(RuntimeError):
     pass
 class DiskError(PoolError):
@@ -35,9 +28,7 @@ def assert_big_bucket(image, entries):
         raise RepoLimitError(
             "big-* 桶 %s 只能承载 1 仓，实际 %d 仓（rc=10）。处置：big-* 仅用于单仓超上限例外，"
             "其余仓请回到按规则派生的桶。" % (image, len(entries)))
-HEX40 = re.compile(r"^[0-9a-f]{40}$")
-_REQUIRED_TOP = ("group", "image", "format", "repos")
-_ENTRY_REQUIRED = ("name", "path")
+HEX40 = re.compile(r"^[0-9a-f]{40}$"); _REQUIRED_TOP = ("group", "image", "format", "repos"); _ENTRY_REQUIRED = ("name", "path")
 def validate_pools_manifest(man, require_sem=False):
     errs = []
     if not isinstance(man, dict):
@@ -47,21 +38,18 @@ def validate_pools_manifest(man, require_sem=False):
             errs.append("缺少顶层键 %s" % k)
     repos = man.get("repos")
     if not isinstance(repos, list) or not repos:
-        errs.append("repos 必须为非空数组")
-        return errs
+        errs.append("repos 必须为非空数组"); return errs
     seen = set()
     for i, r in enumerate(repos):
         if not isinstance(r, dict):
-            errs.append("repos[%d] 不是对象" % i)
-            continue
+            errs.append("repos[%d] 不是对象" % i); continue
         for k in _ENTRY_REQUIRED:
             if not r.get(k):
                 errs.append("repos[%d].%s 缺失或为空" % (i, k))
         name = r.get("name") or ""
         if name in seen:
             errs.append("repos[%d] 重名: %s" % (i, name))
-        seen.add(name)
-        head = r.get("head")
+        seen.add(name); head = r.get("head")
         if head and not HEX40.match(str(head)):
             errs.append("repos[%d].head 非 40 位十六进制: %r" % (i, head))
         if require_sem and not r.get("sem_path"):

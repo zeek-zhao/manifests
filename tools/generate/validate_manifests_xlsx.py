@@ -32,15 +32,11 @@ def _style_sheet(ws, header, band=False):
         for row_idx in range(DATA_START_ROW, ws.max_row + 1):
             fill = BAND_FILL_A if row_idx % 2 == 0 else BAND_FILL_B
             for cell in ws[row_idx]:
-                cell.fill = fill
-                name = str(header[cell.column - 1]) if cell.column - 1 < len(header) else ''
+                cell.fill = fill; name = str(header[cell.column - 1]) if cell.column - 1 < len(header) else ''
                 if name in WRAP_COLUMNS: cell.alignment = Alignment(wrap_text=True, vertical='top')
 def _tight_widths(ws):
     for col_cells in ws.columns:
-        col = col_cells[0].column
-        letter = get_column_letter(col)
-        header_name = str(ws.cell(1, col).value or '')
-        cjk = max((sum((2 if ord(c) > 11903 else 1 for c in str(c.value) if c.value is not None)) for c in col_cells if c.row != 2), default=0)
+        col = col_cells[0].column; letter = get_column_letter(col); header_name = str(ws.cell(1, col).value or ''); cjk = max((sum((2 if ord(c) > 11903 else 1 for c in str(c.value) if c.value is not None)) for c in col_cells if c.row != 2), default=0)
         if header_name in WRAP_COLUMNS: width = min(max(cjk + 2, 14), MAX_WRAP_WIDTH)
         if header_name in NARROW_COLUMNS: width = min(max(cjk + 2, 8), MAX_PLAIN_WIDTH)
         else:
@@ -62,12 +58,9 @@ def _rebuild_stats(wb, header, platform_values):
     ws['A8'].font = Font(bold=True)
     row = 9
     for plat in platform_values: ws.cell(row=row, column=1).value = plat; ws.cell(row=row, column=2).value = f"=COUNTIF(repos!${L['platform']}:${L['platform']},A{row})"; row += 1
-    tag_head = row + 1
-    ws.cell(row=tag_head, column=1).value = '标签分类体系（在此维护清单，下拉与统计自动跟随）'
-    ws.cell(row=tag_head, column=1).font = Font(bold=True)
+    tag_head = row + 1; ws.cell(row=tag_head, column=1).value = '标签分类体系（在此维护清单，下拉与统计自动跟随）'; ws.cell(row=tag_head, column=1).font = Font(bold=True)
     for (i, tag) in enumerate(TAG_CATEGORIES): r = tag_head + 1 + i; ws.cell(row=r, column=1).value = tag; ws.cell(row=r, column=2).value = f"=COUNTIF(repos!${L['标签分类']}:${L['标签分类']},A{r})"
-    (ws.column_dimensions['A'].width, ws.column_dimensions['B'].width) = (46, 12)
-    return (tag_head + 1, tag_head + len(TAG_CATEGORIES))
+    (ws.column_dimensions['A'].width, ws.column_dimensions['B'].width) = (46, 12); return (tag_head + 1, tag_head + len(TAG_CATEGORIES))
 def _refresh_readme(wb):
     ws = wb['readme']
     if ws.max_row > 1: ws.delete_rows(2, ws.max_row - 1)
@@ -78,8 +71,7 @@ def _rebuild_total_row(ws):
     last = DATA_START_ROW - 1
     for r in range(DATA_START_ROW, ws.max_row + 1):
         if str(ws.cell(row=r, column=1).value or '').strip(): last = r
-    total = last + 1
-    ws.cell(row=total, column=1).value = '合计'
+    total = last + 1; ws.cell(row=total, column=1).value = '合计'
     for c in range(1, ws.max_column + 1): ws.cell(row=total, column=c).font = Font(bold=True)
 def _collect_values(ws):
     out = {}
@@ -88,14 +80,9 @@ def _collect_values(ws):
         if vals: out[col_name] = vals
     return out
 def _dropdown_source(wb, col_name, values, dd_state):
-    ws = wb['下拉源'] if '下拉源' in wb.sheetnames else wb.create_sheet('下拉源')
-    dd_state['idx'] += 1
-    letter = get_column_letter(dd_state['idx'])
-    ws.cell(row=1, column=dd_state['idx']).value = col_name
+    ws = wb['下拉源'] if '下拉源' in wb.sheetnames else wb.create_sheet('下拉源'); dd_state['idx'] += 1; letter = get_column_letter(dd_state['idx']); ws.cell(row=1, column=dd_state['idx']).value = col_name
     for (i, v) in enumerate(values, start=2): ws.cell(row=i, column=dd_state['idx']).value = v
-    name = f"DD{dd_state['idx']}"
-    wb.defined_names[name] = DefinedName(name, attr_text=f'下拉源!${letter}$2:${letter}${1 + len(values)}')
-    return name
+    name = f"DD{dd_state['idx']}"; wb.defined_names[name] = DefinedName(name, attr_text=f'下拉源!${letter}$2:${letter}${1 + len(values)}'); return name
 def _apply_column_dv(ws, col_name, values, wb, dd_state):
     letter = get_column_letter([c.value for c in ws[1]].index(col_name) + 1)
     inline = '"' + ','.join(values) + '"'
@@ -105,24 +92,18 @@ def _apply_column_dv(ws, col_name, values, wb, dd_state):
     ws.add_data_validation(dv)
 _SHEETS = ('repos', 'remotes', 'config', 'readme')
 def _apply_formatting(path, platform_values):
-    wb = load_workbook(path)
-    dd_state = {'idx': 0}
+    wb = load_workbook(path); dd_state = {'idx': 0}
     try:
         if '下拉源' in wb.sheetnames: wb.remove(wb['下拉源'])
         for n in [n for n in wb.defined_names if n.startswith('DD')]: del wb.defined_names[n]
-        repos = wb['repos']
-        header = [c.value for c in repos[1]]
-        (tag_start, tag_end) = _rebuild_stats(wb, header, platform_values)
-        _rebuild_total_row(repos)
+        repos = wb['repos']; header = [c.value for c in repos[1]]; (tag_start, tag_end) = _rebuild_stats(wb, header, platform_values); _rebuild_total_row(repos)
         for name in _SHEETS: _style_sheet(wb[name], [c.value for c in wb[name][1]], band=True); _tight_widths(wb[name])
         _refresh_readme(wb)
         for name in _SHEETS:
             ws = wb[name]
             for dv in list(ws.data_validations.dataValidation): ws.data_validations.dataValidation.remove(dv)
             ws.auto_filter.ref = f'A1:{get_column_letter(ws.max_column)}{ws.max_row}'
-        values_by_sheet = {n: _collect_values(wb[n]) for n in ('remotes', 'config', 'readme')}
-        repo_vals = _collect_values(repos)
-        (repo_vals['仓库属性'], repo_vals['标签分类']) = (VISIBILITY_VALUES, list(TAG_CATEGORIES))
+        values_by_sheet = {n: _collect_values(wb[n]) for n in ('remotes', 'config', 'readme')}; repo_vals = _collect_values(repos); (repo_vals['仓库属性'], repo_vals['标签分类']) = (VISIBILITY_VALUES, list(TAG_CATEGORIES))
         if platform_values: repo_vals['platform'] = platform_values
         for col_name in header:
             vals = repo_vals.get(col_name)
@@ -141,10 +122,7 @@ def _apply_formatting(path, platform_values):
             ref = wb[name].auto_filter.ref
             if not ref or not ref.startswith('A1:'): raise ValueError(f'{name}: AutoFilter ref 缺失或未自第 1 行起: {ref!r}')
             if not wb[name].auto_filter.ref: wb[name].auto_filter.ref = wb[name].dimensions
-        wb.defined_names['TagCategories'] = DefinedName('TagCategories', attr_text=f'统计!$A${tag_start}:$A${tag_end}')
-        wb.save(path)
-        _sanitize_dropdowns(path)
-        _verify_dropdowns(path)
+        wb.defined_names['TagCategories'] = DefinedName('TagCategories', attr_text=f'统计!$A${tag_start}:$A${tag_end}'); wb.save(path); _sanitize_dropdowns(path); _verify_dropdowns(path)
     finally:
         wb.close()
 def _sanitize_dropdowns(path):
@@ -153,10 +131,7 @@ def _sanitize_dropdowns(path):
         for item in zin.infolist():
             data = zin.read(item.filename)
             if re.match('xl/worksheets/sheet\\d+\\.xml$', item.filename):
-                xml = data.decode('utf-8')
-                xml = re.sub('\\s+showDropDown="[01]"', '', xml)
-                xml = re.sub('<extLst>(?:(?!</extLst>).)*x14:dataValidations(?:(?!</extLst>).)*</extLst>', '', xml, flags=re.DOTALL)
-                data = xml.encode('utf-8')
+                xml = data.decode('utf-8'); xml = re.sub('\\s+showDropDown="[01]"', '', xml); xml = re.sub('<extLst>(?:(?!</extLst>).)*x14:dataValidations(?:(?!</extLst>).)*</extLst>', '', xml, flags=re.DOTALL); data = xml.encode('utf-8')
             zout.writestr(item, data)
     tmp.replace(path)
 def _verify_dropdowns(path):
@@ -179,9 +154,7 @@ def _verify_dropdowns(path):
                     if re.fullmatch('[A-Z]+1', part) or re.search('[A-Z]+1:', part): raise ValueError(f'{name}: sqref 覆盖了第 1 行（表头）: {part}')
         missing = [n for n in (1, 2, 3, 4) if n not in autofilter_sheets]
         if missing: raise ValueError(f'expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}')
-        defined = set(re.findall('<definedName name="(DD\\d+)"', z.read('xl/workbook.xml').decode('utf-8')))
-        xml = z.read('xl/worksheets/sheet1.xml').decode('utf-8')
-        dvs = 0
+        defined = set(re.findall('<definedName name="(DD\\d+)"', z.read('xl/workbook.xml').decode('utf-8'))); xml = z.read('xl/worksheets/sheet1.xml').decode('utf-8'); dvs = 0
         for tag in re.finditer('<dataValidation\\b[^>]*>', xml):
             (t, ms) = (tag.group(0), re.search('sqref="([^"]+)"', tag.group(0)))
             if 'type="list"' not in t:
@@ -189,23 +162,17 @@ def _verify_dropdowns(path):
                 continue
             if not ms or not re.fullmatch('[A-Z]+2:[A-Z]+\\d+', ms.group(1).strip()): raise ValueError(f'repos sheet: list DV must cover data rows from row 2, got {t[:140]}')
             dvs += 1
-        f1s = [_html.unescape(m.group(1)) for m in re.finditer('<formula1>([^<]*)</formula1>', xml)]
-        f1s += [_html.unescape(m.group(1)) for m in re.finditer('formula1="([^"]*)"', xml)]
+        f1s = [_html.unescape(m.group(1)) for m in re.finditer('<formula1>([^<]*)</formula1>', xml)]; f1s += [_html.unescape(m.group(1)) for m in re.finditer('formula1="([^"]*)"', xml)]
         for f1 in f1s:
             if f1.startswith('"') and f1.endswith('"'):
                 if len(f1) > 255: raise ValueError(f'repos sheet: inline list >255 chars ({len(f1)})')
             if not re.fullmatch('DD\\d+', f1) or f1 not in defined: raise ValueError(f'repos sheet: bad formula1 {f1!r}')
         if dvs == 0: raise ValueError('repos sheet: no list data validations found')
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--xlsx', type=Path, default=DEFAULT_XLSX)
-    parser.add_argument('--normalize', action='store_true', help='rewrite formatting/dropdowns')
-    parser.add_argument('--export-json', nargs='?', const=str(DEFAULT_SNAPSHOT), default=None)
-    args = parser.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--xlsx', type=Path, default=DEFAULT_XLSX); parser.add_argument('--normalize', action='store_true', help='rewrite formatting/dropdowns'); parser.add_argument('--export-json', nargs='?', const=str(DEFAULT_SNAPSHOT), default=None); args = parser.parse_args()
     try: merged = gm.load_from_excel(args.xlsx)
     except (ValueError, RuntimeError) as exc: print(exc); return 1
     if args.normalize: _apply_formatting(args.xlsx, sorted(merged['remotes'])); print(f'normalized: {args.xlsx}')
     if args.export_json: gm.export_snapshot(merged, Path(args.export_json)); print(f'snapshot: {args.export_json}')
-    print(f"OK: {len(merged['repositories'])} repositories, {len(merged['remotes'])} platforms, owners={sorted(merged['owners'])}")
-    return 0
+    print(f"OK: {len(merged['repositories'])} repositories, {len(merged['remotes'])} platforms, owners={sorted(merged['owners'])}"); return 0
 if __name__ == '__main__': raise SystemExit(main())

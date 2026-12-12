@@ -1,8 +1,4 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ('common', 'generate', 'sync', 'build', 'consume')
-_TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ('common', 'generate', 'sync', 'build', 'consume'); _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
@@ -13,8 +9,7 @@ def parse_mirrors(text):
     for ln in text.splitlines():
         ln = ln.strip()
         if not ln or ln.startswith('#'): continue
-        parts = ln.split(None, 1)
-        out.append((parts[0], parts[1] if len(parts) > 1 else ''))
+        parts = ln.split(None, 1); out.append((parts[0], parts[1] if len(parts) > 1 else ''))
     return out
 def rewrite_image(mirror, image_ref):
     if not mirror: return image_ref
@@ -23,8 +18,7 @@ def rewrite_api(mirror, api_url):
     if not mirror: return api_url
     return api_url.replace('https://ghcr.io', 'https://' + mirror, 1)
 def build_display(pools_man):
-    group = pools_man.get('group', '')
-    rows = []
+    group = pools_man.get('group', ''); rows = []
     for r in pools_man.get('repos', []): purpose = r.get('purpose') or '（用途未登记）'; rows.append(('%s / %s / %s' % (group, r['name'], purpose), r['name'], bool(r.get('encrypted'))))
     return rows
 def parse_selection(spec, names, default_all=True):
@@ -59,24 +53,19 @@ def parse_listing(text):
         if name: out.append(name)
     return out
 def snapshot_group_listing(snapshot_path, group):
-    import json
-    from pathlib import Path as _Path
+    import json; from pathlib import Path as _Path
     try: data = json.loads(_Path(snapshot_path).read_text(encoding='utf-8'))
     except (OSError, ValueError): return []
     rows = []
     for r in data.get('repositories', []):
         if str(r.get('image') or '').strip() != group: continue
-        full = str(r.get('name') or '').strip()
-        pure = full.rsplit('/', 1)[-1]
+        full = str(r.get('name') or '').strip(); pure = full.rsplit('/', 1)[-1]
         if pure.endswith('.git'): pure = pure[:-4]
         if not pure: continue
-        purpose = str(r.get('purpose') or '').strip() or '（用途未登记）'
-        enc = '加密' if str(r.get('仓库属性', '')).strip() == 'private' else '明文'
-        rows.append('  - %s / %s / %s' % (pure, purpose, enc))
+        purpose = str(r.get('purpose') or '').strip() or '（用途未登记）'; enc = '加密' if str(r.get('仓库属性', '')).strip() == 'private' else '明文'; rows.append('  - %s / %s / %s' % (pure, purpose, enc))
     return rows
 def _snapshot_retired(snapshot_path):
-    import json
-    from pathlib import Path as _Path
+    import json; from pathlib import Path as _Path
     try: data = json.loads(_Path(snapshot_path).read_text(encoding='utf-8'))
     except (OSError, ValueError): data = {}
     retired = {str(x).strip() for x in (data.get('config') or {}).get('retired_images') or [] if str(x).strip()}
@@ -85,9 +74,7 @@ def _snapshot_retired(snapshot_path):
         except Exception: retired = {'smoke', 'ai', 'app', 'blog', 'devops'}
     return retired
 def snapshot_active_buckets(snapshot_path):
-    import json
-    from pathlib import Path as _Path
-    retired = _snapshot_retired(snapshot_path)
+    import json; from pathlib import Path as _Path; retired = _snapshot_retired(snapshot_path)
     try: data = json.loads(_Path(snapshot_path).read_text(encoding='utf-8'))
     except (OSError, ValueError): return ([], retired)
     buckets = {}
@@ -96,8 +83,7 @@ def snapshot_active_buckets(snapshot_path):
         if img and img not in retired: buckets[img] = buckets.get(img, 0) + 1
     return (sorted(buckets), retired)
 def load_pool_stats(stats_path):
-    import json
-    from pathlib import Path as _Path
+    import json; from pathlib import Path as _Path
     try: data = json.loads(_Path(stats_path).read_text(encoding='utf-8'))
     except (OSError, ValueError): return {}
     out = {}
@@ -105,13 +91,10 @@ def load_pool_stats(stats_path):
         if isinstance(v, dict) and isinstance(v.get('size_mb'), (int, float)): out[g] = float(v['size_mb'])
     return out
 def snapshot_group_menu(snapshot_path, stats_path=None):
-    import json
-    from pathlib import Path as _Path
-    retired = _snapshot_retired(snapshot_path)
+    import json; from pathlib import Path as _Path; retired = _snapshot_retired(snapshot_path)
     try: data = json.loads(_Path(snapshot_path).read_text(encoding='utf-8'))
     except (OSError, ValueError): return {}
-    stats = load_pool_stats(stats_path) if stats_path else {}
-    buckets = {}
+    stats = load_pool_stats(stats_path) if stats_path else {}; buckets = {}
     for r in data.get('repositories', []):
         img = str(r.get('image') or '').strip()
         if img: buckets[img] = buckets.get(img, 0) + 1
@@ -119,8 +102,7 @@ def snapshot_group_menu(snapshot_path, stats_path=None):
     for r in data.get('repositories', []):
         g = str(r.get('image') or '').strip()
         if not g or g in retired: continue
-        private = str(r.get('仓库属性', '')).strip() == 'private'
-        item = menu.setdefault(g, {'repos': 0, 'size_mb': stats.get(g, 0.0) if isinstance(stats.get(g), (int, float)) else 0.0, 'private': 0, 'image_ref': '', 'visibility': 'unknown'})
+        private = str(r.get('仓库属性', '')).strip() == 'private'; item = menu.setdefault(g, {'repos': 0, 'size_mb': stats.get(g, 0.0) if isinstance(stats.get(g), (int, float)) else 0.0, 'private': 0, 'image_ref': '', 'visibility': 'unknown'})
         try: from pool_config import IMAGE_REPO as _irepo
         except Exception: _irepo = 'ghcr.io/zeek/manifests'
         if isinstance(stats.get(g), dict): item['image_ref'] = stats[g].get('image_ref') or '%s:%s' % (_irepo, g); item['visibility'] = stats[g].get('visibility', 'unknown')

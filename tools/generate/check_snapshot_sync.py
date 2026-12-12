@@ -8,42 +8,27 @@ _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-import argparse
-import json
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT; import argparse; import json; import subprocess; import sys; import tempfile; from pathlib import Path
 def _names(data):
     return sorted(r["name"] for r in data["repositories"])
 def _digest(data):
     return data.get("source_digest")
 def retired_gate(snap):
     try:
-        from pool_config import retired_images as _retired
-        retired = set(_retired())
+        from pool_config import retired_images as _retired; retired = set(_retired())
     except Exception:
         retired = {"smoke", "ai", "app", "blog", "devops"}
     try:
-        from pool_config import groups as _groups
-        listed = set(_groups())
+        from pool_config import groups as _groups; listed = set(_groups())
     except Exception:
         listed = set()
-    used_images = {str(r.get("image") or "").strip() for r in snap.get("repositories", [])} - {""}
-    violations = sorted((used_images & retired) | (listed & retired))
+    used_images = {str(r.get("image") or "").strip() for r in snap.get("repositories", [])} - {""}; violations = sorted((used_images & retired) | (listed & retired))
     if violations:
-        print("FAIL 退役名泄漏到可选组/分桶清单：%s（retired_images=%s）" % (violations, sorted(retired)))
-        return violations
-    print("OK 退役名门禁通过（retired=%s 不在可选组/分桶）" % sorted(retired))
-    return []
+        print("FAIL 退役名泄漏到可选组/分桶清单：%s（retired_images=%s）" % (violations, sorted(retired))); return violations
+    print("OK 退役名门禁通过（retired=%s 不在可选组/分桶）" % sorted(retired)); return []
 def main(argv=None):
     from pool_config import SNAPSHOT as _SNAPSHOT  # D2：路径以 config.yaml 为权威源
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--snapshot", default=_SNAPSHOT)
-    args = ap.parse_args(argv)
-    root = _ROOT
-    snap = json.loads((root / args.snapshot).read_text(encoding="utf-8"))
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0]); ap.add_argument("--snapshot", default=_SNAPSHOT); args = ap.parse_args(argv); root = _ROOT; snap = json.loads((root / args.snapshot).read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "workbook-now.json"
         subprocess.run(
@@ -54,17 +39,14 @@ def main(argv=None):
     dsnap, dnow = _digest(snap), _digest(now)
     if dsnap and dnow:
         if dsnap != dnow:
-            print("FAIL 快照 source_digest 与工作簿漂移：快照 %s / 工作簿 %s" % (dsnap, dnow))
-            return 1
+            print("FAIL 快照 source_digest 与工作簿漂移：快照 %s / 工作簿 %s" % (dsnap, dnow)); return 1
         print("OK 快照 source_digest 一致（%s，%d 条）" % (dsnap, len(snap["repositories"])))
         if retired_gate(snap):
             return 5
         return 0
     a, b = _names(snap), _names(now)
     if len(a) != len(b) or a != b:
-        print("FAIL 快照与工作簿漂移：快照 %d 条 / 工作簿 %d 条" % (len(a), len(b)))
-        only_snap = sorted(set(a) - set(b))
-        only_now = sorted(set(b) - set(a))
+        print("FAIL 快照与工作簿漂移：快照 %d 条 / 工作簿 %d 条" % (len(a), len(b))); only_snap = sorted(set(a) - set(b)); only_now = sorted(set(b) - set(a))
         if only_snap:
             print("  仅快照残留：%s" % only_snap)
         if only_now:

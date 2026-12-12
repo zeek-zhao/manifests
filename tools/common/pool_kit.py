@@ -1,13 +1,8 @@
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ("common", "generate", "sync", "build", "consume")
-_TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
+import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ("common", "generate", "sync", "build", "consume"); _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-import pool_config
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT; import pool_config
 HEADER = """manifests 离线消费套件（plan → apply → verify 一键还原）
 ======================================================
 前提：python3.10+（纯标准库）；还原私有仓库需 JWE 私钥（管理员离线分发）。
@@ -53,15 +48,9 @@ def render_readme(groups, date_tag=""):
     lines = ["  组镜像（%s）      仓库数   private" % pool_config.IMAGE_REPO,
              "  " + "-" * 58]
     for g in sorted(groups):
-        info = groups[g]
-        lines.append("  manifests:%-14s %3d 个仓库（含 %d 个 private）" % (g, info["repos"], info.get("private", 0)))
-        lines.append("  manifests:%-14s （历史日期 tag：%s-<YYYYMMDD>）" % (g + "-meta", g))
-    lines.append("")
-    lines.append("")
-    lines.append("  共 %d 个镜像桶（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
+        info = groups[g]; lines.append("  manifests:%-14s %3d 个仓库（含 %d 个 private）" % (g, info["repos"], info.get("private", 0))); lines.append("  manifests:%-14s （历史日期 tag：%s-<YYYYMMDD>）" % (g + "-meta", g))
+    lines.append(""); lines.append(""); lines.append("  共 %d 个镜像桶（+ 对应 -meta 载荷镜像与 :kit 本套件）。" % len(groups))
     lines.append("  每组/每仓镜像均为全量 mirror（D8 不浅克隆）；单仓 >%dGB 构建即报错 rc=10，"
                  "需在 Excel image 列人工指定 big-<仓名> 例外桶（B20/R08）。"
                  % int(pool_config.REPO_MAX_GB))
-    lines.append("  各组内包含哪些仓库：还原或落位后见 pools-manifest.json；")
-    lines.append("  或离线查询 mirror-manifest.txt（pool_mirror 落位时生成）。")
-    return HEADER.format(manifest_section="\n".join(lines), image_repo=pool_config.IMAGE_REPO)
+    lines.append("  各组内包含哪些仓库：还原或落位后见 pools-manifest.json；"); lines.append("  或离线查询 mirror-manifest.txt（pool_mirror 落位时生成）。"); return HEADER.format(manifest_section="\n".join(lines), image_repo=pool_config.IMAGE_REPO)

@@ -1,22 +1,8 @@
 # -*- coding: utf-8 -*-
-'mirror_place.py - 七件事-⑦：mirror 日常使用与增量同步（幂等放置）'
-from __future__ import annotations
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ('common', 'generate', 'sync', 'build', 'consume')
-_TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
+'mirror_place.py - 七件事-⑦：mirror 日常使用与增量同步（幂等放置）'; from __future__ import annotations; import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ('common', 'generate', 'sync', 'build', 'consume'); _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
-_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
-import argparse
-import hashlib
-import json
-import os
-import shutil
-import subprocess
-import sys
-from pathlib import Path
+_ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT; import argparse; import hashlib; import json; import os; import shutil; import subprocess; import sys; from pathlib import Path
 def _snapshot(root: Path) -> dict:
     if root.is_file(): st = root.stat(); return {root.name: [st.st_size, st.st_mtime_ns]}
     out = {}
@@ -32,8 +18,7 @@ def _match_subset(name: str, subset: str) -> bool:
 def cmd_place(a: argparse.Namespace) -> int:
     (src, dst) = (Path(a.frm).resolve(), Path(a.to).resolve())
     if not src.is_dir(): print(f'错误：来源不存在 {src}', file=sys.stderr); return 2
-    dst.mkdir(parents=True, exist_ok=True)
-    (placed, skipped) = ([], [])
+    dst.mkdir(parents=True, exist_ok=True); (placed, skipped) = ([], [])
     for entry in sorted(src.iterdir()):
         if not _match_subset(entry.name, a.subset): continue
         target = dst / entry.name
@@ -42,36 +27,29 @@ def cmd_place(a: argparse.Namespace) -> int:
         else:
             shutil.copy2(entry, target)
         placed.append(entry.name)
-    print(f'place: 放置 {len(placed)} {placed}；已存在跳过(不覆盖) {len(skipped)} {skipped}')
-    baseline = {}
+    print(f'place: 放置 {len(placed)} {placed}；已存在跳过(不覆盖) {len(skipped)} {skipped}'); baseline = {}
     for name in placed + skipped:
         d = dst / name
         if d.is_dir(): baseline[name] = _snapshot(d)
         if d.is_file(): st = d.stat(); baseline[name] = {str(d.relative_to(dst)): [st.st_size, st.st_mtime_ns]}
-    Path(a.root or dst).mkdir(parents=True, exist_ok=True)
-    (dst / '.mirror-place-baseline.json').write_text(json.dumps(baseline, ensure_ascii=False), encoding='utf-8')
-    return 0
+    Path(a.root or dst).mkdir(parents=True, exist_ok=True); (dst / '.mirror-place-baseline.json').write_text(json.dumps(baseline, ensure_ascii=False), encoding='utf-8'); return 0
 def cmd_assert(a: argparse.Namespace) -> int:
-    root = Path(a.root).resolve()
-    baseline_path = root / '.mirror-place-baseline.json'
+    root = Path(a.root).resolve(); baseline_path = root / '.mirror-place-baseline.json'
     if not baseline_path.is_file(): print('错误：无基线文件，先运行 place', file=sys.stderr); return 2
-    baseline = json.loads(baseline_path.read_text(encoding='utf-8'))
-    dirty = []
+    baseline = json.loads(baseline_path.read_text(encoding='utf-8')); dirty = []
     for (name, snap) in baseline.items():
         d = root / name
         if not d.exists(): dirty.append(name); continue
         if _snapshot(d) != snap: dirty.append(name)
     if dirty: print(f'FAIL 覆盖检测：被改动目录 {dirty}'); return 1
-    print(f'PASS 幂等放置：{len(baseline)} 个目录均未被覆盖')
-    return 0
+    print(f'PASS 幂等放置：{len(baseline)} 个目录均未被覆盖'); return 0
 def cmd_sync_upstream(a: argparse.Namespace) -> int:
     root = Path(a.root).resolve()
     if not (root / '.repo').is_dir(): print(f'错误：{root} 不是 repo 工作区（缺 .repo/）', file=sys.stderr); return 2
     if a.online_optional: rc = subprocess.run(['repo', 'sync', '-c', '-j4'], cwd=root).returncode; print(f'sync-upstream: repo sync rc={rc}（离线容忍）'); return 0
     return subprocess.run(['repo', 'sync', '-c', '-j4'], cwd=root).returncode
 def cmd_refresh(a: argparse.Namespace) -> int:
-    print('refresh: 请使用 pool_mirror.py --mirror-dir %s --fresh 增量刷新 mirror 本体' % a.mirror_dir)
-    return subprocess.run([sys.executable, str(_HERE / 'pool_mirror.py'), '--mirror-dir', a.mirror_dir, '--fresh']).returncode
+    print('refresh: 请使用 pool_mirror.py --mirror-dir %s --fresh 增量刷新 mirror 本体' % a.mirror_dir); return subprocess.run([sys.executable, str(_HERE / 'pool_mirror.py'), '--mirror-dir', a.mirror_dir, '--fresh']).returncode
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
