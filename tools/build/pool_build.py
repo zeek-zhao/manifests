@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """pool_build.py — 组镜像池构建编排（阶段：fetch/build/encrypt/push/meta；红线：private 层必须 imgcrypt 加密才可推公开镜像，明文层不 push/不出构建机/不进缓存）。"""
-# --- 分层裸名 import 兼容（仓库多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
@@ -14,7 +13,6 @@ import argparse, base64, hashlib, json, os, re, shutil, subprocess, sys, tempfil
 import urllib.error, urllib.parse, urllib.request
 from collections import defaultdict
 from pathlib import Path
-
 from pool_registry import PoolError as _PoolError
 from pool_registry import (pure_name, is_big_image, assert_repo_within_limit,  # noqa: F401
                            assert_big_bucket, RepoLimitError, validate_pools_manifest)
@@ -23,7 +21,6 @@ from pool_config import (GHCR_BASE, IMAGE_REPO, OWNER, BUILD_CTX,
                          lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name,
                          IMAGE_SPLIT_GB, REPO_MAX_GB)
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json
-
 def sh(cmd, env=None, cwd=None, capture=False):
     e = dict(os.environ)
     if env:
@@ -35,18 +32,15 @@ def sh(cmd, env=None, cwd=None, capture=False):
     if r.returncode != 0:
         raise RuntimeError("命令失败(%d): %s" % (r.returncode, " ".join(cmd)))
     return (r.stdout or "").strip() if capture else ""
-
 def gh_pat():
     tok = cred_ghcr_token()
     if not tok:
         raise RuntimeError("环境变量 %s 未设置（凭据只走环境变量）" % cred_ghcr_env_name())
     return tok
-
 def host_of(platform):
     return {"github": "github.com", "gitee": "gitee.com", "gitlab": "gitlab.com",
             "yoctoproject": "yoctoproject.org/git", "github_https": "github.com",
             }.get(str(platform or "github").lower(), "github.com")
-
 def repo_url(entry):
     host = host_of(entry.get("platform"))
     raw = str(entry.get("origin") or entry.get("name") or "").strip("/")
@@ -55,14 +49,12 @@ def repo_url(entry):
     if not raw.endswith(".git"):
         raw += ".git"
     return "https://%s/%s" % (host, raw), raw
-
 def clone_url_with_auth(url, platform, tok):
     if not tok:
         return url
     if host_of(platform) == "github.com":
         return url.replace("https://", "https://x-access-token:%s@" % tok)
     return url
-
 def load_group(snapshot_path, group):
     data = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
     pools = []
@@ -84,7 +76,6 @@ def load_group(snapshot_path, group):
             "groups": list(r.get("groups") or []),
             "linkfiles": list(r.get("linkfiles") or []),
         })
-    # F-58：组内 pure_name 重名带 owner 消歧（分隔符 __，全链假设 name 无斜杠）
     _dup = defaultdict(int)
     for it in pools:
         _dup[it["name"]] += 1
@@ -96,7 +87,6 @@ def load_group(snapshot_path, group):
             if _o:
                 it["name"] = _o.replace("/", "__")
     return pools, []
-
 def _entry_from_row(r, image):
     return {
         "name": pure_name(r),
@@ -111,7 +101,6 @@ def _entry_from_row(r, image):
         "groups": list(r.get("groups") or []),
         "linkfiles": list(r.get("linkfiles") or []),
     }
-
 def load_image(snapshot_path, image):
     data = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
     entries, dup_paths, seen = [], defaultdict(list), set()
@@ -136,7 +125,6 @@ def load_image(snapshot_path, image):
     for e in entries:
         e["dup_paths"] = dup_paths.get(e["origin"], [])
     return entries, dict(dup_paths)
-
 def detect_submodules(bare_dir):
     try:
         r = subprocess.run(["git", "-C", str(bare_dir), "show", "HEAD:.gitmodules"],
@@ -146,30 +134,25 @@ def detect_submodules(bare_dir):
         return re.findall(r"^\s*path\s*=\s*(.+?)\s*$", r.stdout.decode(errors="replace"), re.M)
     except (OSError, ValueError):
         return []
-
 def bucket_content_key(entries):
     parts = []
     for e in sorted(entries, key=lambda x: x.get("origin", "")):
         head = e.get("head") or ("branch:" + str(e.get("branch") or ""))
         parts.append("%s@%s" % (e.get("origin", ""), head))
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
-
 def should_skip_bucket(prev_key, cur_key):
     return bool(prev_key) and prev_key == cur_key
-
 def _du_mb(path):
     try:
         out = sh(["du", "-sm", str(path)], capture=True).strip().split()
         return float(out[0]) if out else 0.0
     except (OSError, ValueError, RuntimeError):
         return 0.0
-
 def _head_of(bare, name):
     head = sh(["git", "-C", str(bare), "rev-parse", "HEAD"], capture=True).strip()
     if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
         raise RuntimeError("rev-parse HEAD 异常（%s）: %r——分支解析或克隆不完整" % (name, head))
     return head
-
 def _pick_branch(bare, branch):
     out = sh(["git", "-C", str(bare), "for-each-ref",
               "--format=%(refname:short)", "refs/heads/"], capture=True)
@@ -181,7 +164,6 @@ def _pick_branch(bare, branch):
     if "master" in heads:
         return "master"
     return heads[0] if heads else branch
-
 def stage_fetch(args, entries):
     ctx = Path(args.ctx) / args.group
     tars = ctx / "pools" / args.group
@@ -194,15 +176,11 @@ def stage_fetch(args, entries):
         try:
             bare = work / "r.git"
             auth = clone_url_with_auth(url, ent.get("platform"), tok)
-            # GIT_LFS_SKIP_SMUDGE：LFS 指针随池分发；禁用 filter.lfs.*（runner 预装
-            # git-lfs 时 filter-process 会因上游 LFS 404 炸 clone）；HTTP/1.1 防 H2 断流；
-            # 显式 refspec 只拉 heads+tags（PR ref 剥离）；全量克隆（D8 禁浅仓）。
             branch = ent.get("branch") or "main"
             err = None
             for attempt in range(3):
                 cmds = [
                     ["git", "-c", "http.version=HTTP/1.1", "init", "--bare", "--quiet", str(bare)],
-                    # F-64：关 git 后台维护（auto-maintenance 写 objects → 确定性 tar 报竞态）
                     ["git", "-C", str(bare), "config", "gc.auto", "0"],
                     ["git", "-C", str(bare), "config", "maintenance.auto", "false"],
                     ["git", "-C", str(bare),
@@ -254,8 +232,6 @@ def stage_fetch(args, entries):
                                             "检出后需另行处理" % (ent["name"], ", ".join(subs)))
                 print("  警告[E12 子模块]: %s" % ent["submodule_warning"])
             ent["head"] = head
-            # 产物 = mirror bare 本体（M15，消费侧可 file:// 直指）；B1.3/E10 确定性打包；
-            # F-64：tar 读竞态重试 3 次（间隔 2s）。
             tmp = tars / ("%s.tar.tmp" % ent["name"])
             final = tars / ("%s.tar" % ent["name"])
             tar_rc = 1
@@ -289,13 +265,11 @@ def stage_fetch(args, entries):
     if leftovers:
         raise RuntimeError("原子性审计失败：clone 目录残留 %s" % leftovers)
     return heads, skipped, fetched
-
 def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
     man = {
         "group": group,
         "image": image,
         "format": "git-mirror",
-        # B12/P0-2：has_encrypted = any(encrypted)，meta tag 唯一判据，与消费侧同口径
         "has_encrypted": any(bool(e.get("encrypted")) for e in entries),
         "jwe_recipient": str(jwe_recipient),
         "lfs_policy": "LFS 指针随池分发，大文件内容不含（与普通 clone 语义一致；GIT_LFS_SKIP_SMUDGE=1）",
@@ -324,7 +298,6 @@ def build_pools_manifest(group, image, entries, skipped, jwe_recipient):
     if errs:
         raise RuntimeError("pools-manifest 校验失败：%s" % "; ".join(errs))
     return man
-
 def stage_build(args, entries, image):
     ctx = Path(args.ctx) / args.group
     for ent in entries:
@@ -336,7 +309,6 @@ def stage_build(args, entries, image):
                                     Path(args.jwe_pub).resolve())
     (ctx / "pools-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    # D9/B1.6：不生成/打包 locked.xml——一律跟随分支最新
     lines = ["FROM scratch"]
     for ent in entries:
         lines.append("COPY pools/%s/%s.tar pools/%s/" % (args.group, ent["name"], args.group))
@@ -344,17 +316,14 @@ def stage_build(args, entries, image):
     (ctx / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
     sh(["docker", "build", "--provenance=false", "--sbom=false", "-t", image, str(ctx)])
     return manifest
-
 def ctr_enc(args, sub, capture=False):
     env = {"CONTAINERD_ADDRESS": args.address}
     return sh([args.ctr_enc, "-a", args.address, "--namespace", "pool"] + sub, env=env, capture=capture)
-
 def _plain_ctr(args, sub, capture=False):
     plain = os.environ.get("POOL_CTR_BIN")
     if plain:
         return sh([plain, "-a", args.address, "--namespace", "pool"] + sub, capture=capture)
     return ctr_enc(args, sub, capture=capture)
-
 def stage_encrypt(args, entries, image):
     ctx = Path(args.ctx) / args.group
     img_tar = ctx / "image.tar"  # 明文 tar 只在构建机 ctx 内（红线 2）
@@ -371,7 +340,6 @@ def stage_encrypt(args, entries, image):
         json.dumps(man, ensure_ascii=False, indent=2), encoding="utf-8")
     print(info)
     return info
-
 def redline_check(layerinfo_text, manifest):
     rows = {}
     for line in layerinfo_text.splitlines():
@@ -385,7 +353,6 @@ def redline_check(layerinfo_text, manifest):
            if m["encrypted"] and len(rows.get(m["layer_index"], [])) < 6]
     if bad:
         raise RuntimeError("红线拦截：private 层未加密 %s，禁止推送公开镜像" % bad)
-
 def _repunch_tag(args, image_ref, tok, want_digest=None):
     repo = _manifest_repo_path()  # D4：恒发 owner/manifests，rsplit 解析会丢仓段
     tag = image_ref.rsplit(":", 1)[1]
@@ -396,7 +363,6 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
         "application/vnd.oci.image.manifest.v1+json",
         "application/vnd.docker.distribution.manifest.list.v2+json",
         "application/vnd.oci.image.index.v1+json"])
-    # F-70 期望 digest 多级锚定：①push 输出 digest 行 ②images ls 的 ref@digest 行
     want = want_digest
     if not (want or "").startswith("sha256:"):
         try:
@@ -413,14 +379,11 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
                 break
     if not (want or "").startswith("sha256:"):
         raise RuntimeError("F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）")
-
     def _get_digest():
-        # F-72/F-73：GET 复核（HEAD/packages API 有缓存假绿；GET 也仅作复核不作跳过依据）
         with urllib.request.urlopen(urllib.request.Request(
                 base, headers={"Authorization": "Bearer %s" % reg_tok, "Accept": accept},
                 method="GET"), timeout=30) as resp:
             return resp.headers.get("Docker-Content-Digest") or ""
-
     raw = ctr_enc(args, ["content", "get", want], capture=True)
     if not raw:
         raise RuntimeError("F-67 补绑失败：content get %s 为空" % want)
@@ -428,7 +391,6 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
     body_json = json.loads(raw_bytes) or {}
     media = body_json.get("mediaType")
     if not media:
-        # F-77：OCI manifest/index 合法省略 mediaType（由 Content-Type 承载），不可盲 fallback
         if "manifests" in body_json:
             media = "application/vnd.oci.image.index.v1+json"
         elif any(str(l.get("mediaType", "")).startswith("application/vnd.oci.")
@@ -445,7 +407,6 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
             if resp.status not in (200, 201):
                 raise RuntimeError("F-73 补绑失败：PUT %s → HTTP %s" % (tag, resp.status))
     except urllib.error.HTTPError as e:
-        # F-77：4xx 必须带出 ghcr 错误体（MANIFEST_BLOB_UNKNOWN 等）
         body = ""
         try:
             body = e.read().decode(errors="replace")[:300]
@@ -458,14 +419,12 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
         raise RuntimeError("F-73 补绑复核失败：PUT 后 registry=%s 期望=%s（tag=%s）"
                            % (got[:26], want[:26], tag))
     return "repunched"
-
 def _plain_ctr_cmd(args):
     plain = os.environ.get("POOL_CTR_BIN")
     if plain:
         return [plain, "-a", args.address, "--namespace", "pool"]
     return [os.environ.get("POOL_CTRENC_BIN", "ctr-enc"), "-a", args.address,
             "--namespace", "pool"]
-
 def _repunch_raw(args, image_ref):
     ref_tag = image_ref.rsplit("/", 1)[-1]
     ls = _plain_ctr(args, ["images", "ls", "name==%s" % image_ref], capture=True)
@@ -476,7 +435,6 @@ def _repunch_raw(args, image_ref):
     if not raw:
         raise RuntimeError("F-80n content get manifest 为空（%s）" % ref_tag)
     return raw
-
 def _blob_backfill(args, tok, repo_path, ref):
     reg_tok = _ghcr_api_token(tok, repo_path)
     base = GHCR_BASE + "/v2/%s" % repo_path
@@ -540,7 +498,6 @@ def _blob_backfill(args, tok, repo_path, ref):
           % (ref.rsplit("/", 1)[-1], len(objs), missing), flush=True)
     if missing:
         print("WARN F-80n：检测到 ctr-enc push 静默丢 blob %d 个（已回填）" % missing, flush=True)
-
 def _docker_pull_verify(tok, repo_path, tag):
     full_ref = "ghcr.io/%s:%s" % (repo_path, tag.rsplit(":", 1)[-1])
     login = subprocess.run(
@@ -554,7 +511,6 @@ def _docker_pull_verify(tok, repo_path, tag):
         raise RuntimeError("F-73 pull 终验失败 %s：%s" % (
             full_ref, (p.stderr or p.stdout or b"").decode(errors="replace")[-200:]))
     print("PULL_VERIFY %s OK" % full_ref)
-
 def stage_push(args, image, stable=None):
     info = ctr_enc(args, ["images", "layerinfo", "--platform", "linux/amd64", image], capture=True)
     print("--- layerinfo（红线审计）---\n%s" % (info or "(空)"), flush=True)
@@ -566,7 +522,6 @@ def stage_push(args, image, stable=None):
                               "--user", OWNER + ":%s" % tok, image], capture=True)
     tail = (push_out or "").strip().splitlines()[-3:]
     print("PUSH_TAIL %s" % " | ".join(tail))
-    # digest 行：docker 打 digest: 行，fork 打 manifest sha256:xxx: done
     m = (re.search(r"digest:\s*(sha256:[0-9a-f]{64})", push_out or "")
          or re.search(r"\bmanifest\s+(sha256:[0-9a-f]{64})", push_out or ""))
     want = m.group(1) if m else None
@@ -583,7 +538,6 @@ def stage_push(args, image, stable=None):
     _docker_pull_verify(tok, repo_path, image.rsplit(":", 1)[1])
     if stable:
         _docker_pull_verify(tok, repo_path, stable)
-    # v2 方案 B：构建期采集压缩体积（config+layers）→ SIZE_OK 行供 CI 落 pool-stats.json
     try:
         reg_tok = _ghcr_api_token(tok, repo_path)
         size_b = manifest_size(reg_tok, repo_path, image.rsplit(":", 1)[1])
@@ -591,7 +545,6 @@ def stage_push(args, image, stable=None):
     except Exception as e:  # 体积采集失败不阻断发布（菜单显示「未知」兜底）
         print("SIZE_SKIP %s：%s" % (args.group, e), flush=True)
     print("PUSH_OK %s" % image)
-
 def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
     if ":" not in image.rsplit("/", 1)[-1]:
         raise RuntimeError("image 必须带 tag：%s" % image)
@@ -609,8 +562,6 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
         raise RuntimeError("ghcr manifest 中未见加密层（annotations 缺失）")
     for l in jwe_layers:
         out = payloads / ("%s.bin" % l["digest"].split(":")[1][:12])
-        # genpayload 依赖 imgcrypt/typeurl 包：go run 模块解析基于 CWD，
-        # 必须在含 go.mod 的 imgcrypt 源码树内执行（GENPAYLOAD_DIR=树根）
         gen_dir = os.environ.get("GENPAYLOAD_DIR")
         if gen_dir:
             go_file, go_cwd = str(Path(gen_dir) / "genpayload_ci.go"), gen_dir
@@ -633,11 +584,7 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
         sh(["docker", "tag", meta_image, meta_stable])
         sh(["docker", "push", meta_stable])
     print("META_OK %s（payloads=%d）" % (meta_image, len(jwe_layers)))
-
-# ---- M17 单一 manifests 镜像与「类型+日期」双 tag ------------------------
-
 DEFAULT_TAG = time.strftime("%Y%m%d-%H%M")  # 分钟级（v2：keep=3）
-
 def tags_for(group, date_tag):
     base = IMAGE_REPO
     return {
@@ -646,13 +593,11 @@ def tags_for(group, date_tag):
         "meta_date": "%s:%s-meta-%s" % (base, group, date_tag),
         "meta_stable": "%s:%s-meta" % (base, group),
     }
-
 def resolve_refs(refs, tag):
     if str(tag).startswith("ci"):
         print("B21/R06：ci 临时 tag %s——跳过固定 tag 同步（pool_stable/meta_stable 不覆盖）" % tag)
         return dict(refs, pool_stable=None, meta_stable=None)
     return refs
-
 def tags_to_prune(all_tags, group, keep=3):
     rx_new = re.compile(r"^(%s)(-meta)?-(\d{8}-\d{4})$" % re.escape(group))
     rx_old = re.compile(r"^(%s)(-meta)?-(\d{8})$" % re.escape(group))
@@ -662,7 +607,6 @@ def tags_to_prune(all_tags, group, keep=3):
     return sorted(t for t in all_tags
                   if (m := rx_new.match(t)) and m.group(3) in stale
                   or rx_old.match(t))
-
 def manifest_size(tok, repo_path, ref):
     man = _http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok)
     total = 0
@@ -679,16 +623,13 @@ def manifest_size(tok, repo_path, ref):
         if man.get("config", {}).get("size"):
             total += man["config"]["size"]
     return total
-
 def sync_stable(ctr_enc_fn, image, stable, user=None):
     ctr_enc_fn(None, ["images", "tag", image, stable])
     push_cmd = ["images", "push", "--platform", "linux/amd64"]
     if user:
         push_cmd += ["--user", user]
     ctr_enc_fn(None, push_cmd + [stable])
-
 STAGES = ["fetch", "build", "encrypt", "push", "meta"]
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--group", default=None)
@@ -709,7 +650,6 @@ def main(argv=None):
         entries, _dup_paths = load_image(args.snapshot, args.image)
     else:
         entries, _ = load_group(args.snapshot, args.group)
-    # B20/R08：不再自动拆桶（D7 退役）——桶超阈值仅告警；big-* 例外桶只允许 1 仓
     assert_big_bucket(dim, entries)
     if not entries and args.stage in ("all", "fetch", "build"):
         raise RuntimeError("%s %s 无条目" % ("image" if args.image else "组", dim))
@@ -723,9 +663,9 @@ def main(argv=None):
         if s == "fetch":
             heads, skipped, fetched = stage_fetch(args, entries)
             entries = fetched  # 降级跳过的仓不进后续阶段
-            # B20/R08：桶体积实测告警（仅告警，不阻断、不自动拆桶）
             _total_mb = sum(float(e.get("size_mb") or 0) for e in entries)
             if _total_mb > IMAGE_SPLIT_GB * 1024:
+            # B20/R08：桶体积实测告警（仅告警，不阻断、不自动拆桶）
                 print("  警告[B20/R08] 桶 %s 实测 %.2fGB 超过告警阈值 %.0fGB——"
                       "构建继续；如需拆桶请在 Excel image 列人工指定"
                       % (dim, _total_mb / 1024.0, IMAGE_SPLIT_GB), file=sys.stderr)
@@ -739,7 +679,6 @@ def main(argv=None):
         elif s == "push":
             stage_push(args, image, refs["pool_stable"])
         elif s == "meta":
-            # B12/P0-2：has_encrypted 唯一判据（从清单读，杜绝第二套口径；缺失按 entries 兜底）
             _pm_path = Path(args.ctx) / args.group / "pools-manifest.json"
             if _pm_path.is_file():
                 _has_enc = bool(json.loads(_pm_path.read_text(encoding="utf-8")).get("has_encrypted"))
@@ -750,12 +689,8 @@ def main(argv=None):
             else:
                 print("META_SKIP %s：纯明文组（has_encrypted=false，零 private 仓）无 payload 可分发，不产 -meta tag" % args.group)
     print("POOL_BUILD_DONE %s" % ",".join(stages))
-
-# ---- M18 ghcr 日期 tag 自动清理 ------------------------
-
 def _manifest_repo_path():
     return IMAGE_REPO.split("/", 1)[1]
-
 def _ghcr_api_token(pat, repo):
     basic = base64.b64encode((OWNER + ":%s" % pat).encode()).decode()
     req = urllib.request.Request(
@@ -763,12 +698,10 @@ def _ghcr_api_token(pat, repo):
         headers={"Authorization": "Basic %s" % basic})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)["token"]
-
 def inject_purpose(entry, purpose):
     entry = dict(entry)
     entry["purpose"] = purpose or ""
     return entry
-
 def extra_stale_tags(all_tags, keep=3):
     buckets = {}
     for t in all_tags:
@@ -783,7 +716,6 @@ def extra_stale_tags(all_tags, keep=3):
         for v in sorted(vers)[:max(len(vers) - keep, 0)]:
             stale.append("%s-%s" % (stem, v))
     return stale
-
 def prune_stale_tags(group, keep=3, pat=None, repo=None):
     repo = repo or _manifest_repo_path()
     tok = _ghcr_api_token(pat or gh_pat(), repo)
@@ -818,7 +750,6 @@ def prune_stale_tags(group, keep=3, pat=None, repo=None):
             print("PRUNE_SKIP %s：%s" % (tag, exc))
     print("PRUNE_OK %s：删除 %d 个过期 tag" % (group, len(deleted)))
     return deleted
-
 def cleanup_after_build(group, keep=3):
     prune_stale_tags(group, keep=keep)
     import json as _json
@@ -830,7 +761,6 @@ def cleanup_after_build(group, keep=3):
                       headers={"Authorization": "Bearer " + tok})
     tags = _json.loads(_rq.urlopen(req).read().decode()).get("tags", [])
     print("EXTRA_PRUNE", extra_stale_tags(tags, keep=keep))
-
 def _classify_history(versions, keep=3):
     dated_re = re.compile(r"^([a-z]+)-(meta-)?(\d{8})$")
     protected, stray, by_group = [], [], {}
@@ -858,7 +788,6 @@ def _classify_history(versions, keep=3):
     for tags, v in stray:
         plan.append(("stray:%s" % ",".join(tags), v["id"]))
     return plan, len(protected)
-
 def cleanup_history(keep=3, dry_run=True, token=None):
     import urllib.error
     tok = (token or cred_ghcr_token() or "").strip()
@@ -901,12 +830,10 @@ def cleanup_history(keep=3, dry_run=True, token=None):
     for desc, vid, code in failed[:10]:
         print("  失败: %s (id=%d) HTTP %d" % (desc, vid, code))
     return plan
-
 if __name__ == "__main__":
     try:
         main()
     except RepoLimitError as e:
-        # B20/R08：尺寸约束违规 → rc=10（区别于 rc=2 运行期错误）
         print("FATAL: %s" % e, file=sys.stderr)
         sys.exit(10)
     except RuntimeError as e:

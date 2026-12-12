@@ -1,36 +1,26 @@
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import re
-
 def pure_name(entry):
     raw = str(entry.get("name") or "")
     pure = raw.rsplit("/", 1)[-1]
     return pure[:-4] if pure.endswith(".git") else pure
-
 class PoolError(RuntimeError):
     pass
-
 class DiskError(PoolError):
     pass
-
 class RepoLimitError(PoolError):
     pass
-
 BIG_PREFIX = "big-"
-
 def is_big_image(image):
     return str(image or "").strip().startswith(BIG_PREFIX)
-
 def assert_repo_within_limit(name, size_mb, max_gb):
     if float(size_mb or 0) <= float(max_gb) * 1024:
         return
@@ -38,7 +28,6 @@ def assert_repo_within_limit(name, size_mb, max_gb):
         "仓库 %s 实测 %.2fGB 超过单仓上限 %.0fGB（rc=10）。处置：在 Excel image 列写 "
         "big-%s（唯一例外桶，仅 1 仓）后重新生成快照并单桶发布；或从池中移出该仓。"
         % (name, float(size_mb) / 1024.0, float(max_gb), pure_name({"name": name})))
-
 def assert_big_bucket(image, entries):
     if not is_big_image(image):
         return
@@ -46,11 +35,9 @@ def assert_big_bucket(image, entries):
         raise RepoLimitError(
             "big-* 桶 %s 只能承载 1 仓，实际 %d 仓（rc=10）。处置：big-* 仅用于单仓超上限例外，"
             "其余仓请回到按规则派生的桶。" % (image, len(entries)))
-
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _REQUIRED_TOP = ("group", "image", "format", "repos")
 _ENTRY_REQUIRED = ("name", "path")
-
 def validate_pools_manifest(man, require_sem=False):
     errs = []
     if not isinstance(man, dict):

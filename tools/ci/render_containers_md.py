@@ -1,10 +1,5 @@
-# TSK-20261210-009 D3：CONTAINERS.md 渲染（release-pool.yml stats 步）
-# 数据源：仓库快照 config/data/manifests-excel-snapshot.json（桶/仓/体积/加密唯一权威源）
-#       + ghcr tag 全集（pool_restore.py --list-tags 产物文件，验证发布状态）。
-# 用法: render_containers_md.py --snapshot <json> --published-tags <txt> --out CONTAINERS.md
 import argparse, collections, datetime, json, sys
 from pathlib import Path
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--snapshot", required=True)
@@ -63,6 +58,5 @@ def main():
     Path(a.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("CONTAINERS.md: %d 桶, 全部当日tag已发布=%s" % (len(buckets), ok_all))
     return 0 if ok_all else 1  # 非零=有桶未发布（供编排告警，不阻断 manifests:git）
-
 if __name__ == "__main__":
     sys.exit(main())

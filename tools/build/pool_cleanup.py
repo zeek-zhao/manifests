@@ -1,22 +1,16 @@
-"""pool_cleanup.py — ghcr 历史版本与构建后清理 CLI（TSK-034 N4：workflow 内联 python 下沉）。"""
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import argparse
 import sys
-
 from pool_build import cleanup_after_build, cleanup_history
 from pool_config import KEEP_VERSIONS, cred_ghcr_token  # C1：保留版本数唯一来源
-
 def cleanup_ci_tags(keep=2, dry_run=True, token=None):
     import re
     import urllib.error
@@ -70,7 +64,6 @@ def cleanup_ci_tags(keep=2, dry_run=True, token=None):
             print("::warning::ci-tags 删除失败 %s: %s" % (desc, e), file=sys.stderr)
     print("ci-tags 已删除 %d / %d" % (deleted, len(plan)))
     return plan
-
 def cleanup_retired(dry_run=True, token=None, retired=None):
     import urllib.request
     from pool_config import retired_images
@@ -81,8 +74,6 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
         return []
     api = "https://api.github.com"
     headers = {"Authorization": "Bearer %s" % tok, "Accept": "application/vnd.github+json"}
-    # F-85：前缀匹配会误伤现役桶（retired 含 rk/robot 时 startswith 命中 rk-bsp/robot-auto），
-    # 改为全名语义：<name>、<name>-meta、<name>[-meta]-<YYYYMMDD[-HHMM]>（v2 分钟级）。
     import re as _re
     pats = [_re.compile(_re.escape(n) + r"(?:-meta)?(?:-\d{8}(?:-\d{4})?)?$") for n in names]
     versions, page = [], 1
@@ -119,29 +110,22 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
             print("::warning::retired 删除失败 %s: %s" % (desc, e), file=sys.stderr)
     print("retired 已删除 %d / %d" % (deleted, len(plan)))
     return plan
-
 def main(argv=None):
     p = argparse.ArgumentParser(description="ghcr 清理 CLI（TSK-034 N4）")
     sub = p.add_subparsers(dest="cmd", required=True)
-
     h = sub.add_parser("history", help="packages API 历史版本清理（缺省 dry-run）")
     h.add_argument("--keep", type=int, default=KEEP_VERSIONS, help="每组保留的最近日期版本数（默认 %d）" % KEEP_VERSIONS)
     h.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
-
     a = sub.add_parser("after-build", help="单镜像构建后清理（D6/B2：按 image 维度）")
-    # B2：--image 为主；--group 兼容底层（二者语义均为 tag 前缀，默认取 config KEEP_VERSIONS）
     a.add_argument("--image", dest="group", help="镜像名（image 维度 tag 前缀）")
     a.add_argument("--group", dest="group", help=argparse.SUPPRESS)
     a.add_argument("--keep", type=int, default=KEEP_VERSIONS, help="保留的最近日期版本数（默认 %d）" % KEEP_VERSIONS)
-
     c = sub.add_parser("ci-tags", help="B13/§11：清理 e2e 临时 ci* tag（保留最新 2 轮，dry-run 默认）")
     c.add_argument("--keep", type=int, default=2, help="保留最新 ci 轮次数（默认 2）")
     c.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
-
     r = sub.add_parser("retired", help="B14/P0-2：清理退役镜像遗留 tag（默认 smoke；dry-run 默认）")
     r.add_argument("--names", default="", help="退役镜像名覆盖（逗号分隔；缺省从 config.yaml retired_images）")
     r.add_argument("--execute", action="store_true", help="真删（缺省 dry-run 只打印计划）")
-
     args = p.parse_args(argv)
     if args.cmd == "history":
         cleanup_history(keep=args.keep, dry_run=not args.execute)
@@ -155,6 +139,5 @@ def main(argv=None):
             p.error("after-build 必须指定 --image（或 --group）")
         cleanup_after_build(args.group, keep=args.keep)
     return 0
-
 if __name__ == "__main__":
     sys.exit(main())

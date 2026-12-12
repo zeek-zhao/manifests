@@ -1,35 +1,26 @@
-# -*- coding: utf-8 -*-
-"""stats_report.py - TSK-20261128-010 D-7/D-8."""
 from __future__ import annotations
-
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import argparse
 import json
 import sys
 import time
 import urllib.request
 from pathlib import Path
-
 import openpyxl
 from openpyxl.chart import BarChart, PieChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_manifests as gm  # noqa: E402  (load_from_excel reuse)
 from pool_config import cred_api_token, WORKBOOK  # noqa: E402  (§4 凭证单点收口 / D2 路径权威源)
-
 DEFAULT_XLSX = Path(WORKBOOK)  # D2：路径以 config.yaml 为权威源（原 catalogs/manifests.xlsx）
 SHEET = "动态统计"
 DATA_START = 3
@@ -43,20 +34,17 @@ DOCS = {
     "forks": "GitHub API forks_count（实时拉取）",
     "pushed_at": "GitHub API pushed_at（UTC 日期部分）",
 }
-# 辅助区（图表数据源，避免图表跨 sheet 引用的兼容性问题）
 AUX_TAG_HEAD = 2      # J2:J15 标签计数，I2:I15 标签名
 AUX_PLAT_HEAD = 19    # J19:J22 平台计数
 AUX_VIS_ROW = 26      # I26/J26 public、I27/J27 private
 HDR_FILL = PatternFill("solid", fgColor="37474F")
 DOCS_FILL = PatternFill("solid", fgColor="E3E9F0")
 BAND_FILL = PatternFill("solid", fgColor="D6DEE7")
-
 def _gh_headers(token: str) -> dict:
     h = {"Accept": "application/vnd.github+json", "User-Agent": "manifests-stats"}
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
-
 def fetch_metrics(names: list[str], token: str, sleep: float = 0.15) -> dict:
     out: dict = {}
     for full in names:
@@ -74,7 +62,6 @@ def fetch_metrics(names: list[str], token: str, sleep: float = 0.15) -> dict:
             print(f"  [warn] {full}: {exc}")
         time.sleep(sleep)
     return out
-
 def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
     if SHEET in wb.sheetnames:
         del wb[SHEET]
@@ -90,7 +77,6 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
         cell.font = Font(italic=True, size=9, color="546E7A")
         cell.fill = DOCS_FILL
         cell.alignment = Alignment(wrap_text=True, vertical="center")
-
     for i, r in enumerate(repos):
         row = DATA_START + i
         full = r["name"]
@@ -112,10 +98,7 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
             if (row - DATA_START) % 2 == 0:
                 cell.fill = BAND_FILL
     ws.freeze_panes = "A3"
-    # 表头筛选（TSK-014）：与四表一致，AutoFilter 自表头行 1 覆盖数据区。
     ws.auto_filter.ref = f"A1:{get_column_letter(len(HEADERS))}{row - 1}"
-
-    # ---- 辅助区（公式随数据区自动更新）----
     gh_rows = DATA_START + len(repos) - 1
     stat = wb["统计"]
     tag_start = None
@@ -142,10 +125,8 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
     for i, v in enumerate(("public", "private")):
         ws.cell(AUX_VIS_ROW + i, 9).value = v
         ws.cell(AUX_VIS_ROW + i, 10).value = f"=COUNTIF($D${DATA_START}:$D${gh_rows},I{AUX_VIS_ROW + i})"
-
     _add_charts(ws, len(labels), len(platforms))
     _auto_width(ws)
-
 # generate 3 native charts（bar/pie/line）至动态统计 sheet
 def _add_charts(ws, n_labels: int, n_plats: int) -> None:
     bar = BarChart()
@@ -154,21 +135,18 @@ def _add_charts(ws, n_labels: int, n_plats: int) -> None:
     bar.set_categories(Reference(ws, min_col=9, min_row=AUX_TAG_HEAD, max_row=AUX_TAG_HEAD + n_labels - 1))
     bar.height, bar.width, bar.legend = 8, 18, None
     ws.add_chart(bar, "M2")
-
     pie = PieChart()
     pie.title = "平台分布"
     pie.add_data(Reference(ws, min_col=10, min_row=AUX_PLAT_HEAD, max_row=AUX_PLAT_HEAD + n_plats - 1), titles_from_data=False)
     pie.set_categories(Reference(ws, min_col=9, min_row=AUX_PLAT_HEAD, max_row=AUX_PLAT_HEAD + n_plats - 1))
     pie.height, pie.width = 8, 12
     ws.add_chart(pie, "M20")
-
     vis = PieChart()
     vis.title = "public / private"
     vis.add_data(Reference(ws, min_col=10, min_row=AUX_VIS_ROW, max_row=AUX_VIS_ROW + 1), titles_from_data=False)
     vis.set_categories(Reference(ws, min_col=9, min_row=AUX_VIS_ROW, max_row=AUX_VIS_ROW + 1))
     vis.height, vis.width = 8, 12
     ws.add_chart(vis, "M38")
-
 def _auto_width(ws) -> None:
     for col in range(1, len(HEADERS) + 1):
         best = 0
@@ -176,12 +154,10 @@ def _auto_width(ws) -> None:
             v = ws.cell(r, col).value or ""
             best = max(best, sum(2 if ord(ch) > 0x2E7F else 1 for ch in str(v)))
         ws.column_dimensions[openpyxl.utils.get_column_letter(col)].width = min(best + 2, 30)
-
 def main() -> int:
     ap = argparse.ArgumentParser(description="Dynamically pull GitHub repository metrics and generate statistics charts into the 动态统计 sheet")
     ap.add_argument("--xlsx", type=Path, default=DEFAULT_XLSX, help="Workbook path")
     args = ap.parse_args()
-
     token = cred_api_token()
     ctx = gm.load_from_excel(str(args.xlsx))
     repos = ctx["repositories"]
@@ -198,6 +174,5 @@ def main() -> int:
     got = len(metrics)
     print(f"动态统计 sheet rebuilt: {len(repos)} rows, {got}/{len(gh_names)} github repos with metrics.")
     return 0
-
 if __name__ == "__main__":
     sys.exit(main())

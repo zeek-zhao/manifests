@@ -1,26 +1,17 @@
-"""Render config/data/manifests.xlsx into a Markdown document of tables."""
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import argparse
 import sys
-
 import generate_manifests as gm
-
 ROOT = _ROOT
-# B5：catalog.md 是生成产物（非人工文档），随其余历史 md 归入 docs/90-archive/，
-# 保证 docs/ 根下活跃人工文档恰为 5 份。
 OUT = ROOT / "docs" / "90-archive" / "catalog.md"
-
 CLASSIFY_COLUMNS = ["path", "标签分类", "仓库属性", "description"]
 DETAIL_COLUMNS = ["path", "name", "branch", "topic", "platform", "groups"]
 HEADER = {
@@ -29,7 +20,6 @@ HEADER = {
     "name": "name", "branch": "branch", "topic": "topic",
     "platform": "platform", "groups": "groups",
 }
-
 def load_catalogs():
     data = gm.load_from_excel(gm.DEFAULT_XLSX)
     config = data["config"]
@@ -39,14 +29,12 @@ def load_catalogs():
         r for r in repos
         if r.get("标签分类") or str(r.get("name", "")).startswith(self_owner + "/")
     ]
-    # 明细表 groups 列展示派生组（手填 + platform + topic + visibility，TSK-008）
     display = []
     for r in repos:
         row = dict(r)
         row["groups"] = ",".join(gm.build_groups(config, row, None))
         display.append(row)
     return display, self_rows
-
 def render_table(rows, columns):
     lines = ["| " + " | ".join(HEADER[c] for c in columns) + " |",
              "| " + " | ".join(["---"] * len(columns)) + " |"]
@@ -54,7 +42,6 @@ def render_table(rows, columns):
         cells = [str(r.get(c, "")).replace("|", "\\|") or " " for c in columns]
         lines.append("| " + " | ".join(cells) + " |")
     return lines
-
 def render():
     repos, self_rows = load_catalogs()
     lines = [
@@ -77,7 +64,6 @@ def render():
     lines += render_table(rows, DETAIL_COLUMNS)
     lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
-
 def main():
     ap = argparse.ArgumentParser(description="Render manifests.xlsx to Markdown tables")
     ap.add_argument("--check", action="store_true",
@@ -92,6 +78,5 @@ def main():
         return
     OUT.write_text(content, encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({content.count(chr(10))} lines)")
-
 if __name__ == "__main__":
     main()

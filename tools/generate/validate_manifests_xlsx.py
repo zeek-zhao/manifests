@@ -1,54 +1,40 @@
+# -*- coding: utf-8 -*-
 """Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11)."""
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import argparse
 import re
 import sys
 import zipfile
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 import generate_manifests as gm  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 from openpyxl.styles import Alignment, Font, PatternFill  # noqa: E402
 from openpyxl.utils import get_column_letter  # noqa: E402
 from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
 from openpyxl.worksheet.datavalidation import DataValidation  # noqa: E402
-
 PROJECT_ROOT = _ROOT
-# D2：路径以 config.yaml 为权威源（经 gm 注入），不再硬编码 catalogs/。
 DEFAULT_XLSX = gm.DEFAULT_XLSX
 DEFAULT_SNAPSHOT = gm.DEFAULT_SNAPSHOT
 MAX_COL_WIDTH = 28          # 兼容保留（TSK-015 分级后未直接使用）
 MAX_WRAP_WIDTH = 26         # 长文本列（wrap）上限（TSK-015 D-4）
 MAX_PLAIN_WIDTH = 18        # 普通列上限（TSK-015 D-4）
-# B20/R15：字段说明已迁到独立的「字段说明」sheet，repos/remotes/config/readme 数据
-# 从第 2 行起（机器解析无歧义），不再有「第 2 行=列说明」的三行结构。
 DATA_START_ROW = 2          # 与 gm.DATA_START_ROW（config.yaml data_start_row）一致
-
-# 统一标签分类体系（TSK-007 #2）：统计表为单一维护点，
-# 下拉同时生成内联枚举（打开文件即生效）与命名区域（文档化引用）。
 TAG_CATEGORIES = [
     "AI应用与工具", "C++工具与桌面", "DevOps与CI/CD", "ROS与机器人",
     "Yocto与嵌入式构建", "企业级项目", "元工具与工程流程", "博客与知识发布",
     "学习与示例", "嵌入式与驱动", "独立产品与应用", "笔记与知识库",
     "运维与监控", "Web与前端",
 ]
-
 VISIBILITY_VALUES = ["public", "private"]  # TSK-009 #5：英文值域
-
-# 列说明行文案（TSK-009 #4：第 2 行为对该列的解释）
 COLUMN_DOCS = {
     "repos": {
         "name": "仓库名 owner/repo.git（唯一键；yoctoproject 允许裸 repo.git）",
@@ -80,35 +66,27 @@ COLUMN_DOCS = {
         "说明": "含义",
     },
 }
-
 HEADER_FILL = PatternFill("solid", fgColor="37474F")   # 深蓝灰表头（低饱和暗色）
 DOCS_FILL = PatternFill("solid", fgColor="E3E9F0")     # 列说明行底色
 BAND_FILL_A = PatternFill("solid", fgColor="D6DEE7")   # 数据行条纹-深（偶数行）
 BAND_FILL_B = PatternFill("solid", fgColor="EBEFF4")   # 数据行条纹-浅（奇数行）
 TITLE_FILL = PatternFill("solid", fgColor="263238")    # 标题行
-
-# 长文本列：固定上限宽 + 单元格内换行（name/path/groups/linkfiles 内容长且相邻列非空，
-# 无法溢出显示，同样依赖换行完整呈现）
 WRAP_COLUMNS = {"name", "path", "groups_manual", "linkfiles",
                 "description", "purpose", "note"}
-
 def _style_sheet(ws, header: list, band: bool = False) -> None:
     ws.freeze_panes = f"A{DATA_START_ROW}"
     for cell in ws[1]:
         cell.fill = HEADER_FILL
         cell.font = Font(bold=True, color="FFFFFF")
     if band:
-        # 逐单元格双色条纹：xlsx 行级 fill 不生效（Excel/WPS 均忽略）。
         for row_idx in range(DATA_START_ROW, ws.max_row + 1):
             fill = BAND_FILL_A if row_idx % 2 == 0 else BAND_FILL_B
             for cell in ws[row_idx]:
                 cell.fill = fill
                 if str(header[cell.column - 1] if cell.column - 1 < len(header) else "") in WRAP_COLUMNS:
                     cell.alignment = Alignment(wrap_text=True, vertical="top")
-
 NARROW_COLUMNS = {"branch", "platform", "仓库属性", "标签分类",
                   "suggested_action", "value", "key", "区块"}
-
 def _tight_widths(ws) -> None:
     for column_cells in ws.columns:
         letter = get_column_letter(column_cells[0].column)
@@ -127,7 +105,6 @@ def _tight_widths(ws) -> None:
         else:
             width = min(cjk_width + 2, MAX_PLAIN_WIDTH)
         ws.column_dimensions[letter].width = width
-
 def _rebuild_stats(wb, header: list, platform_values: list) -> tuple:
     if "统计" in wb.sheetnames:
         del wb["统计"]
@@ -135,7 +112,6 @@ def _rebuild_stats(wb, header: list, platform_values: list) -> tuple:
     attr_letter = get_column_letter(header.index("仓库属性") + 1)
     tag_letter = get_column_letter(header.index("标签分类") + 1)
     plat_letter = get_column_letter(header.index("platform") + 1)
-
     ws["A1"].value = "清单统计（公式随 repos 数据自动更新，勿手改公式）"
     ws["A1"].font = Font(bold=True, size=13, color="FFFFFF")
     ws["A1"].fill = TITLE_FILL
@@ -166,7 +142,6 @@ def _rebuild_stats(wb, header: list, platform_values: list) -> tuple:
     ws.column_dimensions["A"].width = 46
     ws.column_dimensions["B"].width = 12
     return tag_start, tag_start + len(TAG_CATEGORIES) - 1
-
 README_ROWS = [
     ("A.流程|1", "修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。"),
     ("A.流程|2", "人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。"),
@@ -180,7 +155,6 @@ README_ROWS = [
     ("C.指引|1", "双轨分工：groups/topic=manifest 拉取维度（技术栈/生态），标签分类=管理统计维度（业务属性）；两者由不同场景使用，不强行合并。"),
     ("C.指引|2", "文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-repo-download-sync.md。"),
 ]
-
 def _refresh_readme(wb) -> None:
     ws = wb["readme"]
     if ws.max_row > 1:
@@ -188,7 +162,6 @@ def _refresh_readme(wb) -> None:
     for i, (k, v) in enumerate(README_ROWS, start=2):
         ws.cell(row=i, column=1).value = k
         ws.cell(row=i, column=2).value = v
-
 def _collect_values(ws) -> dict:
     header = [c.value for c in ws[1]]
     out = {}
@@ -201,7 +174,6 @@ def _collect_values(ws) -> dict:
         if vals:
             out[col_name] = vals
     return out
-
 def _dropdown_source(wb, col_name: str, values: list, dd_state: dict) -> str:
     if "下拉源" not in wb.sheetnames:
         wb.create_sheet("下拉源")
@@ -217,7 +189,6 @@ def _dropdown_source(wb, col_name: str, values: list, dd_state: dict) -> str:
         name, attr_text=f"下拉源!${letter}$2:${letter}${1 + len(values)}"
     )
     return name
-
 def _apply_column_dv(ws, col_name: str, values: list, wb, dd_state: dict) -> None:
     header = [c.value for c in ws[1]]
     letter = get_column_letter(header.index(col_name) + 1)
@@ -231,7 +202,6 @@ def _apply_column_dv(ws, col_name: str, values: list, wb, dd_state: dict) -> Non
     )
     dv.add(f"{letter}{DATA_START_ROW}:{letter}1000")
     ws.add_data_validation(dv)
-
 def _rebuild_total_row(ws) -> None:
     for r in range(DATA_START_ROW, ws.max_row + 1):
         if str(ws.cell(row=r, column=1).value or "").strip() == "合计":
@@ -243,13 +213,10 @@ def _rebuild_total_row(ws) -> None:
             last = r
     total_row = last + 1
     ws.cell(row=total_row, column=1).value = "合计"
-    # B20/R15：体积列已退役，合计行只保留加粗标记（无 SUM 数据区）。
     for c in range(1, ws.max_column + 1):
         ws.cell(row=total_row, column=c).font = Font(bold=True)
-
 def _apply_formatting(path: Path, platform_values: list) -> None:
     wb = load_workbook(path)
-    # 重建下拉源：清除旧 sheet 与 DD* 命名区域（TSK-013）
     if "下拉源" in wb.sheetnames:
         wb.remove(wb["下拉源"])
     for n in [n for n in wb.defined_names if n.startswith("DD")]:
@@ -265,7 +232,6 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
             _style_sheet(ws, [c.value for c in ws[1]], band=True)
             _tight_widths(ws)
         _refresh_readme(wb)
-        # 清空四表旧 DV 后按「每列一枚举」矩阵重建（TSK-014：DV 仅数据区；表头=AutoFilter）。
         for sheet_name in ("repos", "remotes", "config", "readme"):
             ws = wb[sheet_name]
             for dv in list(ws.data_validations.dataValidation):
@@ -274,12 +240,9 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
             n: _collect_values(wb[n]) for n in ("remotes", "config", "readme")
         }
         repo_vals = _collect_values(repos)
-        # 表头筛选（TSK-014）：四表 AutoFilter，ref 自表头行 1 起覆盖实际数据区；
-        # 点击表头箭头=筛选菜单（自动列出列内去重值、勾选后隐藏不匹配行）。
         for sheet_name in ("repos", "remotes", "config", "readme"):
             ws = wb[sheet_name]
             ws.auto_filter.ref = f"A1:{get_column_letter(ws.max_column)}{ws.max_row}"
-        # 枚举固定列：固定值域优先于数据全集（维持既有语义）。
         repo_vals["仓库属性"] = VISIBILITY_VALUES
         repo_vals["标签分类"] = list(TAG_CATEGORIES)
         if platform_values:
@@ -299,7 +262,6 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
             ws = wb[sheet_name]
             for col_name, vals in values_by_sheet[sheet_name].items():
                 _apply_column_dv(ws, col_name, vals, wb, dd_state)
-        # openpyxl 层自检：repos DV 数 == 表头列数；sqref 不含第 1/2 行（TSK-014）。
         expect = len(header)
         got = len(repos.data_validations.dataValidation)
         if got != expect:
@@ -312,27 +274,20 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
             ref = wb[sheet_name].auto_filter.ref
             if not ref or not ref.startswith("A1:"):
                 raise ValueError(f"{sheet_name}: AutoFilter ref 缺失或未自第 1 行起: {ref!r}")
-        # 标签分类下拉双保险（TSK-009 #3）：内联枚举串 + TagCategories 命名区域。
         if "TagCategories" in wb.defined_names:
             del wb.defined_names["TagCategories"]
         wb.defined_names["TagCategories"] = DefinedName(
             "TagCategories", attr_text=f"统计!$A${tag_start}:$A${tag_end}"
         )
-        # normalize 是工作簿最后写手：openpyxl 重存会丢 autoFilter（CI pip 未钉版本行为漂移，
-        # 前序 sync/stats 写点同样可能丢）——保存前统一回填，保证 verify 与终态成立。
         for name in ("repos", "remotes", "config", "readme"):
             ws = wb[name]
             if not ws.auto_filter.ref:
                 ws.auto_filter.ref = ws.dimensions
         wb.save(path)
-        # openpyxl 3.1.x 强制为每个 DV 写出 showDropDown="0"：
-        # Excel 对该属性语义反转（0=显示箭头），而 WPS 等按字面义处理（0=不显示）。
-        # 唯一双兼容写法是省略属性 → 保存后用 zip 后处理剥除，并自检。
         _sanitize_dropdowns(path)
         _verify_dropdowns(path)
     finally:
         wb.close()
-
 def _sanitize_dropdowns(path: Path) -> None:
     tmp = path.with_suffix(".tmp.xlsx")
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(
@@ -343,8 +298,6 @@ def _sanitize_dropdowns(path: Path) -> None:
             if re.match(r"xl/worksheets/sheet\d+\.xml$", item.filename):
                 xml = data.decode("utf-8")
                 xml = re.sub(r'\s+showDropDown="[01]"', "", xml)
-                # TSK-014: drop extLst blocks that only carry stale x14 data
-                # validations (openpyxl never clears extLst on DV removal).
                 xml = re.sub(
                     r"<extLst>(?:(?!</extLst>).)*x14:dataValidations(?:(?!</extLst>).)*</extLst>",
                     "",
@@ -354,7 +307,6 @@ def _sanitize_dropdowns(path: Path) -> None:
                 data = xml.encode("utf-8")
             zout.writestr(item, data)
     tmp.replace(path)
-
 def _verify_dropdowns(path: Path) -> None:
     with zipfile.ZipFile(path) as z:
         autofilter_sheets = []
@@ -374,8 +326,6 @@ def _verify_dropdowns(path: Path) -> None:
                 raise ValueError(f"{name}: showDropDown attribute still present")
             if "x14:dataValidation" in xml:
                 raise ValueError(f"{name}: stale x14 dataValidation extLst remains")
-            # sqref must be read from standard <dataValidation> tags only —
-            # x14 extLst copies are stripped by _sanitize and must not resurrect.
             for m_dv in re.finditer(r"<dataValidation\b[^>]*>", xml):
                 msq = re.search(r'sqref="([^"]+)"', m_dv.group(0))
                 if not msq:
@@ -391,8 +341,6 @@ def _verify_dropdowns(path: Path) -> None:
             raise ValueError(
                 f"expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}"
             )
-        # repos sheet (sheet1.xml): every list DV must start at row 2 with a quoted
-        # inline list (<=255 chars) or a DD<n> defined-name reference (TSK-013/014).
         workbook_xml = z.read("xl/workbook.xml").decode("utf-8")
         defined = set(re.findall(r'<definedName name="(DD\d+)"', workbook_xml))
         xml = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
@@ -404,7 +352,6 @@ def _verify_dropdowns(path: Path) -> None:
                 if ms:
                     raise ValueError(f"repos sheet: non-list DV at {ms.group(0)}")
                 continue
-            # TSK-014：sqref 必须为单段 X2:X1000（数据区；表头交互归 AutoFilter）。
             if not ms or not re.fullmatch(
                 r"[A-Z]+2:[A-Z]+\d+", ms.group(1).strip()
             ):
@@ -413,7 +360,6 @@ def _verify_dropdowns(path: Path) -> None:
                 )
             dvs += 1
         import html as _html
-
         for f1 in [_html.unescape(m.group(1)) for m in re.finditer(r"<formula1>([^<]*)</formula1>", xml)] + [
             _html.unescape(m.group(1)) for m in re.finditer(r'formula1="([^"]*)"', xml)
         ]:
@@ -424,7 +370,6 @@ def _verify_dropdowns(path: Path) -> None:
                 raise ValueError(f"repos sheet: bad formula1 {f1!r}")
         if dvs == 0:
             raise ValueError("repos sheet: no list data validations found")
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--xlsx", type=Path, default=DEFAULT_XLSX)
@@ -433,26 +378,21 @@ def main() -> int:
         "--export-json", nargs="?", const=str(DEFAULT_SNAPSHOT), default=None
     )
     args = parser.parse_args()
-
     try:
         merged = gm.load_from_excel(args.xlsx)
     except (ValueError, RuntimeError) as exc:
         print(exc)
         return 1
-
     if args.normalize:
         _apply_formatting(args.xlsx, sorted(merged["remotes"]))
         print(f"normalized: {args.xlsx}")
-
     if args.export_json:
         gm.export_snapshot(merged, Path(args.export_json))
         print(f"snapshot: {args.export_json}")
-
     print(
         f"OK: {len(merged['repositories'])} repositories, "
         f"{len(merged['remotes'])} platforms, owners={sorted(merged['owners'])}"
     )
     return 0
-
 if __name__ == "__main__":
     raise SystemExit(main())

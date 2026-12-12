@@ -1,18 +1,14 @@
 # -*- coding: utf-8 -*-
 """pool_mirror.py — 按 image 路由把 git-mirror tar 落位为本地 bare 仓库并生成本地清单（B7-4）。"""
-
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import argparse
 import hashlib
 import json
@@ -20,29 +16,22 @@ import os
 import re
 import shutil
 import sys
-
 import tarfile
 import tempfile
 from datetime import datetime
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_manifest import render_manifest, render_project
 from pool_restore import fetch_repo_tar, _proj_rel, _git_head
 from pool_registry import validate_pools_manifest
 from pool_registry import PoolError, DiskError  # B20/R07 领域异常  # P2-8 领域异常基类
-
 from pool_config import GHCR_BASE, OWNER, REPO_SYNC_J, MIRROR_JOBS, DECODER as DEFAULT_DECODER  # 下载/解密/对账唯一实现
-
-# ---------------------------------------------------------------- B3：消费层架构（D10/D11/B3.2/B3.3）
 PROJECT_OBJECTS = ""  # PLN-20261210-001：mirror 真身落 <root>/<owner>/<repo>.git（v1 的 .repo/project-objects 深路径已废弃）
-
 def project_objects_path(root, origin):
     origin = str(origin or "").strip().strip("/")
     if not origin.endswith(".git"):
         raise ValueError("origin 必须是 owner/repo.git：%s" % origin)
     return str(Path(root) / PROJECT_OBJECTS / origin)
-
 def route_by_image(image_to_repos):
     route = {}
     conflicts = []
@@ -55,7 +44,6 @@ def route_by_image(image_to_repos):
     if conflicts:
         raise ValueError("同 origin 出现在多个镜像（数据错误）：%s" % conflicts)
     return route
-
 def merge_pools_manifests(manifests):
     merged, seen = [], {}
     for man in manifests or []:
@@ -66,30 +54,20 @@ def merge_pools_manifests(manifests):
             seen[origin] = True
             merged.append(r)
     return merged
-
 class PoolState:
-
     def __init__(self, state=None):
         self._data = dict(state or {})
-
     def is_landed(self, image, digest, origin):
         entry = self._data.get(image, {}).get(digest, {})
         return origin in set(entry.get("origins", []))
-
     def mark_landed(self, image, digest, origin, when):
         self._data.setdefault(image, {}).setdefault(digest, {"origins": [], "landed_at": when})
         e = self._data[image][digest]
         if origin not in e["origins"]:
             e["origins"].append(origin)
         e["landed_at"] = when
-
     def to_dict(self):
         return self._data
-
-# B7-4/D11 → F-96：本地清单（pool-manifest.xml / default-local.xml）已全部退役
-# （TSK-20261212 用户裁定：manifest 侧零本地生成，消费端 checkout.sh 直指真仓
-# default.xml）。落位记录仅保留 mirror-manifest.txt。
-
 def _get_pools_man(image):
     from pool_restore import _pull_token, http_json, http_blob, _layers_backward
     _host = GHCR_BASE.split("://", 1)[1]
@@ -111,11 +89,9 @@ def _get_pools_man(image):
         raise RuntimeError("镜像各层均无 pools-manifest.json（已从后往前扫描全部层）")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
 def _verify_ustar(path):
     from pool_restore import _verify_tar as _vt  # 单一实现复用
     _vt(path, "待解包 mirror tar")
-
 def _materialize(dec_tar, dest, head):
     dest = Path(dest)
     if dest.exists():
@@ -123,13 +99,9 @@ def _materialize(dec_tar, dest, head):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="pool-mirror-", dir=str(dest.parent)))
     try:
-        # F-81d：失败重下后 dec_tar 体积相同但内容损坏（tar 头部截断/错位）时，
-        # extractall 中途 IsADirectoryError——旧 tar 残留会被误判成 bare 结构，抛出无上下文。
-        # 先做最小校验（ustar 魔数）给 fail-fast 一个清晰锚点。
         _verify_ustar(dec_tar)
         with tarfile.open(dec_tar) as tf:
             tf.extractall(tmp, filter="data")
-        # tar 顶层是 bare 内容（./HEAD ./objects ...）；处理一层包装目录的容错
         if (tmp / "HEAD").exists():
             src = tmp
         else:
@@ -140,7 +112,6 @@ def _materialize(dec_tar, dest, head):
         src.rename(dest)  # 同盘 rename = 原子
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    # rev-parse 校验（消费侧用 repo 必有 git；无 git 时跳过并提示）
     if shutil.which("git"):
         got = _git_head(dest)
         if got and head and got != head:
@@ -149,7 +120,6 @@ def _materialize(dec_tar, dest, head):
     else:
         print("  （未检测到 git，跳过 HEAD 校验）")
     return dest
-
 # df -Pk 直读可用空间（B17/T-035-03：门禁直读、失败降级 None）
 def _disk_free_kb(path):
     import subprocess
@@ -163,7 +133,6 @@ def _disk_free_kb(path):
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return None
-
 def disk_precheck(path, min_free_mb, what):
     if min_free_mb <= 0:
         return
@@ -177,19 +146,16 @@ def disk_precheck(path, min_free_mb, what):
             " 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑"
             "（已落位仓 PoolState 命中自动续做）。退出码 rc=9。" %
             (what, free_kb / (1 << 20), min_free_mb / 1024.0))
-
 def bucket_name_of(ref):
     ref = str(ref or "").strip()
     if not ref:
         return "pool"
     seg = ref.rsplit("/", 1)[-1]
-    # 池镜像引用形如 ghcr.io/<owner>/manifests:<桶>——桶名在 tag 位，不是仓名
     name = seg.split(":", 1)[1] if ":" in seg else seg
     name = name.split("@", 1)[0].strip()
     if name.startswith("manifests-"):
         name = name[len("manifests-"):]
     return name or "pool"
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--image", default=None,
@@ -210,23 +176,12 @@ def main(argv=None):
                    help="并行落位线程数（默认 %d，config.yaml）" % MIRROR_JOBS)
     p.add_argument("--min-free-mb", type=int, default=2048,
                    help="B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）")
-    # B7-5：--repos / --flat 已删除（子集按下游 orchestrator 计划传入；落位固定顶层布局）。
     args = p.parse_args(argv)
-
     if not args.image and not args.from_restore:
         raise SystemExit("error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）")
-    # B12/P0-2：--meta 不再硬性必填。纯明文桶（has_encrypted=false）构建侧不产 -meta，
-    # 落位走明文层直拉，无需 meta；仅加密仓在被解时才由 fetch_repo_tar 抛 EncryptedKeyRequired。
-    # 若确实碰到加密层而没给 meta，fetch_repo_tar 会以领域异常明确报错，不在此处一刀切。
-
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    # B17/P1-3：启动磁盘预检（默认 2GB 水位，--min-free-mb 覆盖）——不足提前阻断，
-    # 不下载完才发现盘满；ENOSPC 单仓级识别已有（B13/P1-2）。
-    # D10/B7-4：fetch 用绝对路径指向 mirror 真身；默认由 root 派生。
     fetch_base = args.fetch_base or ("file://%s" % Path(root).resolve())
-
-    # ---- 清单来源：在线单镜像 / 在线多镜像 / 离线还原产物 ----
     pools_man_list = []
     if args.from_restore:
         man_file = Path(args.from_restore) / "pools-manifest.json"
@@ -238,8 +193,6 @@ def main(argv=None):
         for im in images:
             _repo, man = _get_pools_man(im)
             pools_man_list.append(man)
-
-    # 先逐份校验 schema/format（重名等错误优先于跨镜像合并冲突，B7-6）。
     for man in pools_man_list:
         fmt = man.get("format")
         if fmt != "git-mirror":
@@ -247,47 +200,34 @@ def main(argv=None):
         _errs = validate_pools_manifest(man)
         if _errs:
             raise PoolError("pools-manifest 校验失败：%s" % "; ".join(_errs))
-    # B3.2/B7-4：多份 pools-manifest 合并，同 origin 出现两个镜像 → 报错（D3 数据错误）。
     merged_repos = merge_pools_manifests(pools_man_list)
     if not merged_repos:
         raise PoolError("镜像清单为空（无仓库可落位）")
-
-    # B7-4：按仓 image 路由（同 origin 多镜像已在 merge 中拦截）；此处按 _proj_rel 去重落位。
-    # _proj_rel = origin(owner/repo.git) 优先，否则纯名+.git，兼容历史纯名清单。
     by_origin = {}
     for e in merged_repos:
         origin = _proj_rel(e)
         if not origin or origin == "repo.git":
             continue
         if origin in by_origin:
-            # 同 origin 多 path：打包按 origin 去重一份（B7-6），清单两行由上游保留。
             print("WARN 同 origin %s 多行，mirror 落位去重取首行" % origin, file=sys.stderr)
             continue
         by_origin[origin] = e
-
-    # B3.3/B7-4：PoolState 缓存（image→digest→origins），命中即跳过；落位目录 umask 0700。
     state_path = root / ".pool-state.json"
     old_umask = os.umask(0o077)
     try:
         state = PoolState(json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else None)
     finally:
         os.umask(old_umask)
-    # B20/R01：不做体积估算（Excel 三体积列已删）——落位前只校验最低可用空间闸门；
-    # 真实空间不足由落位过程实测触发 DiskError → rc=9（含续做指引）。
     _min_free = int(getattr(args, "min_free_mb", 2048) or 0)
     disk_precheck(root, _min_free, "落位前最低可用空间")
-
     work = tempfile.mkdtemp(prefix="pool-mirror-work-")
     done, reused, failed = [], [], []
-
     def _origin_key(entry):
         return str(entry.get("origin") or entry.get("name") or "").strip()
-
     def _place_one(origin, entry):
         dest = Path(project_objects_path(root, origin))
         head = entry.get("head", "")
         digest = entry.get("digest") or head or "unknown"
-        # 镜像归属：优先 entry.image，否则按 origin 路由表
         image = str(entry.get("image") or route.get(origin) or "other")
         if not args.fresh and state.is_landed(image, digest, origin) and dest.exists() \
                 and (not head or _git_head(dest) == head):
@@ -301,7 +241,6 @@ def main(argv=None):
                 shutil.rmtree(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest))
-            # PLN-20261210-001：--reference 兼容链接（repo 解析 reference/<name>.git，双 .git）
             try:
                 ref_link = Path(args.mirror_root) / (_proj_rel(entry) + ".git")
                 if not ref_link.exists():
@@ -315,8 +254,6 @@ def main(argv=None):
         if dest.exists() and not args.fresh and head and _git_head(dest) == head:
             return "done", {"origin": origin, "dest": str(dest), "head": head}, (
                 "SKIP_MIRROR %s（已落位同 HEAD）" % origin)
-        # B10-1/P0：独立子目录，sha1(origin)[:12] 稳定且按仓唯一（重跑命中同一目录）。
-        # B17/P1-3：每仓落位前水位（512MB）——中途盘满提前拦截该仓，已落位仓不回滚
         disk_precheck(root, 512, origin)
         repo_work = Path(work) / hashlib.sha1(origin.encode("utf-8")).hexdigest()[:12]
         try:
@@ -328,8 +265,6 @@ def main(argv=None):
                                                   key=args.key, decoder=args.decoder,
                                                   work=str(repo_work), quiet=True)
             except OSError as e:
-                # B13/P1-2：ENOSPC(errno=28) 单独识别——明确「磁盘不足，非网络/密钥问题」，
-                # 已落位仓可重跑续做（PoolState 命中跳过），避免 20 行 tarfile 堆栈。
                 if getattr(e, "errno", None) == 28:
                     return "failed", None, (
                         "MIRROR_ENOSPC %s：磁盘空间不足（不是网络/密钥问题）；"
@@ -341,10 +276,7 @@ def main(argv=None):
             return "done", {"origin": origin, "dest": str(dest), "head": m.get("head", "")}, (
                 "MIRROR_OK %s -> %s" % (origin, dest))
         finally:
-            # 异常/中断兜底：只清本仓子目录，不动共享 work 与其他线程。
             shutil.rmtree(repo_work, ignore_errors=True)
-
-    # route 表：{origin: image}（B3.2），供 entry 未带 image 时兜底
     route = {}
     for man in pools_man_list:
         for e in (man.get("repos") or []):
@@ -380,13 +312,11 @@ def main(argv=None):
         failed = [o for o in origins if o not in {r["origin"] for r in done + reused if r}]
         if not done and not reused:
             raise PoolError("没有仓库被落位" + ("（失败：%s）" % ", ".join(failed) if failed else ""))
-        # 状态持久化（umask 0700）
         old_umask = os.umask(0o077)
         try:
             state_path.write_text(json.dumps(state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         finally:
             os.umask(old_umask)
-        # B7-4：本地清单 fetch 绝对路径、四个 remote 原名、project 语义字段保留；落 mirror 根目录。
         landed_rows = []
         for r in done + reused:
             if not r:
@@ -395,14 +325,7 @@ def main(argv=None):
             ent = dict(by_origin.get(o, {}))
             ent.setdefault("name", o.rsplit("/", 1)[-1].replace(".git", ""))
             landed_rows.append({"name": ent["name"], "head": r.get("head", ""), "entry": ent})
-        # F-96（TSK-20261212 用户裁定）：pool-manifest.xml / default-local.xml 全部退役——
-        # manifest 侧零本地生成，消费端 checkout.sh 直指真仓 default.xml；
-        # 落位记录仅保留 mirror-manifest.txt（文本清单，见下）。
         mm = root / "mirror-manifest.txt"
-        # F-80c：追加写——多桶共用一个 landing_root，逐桶覆盖会只剩最后桶的清单
-        # （e2e linux,zeek 实锤：期望 20 vs 实际 27）。消费方（orchestrator/e2e_assert）
-        # 均 set 化读取，重跑同仓重复行幂等无害。
-        # F-81i：清单 = 分片权威修订源（mirror-manifest.txt 的 head 列与清单 revision 对齐）。
         with open(mm, "a", encoding="utf-8") as fh:
             for r in done + reused:
                 if r:
@@ -410,9 +333,6 @@ def main(argv=None):
         print("mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）"
               % (mm, len(done), len(reused), len(failed)))
         print("落位总数 %d，失败 %d" % (len(landed_rows), len(failed)))
-        # B20/R09：桶级回执（orchestrator 据此判定「全成才算完成」）。
-        # pool_origins = 本桶池内容（构建侧降级仓不在其中 → 只 WARN 不阻断事务）。
-        # F-82：桶名归一（回执键须与 plan 的 image 键同构，否则 R09 强校验恒跳过）
         _bucket_name = bucket_name_of(args.image or (args.images or "").split(",")[0])
         _report = {
             "image": _bucket_name,
@@ -429,12 +349,9 @@ def main(argv=None):
                      len(_report["failed"])))
         except OSError as exc:
             print("warn: 桶回执写入失败（R09 强校验将跳过）：%s" % exc, file=sys.stderr)
-        # B17/F-81h：解码类失败独立明细——dec-err.log 尾部随 MIRROR_SKIP 打出
-        #（runner 沙箱 /tmp 不可回查，错误必须进 stdout 才可诊断）
         if _decode_fails:
             print("MIRROR_DEC_FAIL_SUMMARY 解码失败 %d 个（明细见上方 MIRROR_SKIP 行）"
                   % _decode_fails, file=sys.stderr)
-        # B17/P1-3：磁盘类失败（预检/水位/ENOSPC）独立 rc=9；其余失败 rc=1
         if _enospc_failed:
             print("MIRROR_ENOSPC_SUMMARY %d 个仓因磁盘不足失败（rc=9）；已落位仓重跑自动续做"
                   % _enospc_failed, file=sys.stderr)
@@ -443,16 +360,13 @@ def main(argv=None):
             raise SystemExit(1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
 if __name__ == "__main__":
     try:
         main()
     except DiskError as exc:
-        # B20/R07：磁盘类领域异常 → rc=9（区别于网络/数据/密钥失败）
         print("error: %s" % exc, file=sys.stderr)
         raise SystemExit(9)
     except PoolError as exc:
         msg = str(exc)
         print("error: %s" % msg, file=sys.stderr)
-        # B17/P1-3 兼容：消息含 ENOSPC 的历史路径仍归 rc=9
         raise SystemExit(9 if "ENOSPC" in msg else 1)

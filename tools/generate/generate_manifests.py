@@ -3,12 +3,10 @@ from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import argparse
 import hashlib
 import json
@@ -18,19 +16,14 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
-
 try:
     from openpyxl import load_workbook as _load_xlsx
 except ImportError:  # pragma: no cover - excel mode is optional
     _load_xlsx = None
-
 PROJECT_ROOT = _ROOT
 CATALOGS_DIR = PROJECT_ROOT / "config" / "data"  # --catalogs-dir 默认值（D2：数据迁入 config/data；旧 catalogs/ 已删除）
 DEFAULT_PROTOCOL = "https"
-
-# 审计 P0-2/D3：project 渲染下沉共享层 pool_manifest.py（构建/还原两侧单一实现）
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# C-1：路径与数据起始行以 config.yaml 为权威源，经 pool_config 读取；保留 PROJECT_ROOT 绝对化。
 from pool_config import (WORKBOOK as _CFG_WORKBOOK, SNAPSHOT as _CFG_SNAPSHOT,
                          MANIFEST_ROOT as _CFG_MANIFEST_ROOT, DATA_START_ROW as _CFG_DATA_ROW,
                          REPO_SYNC_J as _CFG_SYNC_J, retired_images as _cfg_retired_images,
@@ -59,16 +52,10 @@ REPO_COLUMNS = [
     "groups_manual", "linkfiles", "description", "purpose", "标签分类", "note",
     "image",  # B7-1/D2：机器列（生成覆盖；人工 big-<仓名> 例外桶保留不覆盖，B20/R08）
 ]
-# B7-1：机器列集合（--writeback 前允许缺失，由 writeback 补齐）。
-# B20/R15：size 三级语义列（仓库大小(MB)/size_source/size_reason）与 language /
-# contents / relations / suggested_action 已从 Excel 退役，不再作为列存在。
 MACHINE_COLUMNS = {"image"}
-# 三行结构（TSK-009 D-2）：第 1 行表头、第 2 行列说明、第 3 行起数据。
-# DATA_START_ROW 已由 config.yaml 经 pool_config 注入（C-1）。
 REMOTE_COLUMNS = ["platform", "https_url", "git_url", "proxy_https_url"]
 VALID_PROTOCOLS = {"", "https", "git"}
 NAME_RE = re.compile(r"^[^/\s]+(/[^/\s]+)?\.git$")
-
 def slugify(value: str) -> str:
     slug = value.strip().lower()
     replacements = {
@@ -84,7 +71,6 @@ def slugify(value: str) -> str:
     while "--" in slug:
         slug = slug.replace("--", "-")
     return slug.strip("-")
-
 def unique(values: Iterable[str]) -> List[str]:
     seen = set()
     result = []
@@ -93,33 +79,24 @@ def unique(values: Iterable[str]) -> List[str]:
             seen.add(value)
             result.append(value)
     return result
-
 def get_owner(repo_name: str) -> str:
     owner, _, _ = repo_name.partition("/")
     return owner
-
-# ---- B0 数据层：image 机器列 / groups 派生 / 数据门禁 ----
-# D3/D4：私有仓一律 private；公开仓 image=topic(slug)，无 topic→other。
 IMAGE_PRIVATE = "private"
 IMAGE_OTHER = "other"
-
 def derive_image(repo: Dict, self_owner: str = "") -> str:
     if str(repo.get("仓库属性") or "").strip() == "private":
         return IMAGE_PRIVATE
     if self_owner and get_owner(str(repo.get("name") or "")) == self_owner:
         return "zeek"
     return slugify(repo.get("topic") or "") or IMAGE_OTHER
-
 def derive_groups(repo: Dict, self_owner: str) -> List[str]:
     groups = list(repo.get("groups") or [])
-    # N7（用户裁定）：自有仓 groups 只保留 public/private 顶层组——不再补 zeek/other；
-    # 其余组不得包含 owner 自有仓。
     if self_owner and get_owner(str(repo.get("name") or "")) == self_owner:
         return unique([g for g in groups if g in ("public", "private")])
     if not groups and "other" not in groups:
         groups.append("other")
     return unique(groups)
-
 def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -147,19 +124,15 @@ def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[s
             seen_path[path] = i + 1
         if matrix and image not in matrix:
             errors.append("row %d: image '%s' 不在构建矩阵" % (i + 1, image))
-        # feat/ci-seven-things：mirror-* 人工例外桶不受公私规则约束（同 big-* 语义）
         is_mirror = image.startswith("mirror-")
         if private and image != IMAGE_PRIVATE and not is_mirror:
             errors.append("row %d: 私有仓 image 必须为 private（或 mirror-* 例外桶），实际 %s"
                           % (i + 1, image))
         if not private and image == IMAGE_PRIVATE:
             errors.append("row %d: 公开仓 image 不得为 private：%s" % (i + 1, origin))
-        # 每仓至少 1 组（derive_groups 保证 all-empty → other，此处防人工清空）
         if not groups:
             errors.append("row %d: 每仓至少 1 组（groups 为空）：%s" % (i + 1, origin))
-        # B20/R15：体积列已从 Excel 退役（构建期 pool_build._du_mb 实测，R08）。
     return errors, warnings
-
 def image_bucket_report(repositories: List[Dict], split_threshold_gb: float = 5.0) -> Dict:
     cnt: Dict[str, int] = defaultdict(int)
     for r in repositories:
@@ -169,7 +142,6 @@ def image_bucket_report(repositories: List[Dict], split_threshold_gb: float = 5.
         "buckets": dict(sorted(cnt.items())),
         "over_threshold": {},
     }
-
 def merge_catalogs(catalogs: List[Dict]) -> Dict:
     merged = {
         "remotes": {},
@@ -181,13 +153,10 @@ def merge_catalogs(catalogs: List[Dict]) -> Dict:
         merged["owners"].update(catalog.get("owners", {}))
         merged["repositories"].extend(catalog.get("repositories", []))
     return merged
-
 def _s(value) -> str:
     return "" if value is None else str(value).strip()
-
 def _split_groups(value: str) -> List[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
-
 def _split_linkfiles(value: str, row_no: int, errors: List[str]) -> List[Dict[str, str]]:
     if not value:
         return []
@@ -202,7 +171,6 @@ def _split_linkfiles(value: str, row_no: int, errors: List[str]) -> List[Dict[st
         src, dest = part.split(":", 1)
         items.append({"src": src.strip(), "dest": dest.strip()})
     return items
-
 def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                     skip_gate: bool = False) -> Dict:
     if _load_xlsx is None:
@@ -213,14 +181,12 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
         for sheet in ("repos", "remotes", "config", "readme"):
             if sheet not in wb.sheetnames:
                 raise ValueError(f"缺少 sheet: {sheet}（实际: {wb.sheetnames}）")
-
         config: Dict[str, str] = {}
         ws = wb["config"]
         for row in ws.iter_rows(min_row=DATA_START_ROW, values_only=True):
             key = _s(row[0]) if row else ""
             if key:
                 config[key] = _s(row[1]) if len(row) > 1 else ""
-
         remotes: Dict[str, Dict[str, str]] = {}
         ws = wb["remotes"]
         for row in ws.iter_rows(min_row=DATA_START_ROW, values_only=True):
@@ -236,14 +202,11 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                 errors.append(f"remotes 行 {platform}: https_url/git_url 均为空")
         if not remotes:
             errors.append("remotes 表为空")
-
         ws = wb["repos"]
         header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
-        # B20/R15：13 列全为必留列（无可选列；旧表缺列直接报错）。
         missing = [c for c in REPO_COLUMNS if c not in header]
         if missing:
             if allow_missing_machine_cols and all(c in MACHINE_COLUMNS for c in missing):
-                # B7-1：仅允许缺 image 机器列（writeback 前首次读入），人工列缺失仍报错
                 pass
             else:
                 raise ValueError(f"repos 表缺少列: {missing}")
@@ -258,7 +221,6 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                 name: (_s(row[i]) if i < len(row) and row[i] is not None else "")
                 for name, i in idx.items()
             }
-            # B7-1：缺 machine 列（writeback 前）补空串，保证后续派生逻辑字段齐全
             for name in REPO_COLUMNS:
                 if name not in cells:
                     cells[name] = ""
@@ -298,37 +260,25 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
                 "topic": cells["topic"],
                 "groups": _split_groups(cells["groups_manual"]),
                 "linkfiles": _split_linkfiles(cells["linkfiles"], row_no, errors),
-                # B20/R15：contents/relations/suggested_action 已并入 description/note；
-                # Excel 只保留合并后的两列（唯一人工源）。
                 "description": cells["description"],
                 "purpose": cells["purpose"],
                 "仓库属性": cells["仓库属性"],
                 "标签分类": cells["标签分类"],
-                # feat/ci-seven-things：读入人工 image（mirror-* 例外桶在派生处判定保留）
                 "image": cells.get("image", ""),
                 "note": cells["note"],
                 "_row": row_no,
             })
         if errors:
             raise ValueError("Excel 校验失败（DSN §9）:\n" + "\n".join(errors))
-
         owners: Dict[str, Dict] = {}
         self_owner = config.get("self_owner", "")
         if self_owner and any(r["name"].startswith(self_owner + "/") for r in repositories):
             owners[self_owner] = {}
-
-        # B0：派生 image 机器列 + groups 补组（zeek/other），写回内存 catalog，
-        # 供 export_snapshot 落盘到快照 JSON（运行时只读 JSON，D1）。
-        # B7-1/D2：image 为纯机器列——无论 Excel 中该列被填了什么，一律用派生值覆盖，
-        # 禁止人工修改（下次生成即纠正）。
         for r in repositories:
             _manual_img = str(r.get("image") or "").strip()
             _derived = derive_image(r, self_owner)
-            # 用户裁定（feat/ci-seven-things）：人工填 mirror-* 前缀桶与 big-* 同为
-            # 人工例外桶，保留不覆盖——mirror 打包每仓只归一个桶，需要人工可指定。
             r["image"] = _manual_img if _manual_img.startswith("mirror-") else _derived
             r["groups"] = derive_groups(r, self_owner)
-        # B0.4 数据门禁：image 构建矩阵来自派生结果的唯一集合（D4：topic+other+private）。
         build_matrix = sorted({r["image"] for r in repositories})
         if skip_gate:
             gate_errors, gate_warnings = [], []
@@ -338,7 +288,6 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
             raise ValueError("B0 数据门禁失败（构建中断）:\n" + "\n".join(gate_errors))
         for w in gate_warnings:
             print("WARN[B0 size]: %s" % w)
-
         return {
             "remotes": remotes,
             "owners": owners,
@@ -348,14 +297,10 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool = False,
         }
     finally:
         wb.close()
-
 def get_effective_protocol(config: Dict, repo: Dict, requested_protocol: str = None) -> str:
     return DEFAULT_PROTOCOL
-
 def build_groups(config: Dict, repo: Dict, protocol: str) -> List[str]:
     repo_groups = repo.get("groups", [])
-    # N7（用户裁定）：owner 自有仓 groups 只保留 public/private 两个顶层组，
-    # platform/topic 派生组一律不再挂到自有仓（其余组不得包含我的仓库）。
     if str(repo.get("name") or "").startswith(_CFG_OWNER + "/"):
         visibility = (repo.get("仓库属性") or "").strip()
         return unique([visibility] if visibility else repo_groups)
@@ -364,7 +309,6 @@ def build_groups(config: Dict, repo: Dict, protocol: str) -> List[str]:
     if visibility:
         derived.append(f"visibility-{visibility}")
     return unique(repo_groups + derived)
-
 def build_project_entry(config: Dict, repo: Dict, requested_protocol: str = None) -> Dict:
     protocol = get_effective_protocol(config, repo, requested_protocol)
     branch = repo["branch"]
@@ -377,23 +321,19 @@ def build_project_entry(config: Dict, repo: Dict, requested_protocol: str = None
         "revision": f"refs/heads/{branch}",
         "linkfiles": repo.get("linkfiles", []),
     }
-
 def find_repository(config: Dict, repo_name: str) -> Dict:
     for repo in config.get("repositories", []):
         if repo["name"] == repo_name:
             return repo
     raise KeyError(repo_name)
-
 def render_xml_manifest(projects: List[Dict]) -> str:
     return _shared_render_manifest(projects, headers=INCLUDE_HEADERS)
-
 def render_index_manifest(include_paths: Iterable[str]) -> str:
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']
     for include_path in include_paths:
         lines.append(f'    <include name="{include_path}" />')
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
-
 def render_hooks() -> str:
     return "\n".join(
         [
@@ -404,7 +344,6 @@ def render_hooks() -> str:
             '',
         ]
     )
-
 def render_remotes(config: Dict) -> str:
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']
     protocol_comments = {
@@ -422,8 +361,6 @@ def render_remotes(config: Dict) -> str:
             if protocol == "git":
                 attrs.append(f'pushurl="{fetch}"')
             elif use_proxy_https and entry.get("proxy_https") and entry["proxy_https"] != fetch:
-                # DSN §7.1 / K4: proxy only rewrites the https fetch URL;
-                # pushurl always stays on the real address.
                 attrs[1] = f'fetch="{entry["proxy_https"]}"'
                 attrs.append(f'pushurl="{fetch}"')
             lines.append(f'    <remote {" ".join(attrs)} />')
@@ -432,7 +369,6 @@ def render_remotes(config: Dict) -> str:
         lines.pop()
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
-
 def render_remotes_local() -> str:
     names = ("github_https", "gitee_https", "gitlab_https", "yoctoproject_https")
     lines = [
@@ -446,7 +382,6 @@ def render_remotes_local() -> str:
     lines.append('</manifest>')
     lines.append('')
     return "\n".join(lines)
-
 def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
     cfg = config.get("config") or {}
     https_repo = cfg.get("quickstart_https_repo")
@@ -463,85 +398,57 @@ def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
             },
         }
     return QUICKSTART_EXAMPLES
-
 def build_render_plan(config: Dict) -> Dict[str, str]:
     plan: Dict[str, str] = {}
     by_platform: Dict[str, List[Dict]] = defaultdict(list)
     by_topic: Dict[str, List[Dict]] = defaultdict(list)
     by_group: Dict[str, List[Dict]] = defaultdict(list)  # B0.6/D12：选择单位=组
-
     for repo in config.get("repositories", []):
         project = build_project_entry(config, repo)
         owner = get_owner(repo["name"])
-        # N7（用户裁定）：自有仓不进 by-topic/by-platform 主题分片——其余组不得包含
-        # 我的仓库（F-97：owner 维度分片已删除，自有仓仅经组分片分发）。
         is_own = owner == _CFG_OWNER
         if repo["platform"] and not is_own:
             by_platform[repo["platform"]].append(project)
         topic_slug = slugify(repo["topic"])
         if topic_slug and not is_own:
             by_topic[topic_slug].append(project)
-        # D6/D12：组是选择单位，每个组一个 include 分片（default.xml 按所选组拼装）。
-        # 用户裁定（feat/ci-seven-things）：mirror/docker 打包时每仓只能归一个组分片，
-        # 否则同一 path 在 default.xml 重复 → repo init fatal duplicate path。
-        # 分片归属取唯一 primary：image 为 mirror 前缀桶优先，否则取 groups 第一个。
         _groups = [str(g).strip() for g in (repo.get("groups") or []) if str(g).strip()]
         _bucket = str(repo.get("image") or "").strip()
         primary = _bucket if _bucket.startswith("mirror") else (_groups[0] if _groups else "other")
         by_group[primary].append(project)
-
-    # B0.6：remotes 拆两版——public（https，拉源码）/ local（file:// mirror，D11 ②）。
     plan["manifests/remotes/remotes-public.xml"] = render_remotes(config)
     plan["manifests/remotes/remotes-local.xml"] = render_remotes_local()
-    # 兼容保留旧路径钩子（by-* 分片仍 include 它们；历史消费脚本可能引用）。
     plan["manifests/_remotes.xml"] = render_remotes(config)
     plan["manifests/_base.xml"] = render_hooks()
-
-    # B0.6：每 group 一个 include 分片（无 headers，纯 project 列表）。
     for group, projects in sorted(by_group.items()):
         plan[f"manifests/include/group-{group}.xml"] = _shared_render_manifest(projects, headers=())
-
     for platform, projects in sorted(by_platform.items()):
         plan[f"manifests/generated/by-platform/{platform}.xml"] = render_xml_manifest(projects)
     for topic, projects in sorted(by_topic.items()):
         plan[f"manifests/generated/by-topic/{topic}.xml"] = render_xml_manifest(projects)
-
     for path, example in _quickstart_examples(config).items():
         try:
             repo = find_repository(config, example["repo_name"])
         except KeyError:
-            # P1-6 附加防呆：Excel 演进删除/改名仓后 quickstart 引用断链——跳过并告警，不炸全量生成
             print("WARN: quickstart 示例引用的仓库不在快照中，跳过 %s: %s" % (path, example["repo_name"]))
             continue
         project = build_project_entry(config, repo, example["protocol"])
         plan[path] = render_xml_manifest([project])
-
-    # D12/B0.6：default.xml 仅放 include（remotes-public + 全部 group 分片）；
-    # PLN-20261210-001/TC13b：repo <include> 相对清单仓根解析——清单在 manifests/ 子目录，
-    # include 路径必须带 manifests/ 前缀，否则远端 repo init -m manifests/default.xml 报
-    # 「include doesn't exist」（存量 bug，实链验证抓出）。
-    # F-96（TSK-20261212 用户裁定）：default-local.xml 退役——manifest 侧不做任何本地
-    # 变体，消费端 repo init 直指真仓 default.xml。
     group_includes = ["manifests/remotes/remotes-public.xml"] + [
         f"manifests/include/group-{g}.xml" for g in sorted(by_group)
     ]
     plan["manifests/default.xml"] = render_index_manifest(group_includes)
     return plan
-
 SNAPSHOT_REPO_ORDER = [
     "name", "path", "branch", "platform", "仓库属性", "topic",
     "groups", "linkfiles", "description", "purpose", "标签分类", "note", "image",
-    # B20/R15：language / contents / relations / suggested_action / 仓库大小(MB) /
-    # size_source / size_reason 已随 Excel 列退役，不再进入快照。
 ]
-
 def compute_source_digest(repositories: List[Dict]) -> str:
     core = []
     for repo in repositories:
         core.append({key: repo.get(key) for key in SNAPSHOT_REPO_ORDER if key != "image"})
     raw = json.dumps(core, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
 def export_snapshot(merged: Dict, out_path: Path) -> None:
     repositories = []
     for repo in merged.get("repositories", []):
@@ -561,18 +468,13 @@ def export_snapshot(merged: Dict, out_path: Path) -> None:
         },
         "config": {
             **merged.get("config", {}),
-            # B17/D4：退役镜像名单随快照下发（单一源链 config.yaml → 快照 → 消费侧
-            # 组菜单过滤）；离线 kit 无 config.yaml 时消费侧回退 pool_config 内置名单。
             "retired_images": _cfg_retired_images(),
         },
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    # TSK-007 #1: Chinese characters are written as-is (no \uXXXX escapes);
-    # the pretty-format-json hook now runs with --no-ensure-ascii to match.
     out_path.write_text(
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-
 def writeback_machine_columns(xlsx_path: Path, merged: Dict,
                               size_overrides: Dict[str, float] = None) -> List[str]:
     if _load_xlsx is None:
@@ -583,17 +485,13 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict,
     try:
         ws = wb["repos"]
         header = [c.value for c in ws[1]]
-        # 定位/追加 image 列（放 note 之后，作为最后一列）
         if "image" in header:
             img_col = header.index("image") + 1
         else:
             img_col = ws.max_column + 1
             ws.cell(row=1, column=img_col).value = "image"
-        # B7-1：表头保持纯 'image'（load_from_excel 精确匹配列名）；
-        # "机器生成"说明写到第 2 行列说明，不改表头（否则重读报缺列）
         ws.cell(row=1, column=img_col).value = "image"
         name_col = header.index("name") + 1 if "name" in header else 1
-        # 第 2 行列说明
         ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = (
             "机器生成列：private/topic/other，每次生成自动覆盖；"
             "人工填 big-<仓名> 表示大仓例外桶，生成时保留不覆盖（B20/R08）")
@@ -608,26 +506,21 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict,
                 continue
             current = str(ws.cell(row=row, column=img_col).value or "").strip()
             if current.startswith(_BIG_PREFIX):
-                # B20/R08：人工指定的 big-<仓名> 例外桶保留，生成不覆盖（不新增列）。
                 touched.append(nm)
                 continue
             ws.cell(row=row, column=img_col).value = repo.get("image", "")
-            # B20/R15：size_overrides 已退役（无体积列可写），此处忽略。
             touched.append(nm)
         wb.save(xlsx_path)
         return touched
     finally:
         wb.close()
-
 DOCS_ROW_FALLBACK = 2
-
 def write_plan(root: Path, plan: Dict[str, str]) -> None:
     for relative_path, content in plan.items():
         target = root / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
     _remove_orphans(root, plan)
-
 def _remove_orphans(root: Path, plan: Dict[str, str]) -> None:
     generated_dirs = (
         root / "manifests/include",
@@ -640,7 +533,6 @@ def _remove_orphans(root: Path, plan: Dict[str, str]) -> None:
             relative = str(target.relative_to(root))
             if relative not in plan:
                 target.unlink()
-
 def check_plan(root: Path, plan: Dict[str, str]) -> Tuple[bool, List[str]]:
     mismatches = []
     for relative_path, expected in plan.items():
@@ -649,7 +541,6 @@ def check_plan(root: Path, plan: Dict[str, str]) -> Tuple[bool, List[str]]:
         if actual != expected:
             mismatches.append(relative_path)
     return not mismatches, mismatches
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate repo manifests from the Excel workbook (DSN D1/D2)."
@@ -686,13 +577,10 @@ def parse_args() -> argparse.Namespace:
         help="七件事-④：排除 config/data/deleted-repos.json 中记录的已删除仓库（autofill --mark-deleted 产出）",
     )
     return parser.parse_args()
-
 def main() -> int:
     args = parse_args()
     try:
         if args.excel:
-            # B7-1：--writeback 前 Excel 可能尚无 image 列，容忍读入（缺失列视为空）；
-            # 修数据阶段跳过门禁（size 待回填），正式 --check 才是门禁落点
             merged = load_from_excel(args.xlsx, allow_missing_machine_cols=args.writeback,
                                      skip_gate=args.writeback)
             if args.writeback:
@@ -701,8 +589,6 @@ def main() -> int:
                     payload = json.loads(args.size_overrides.read_text(encoding="utf-8"))
                     overrides = payload.get("sizes", payload)
                 touched = writeback_machine_columns(args.xlsx, merged, overrides)
-                # 写回后重读，确保快照 digest 基于最终 Excel 内容（含实测 size）；
-                # 修数据阶段跳过门禁（size 可能仍缺，正式 --check 才是门禁落点）
                 merged = load_from_excel(args.xlsx, skip_gate=True)
                 if args.export_json:
                     export_snapshot(merged, Path(args.export_json))
@@ -724,7 +610,6 @@ def main() -> int:
             if args.export_json:
                 export_snapshot(merged, Path(args.export_json))
         else:
-            # P2-7/H2：legacy JSON 目录分支已退役（TSK-005），只保留 Excel 模式
             print("必须使用 --excel 模式（legacy JSON 目录分支已退役）")
             return 2
         if args.skip_deleted:
@@ -751,6 +636,5 @@ def main() -> int:
         return 0
     write_plan(args.output, plan)
     return 0
-
 if __name__ == "__main__":
     raise SystemExit(main())

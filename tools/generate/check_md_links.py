@@ -1,25 +1,18 @@
-"""P2-1：Markdown 文档内链校验——扫描 README 与 docs/**/*.md 中引用的 docs/ 相对路径，验证文件存在。"""
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import re
-
 ROOT = _ROOT
 LINK_RE = re.compile(r"`?(docs/[A-Za-z0-9._/\-]+\.(?:md|xml|xlsx|json))`?")
-
 def iter_docs():
     yield ROOT / "README.md"
     yield from sorted((ROOT / "docs").rglob("*.md"))
-
 def main() -> int:
     broken = []
     for md in iter_docs():
@@ -40,6 +33,5 @@ def main() -> int:
         return 1
     print("md 内链校验 OK（README + docs/**/*.md）")
     return 0
-
 if __name__ == "__main__":
     raise SystemExit(main())

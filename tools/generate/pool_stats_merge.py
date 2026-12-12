@@ -1,12 +1,9 @@
-#!/usr/bin/env python3
-"""pool_stats_merge.py — v2 方案 B：构建期采集体积 → config/data/pool-stats.json。"""
 import json
 import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-
 def merge(sizes_file, stats_path):
     lines = [l.strip() for l in Path(sizes_file).read_text(
         encoding="utf-8").splitlines() if l.strip()]
@@ -22,9 +19,6 @@ def merge(sizes_file, stats_path):
             print("警告：既有 %s 解析失败（%s），按空重建" % (p, e), file=sys.stderr)
             stats = {}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    # v2 迁移（GUIDE-image-governance §3）：菜单展示列——镜像名 + 包级可见性。
-    # 可见性是 ghcr 包级属性（全部桶同包 manifests），匿名探测一次：200=public、404=private、
-    # 网络失败=unknown（CI 直连 ghcr 正常；离线场景菜单显示「未知」不编造）。
     owner = "zeek"
     try:
         import pool_config
@@ -65,7 +59,6 @@ def merge(sizes_file, stats_path):
                             sort_keys=True) + "\n", encoding="utf-8")
     print("POOL_STATS_OK %s：%d 桶（本次更新 %d）" % (p, len(stats), len(lines)))
     return 0
-
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         print("用法: pool_stats_merge.py <sizes.txt> <config/data/pool-stats.json>",

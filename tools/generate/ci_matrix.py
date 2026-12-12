@@ -1,24 +1,18 @@
-"""P2-7：CI 组矩阵与 tag 生成（group-pool.yml plan 步原内联 python 下沉）。"""
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import json
 import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-
 ROOT = _ROOT
-
 def _yaml_groups():
     try:
         sys.path.insert(0, str(ROOT / "tools"))
@@ -26,19 +20,16 @@ def _yaml_groups():
         return groups()
     except Exception:
         return []
-
 def _snapshot_repos(snapshot_path=None):
     snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
     try:
         return json.loads(Path(snap).read_text(encoding="utf-8")).get("repositories", [])
     except Exception:
         return []
-
 def _snapshot_images(snapshot_path=None):
     imgs = sorted({str(r.get("image") or "").strip() for r in _snapshot_repos(snapshot_path)
                    if str(r.get("image") or "").strip()})
     return imgs
-
 def _snapshot_image_enc(snapshot_path=None):
     out = {}
     for r in _snapshot_repos(snapshot_path):
@@ -46,7 +37,6 @@ def _snapshot_image_enc(snapshot_path=None):
         if im:
             out[im] = out.get(im, False) or str(r.get("仓库属性", "")).strip() == "private"
     return out
-
 def parse_groups(text):
     return [
         g.strip()
@@ -54,7 +44,6 @@ def parse_groups(text):
         for g in line.split("#", 1)[0].strip().split(",")
         if g.strip()
     ]
-
 def plan(groups_env, tag_env):
     env_images = (groups_env or "").strip()
     if env_images:
@@ -64,15 +53,12 @@ def plan(groups_env, tag_env):
         images = ",".join(imgs) if imgs else "other"
     tag = (tag_env or "").strip() or datetime.now(timezone.utc).strftime("%Y%m%d")
     return {"image": parse_groups(images)}, tag
-
 def verify_groups(snapshot_path=None):
     groups = _yaml_groups()
     snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
     data = json.loads(Path(snap).read_text(encoding="utf-8"))
     counts = {g: 0 for g in groups}
     for r in data.get("repositories", []):
-        # B18：config lists.groups = 活跃桶集合（image 维度）。private 等属性桶在
-        # groups 字段中不存在，须同时按 image 列计数，否则属性桶恒判零仓组。
         hit = set()
         img = str(r.get("image") or "").strip()
         if img in counts:
@@ -87,7 +73,6 @@ def verify_groups(snapshot_path=None):
             counts[g] += 1
     empty = [g for g, n in counts.items() if n == 0]
     return counts, empty
-
 def _tag_to_image(tag):
     import re
     t = str(tag or "").strip()
@@ -100,7 +85,6 @@ def _tag_to_image(tag):
     t = re.sub(r"-\d{8}$", "", t)
     t = re.sub(r"-meta$", "", t)
     return t.strip("-")
-
 def _retired_set(extra=None):
     try:
         sys.path.insert(0, str(ROOT / "tools"))
@@ -109,16 +93,12 @@ def _retired_set(extra=None):
     except Exception:
         base = ["smoke"]
     return set(str(x) for x in base) | set(str(x) for x in (extra or []) if str(x).strip())
-
 def _classify_images(published_csv, allow_retired=None):
     matrix = set(_snapshot_images())
     retired = _retired_set(allow_retired)
-    # B16/F-63：非桶镜像白名单——合法存在但不参与桶矩阵发布校验的镜像 tag。
-    # kit=消费工具链（原有硬编码），testenv=测试环境镜像（B16/MS-2 testenv.yml 推送）。
     non_bucket = {"kit", "testenv"}
     tags = [t.strip() for t in (published_csv or "").split(",") if t.strip()]
     tagset = set(tags)
-    # 每个 tag 归一到 image（含矩阵外的）
     seen_images = set()
     for t in tags:
         im = _tag_to_image(t)
@@ -134,26 +114,21 @@ def _classify_images(published_csv, allow_retired=None):
         base_ok = image in tagset or any(
             t.startswith(image + "-") and t != meta and not t.startswith(meta + "-")
             and len(t) == len(image) + 9 and t[len(image) + 1:].isdigit() for t in tagset)
-        # 兼容裸 image 名（BDD 传入）：related 仅含 image 本身即视为 base_ok
         if image in tagset:
             base_ok = True
         if base_ok:
             published.append(image)
         else:
             drift.append(image)  # 有 tag 却无主 tag（只剩 meta 或异常）→ 漂移
-    # 矩阵外镜像名（如 esp32）→ 漂移；退役白名单（smoke）遗留 tag 与非桶镜像（kit/testenv）忽略。
     outside = sorted(im for im in seen_images
                      if im and im not in non_bucket and im not in matrix and im not in retired)
     drift = sorted(set(drift) | set(outside))
     return published, pending, drift
-
 def verify_images(published_csv=None, allow_retired=None):
     return _classify_images(published_csv, allow_retired=allow_retired)
-
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "plan"
     if cmd == "plan":
-        # B2：优先 IMAGES（image 维度），兼容 GROUPS（旧 env，值语义相同=镜像列表）
         env_images = os.environ.get("IMAGES") or os.environ.get("GROUPS")
         matrix, tag = plan(env_images, os.environ.get("TAG_IN"))
         print("matrix=" + json.dumps(matrix, ensure_ascii=False))
@@ -169,16 +144,12 @@ def main() -> int:
         print("GROUPS_VERIFY_OK：%d 组均登记有仓" % len(counts))
         return 0
     if cmd == "verify-images":
-        # B13/P0-3：三段输出——PENDING（首次引导，放行）/ DRIFT（真漂移，拦截）。
-        # B14/P0-2：--allow-retired 追加退役白名单；O6 打印 drift 的具体 tag 列表（不再只打镜像名）。
         allow = [x.strip() for x in os.environ.get("ALLOW_RETIRED", "").split(",") if x.strip()]
         pub, pending, drift = verify_images(os.environ.get("PUBLISHED_GROUPS"), allow_retired=allow)
         print("IMAGES_PUBLISHED=" + ",".join(pub))
         print("IMAGES_PENDING=" + ",".join(pending))
         print("IMAGES_DRIFT=" + ",".join(drift))
-        # bootstrap 开关：false（默认）只放行 PENDING，DRIFT 仍拦截；true 语义相同（PENDING 本就放行）。
         if drift:
-            # B14/P0-2：把矩阵外 drift 镜像对应的具体 tag 列出来，一眼看出是不是历史遗留。
             all_tags = [t.strip() for t in (os.environ.get("PUBLISHED_GROUPS") or "").split(",") if t.strip()]
             drift_tags = [t for t in all_tags if _tag_to_image(t) in drift]
             print("IMAGES_MISSING=" + ",".join(drift), file=sys.stderr)  # 兼容旧日志字段名
@@ -190,8 +161,6 @@ def main() -> int:
               % (len(pub), len(pending)))
         return 0
     if cmd == "verify-postpush":
-        # B10-4/P0：CI 全量推送后回拉校验——每个派生 image 的 base 与 -meta tag 必须真实存在。
-        # 数据源必须是路由出的 image 名（快照 image 列），不是组名。
         tag_file = os.environ.get("PUBLISHED_TAGS_FILE", "")
         if tag_file and Path(tag_file).is_file():
             tags = [l.strip() for l in Path(tag_file).read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -199,7 +168,6 @@ def main() -> int:
             tags = [t.strip() for t in os.environ.get("PUBLISHED_TAGS", "").split(",") if t.strip()]
         tagset = set(tags)
         imgs = _snapshot_images()
-        # 骨架/分桶发布：IMAGES env 限定本轮校验范围（未设则全量矩阵）
         only = [t.strip() for t in os.environ.get("IMAGES", "").split(",") if t.strip()]
         if only:
             imgs = [i for i in imgs if i in only]
@@ -209,7 +177,6 @@ def main() -> int:
             meta = image + "-meta"
             base_ok = image in tagset or any(
                 t.startswith(image + "-") and not t.startswith(meta + "-") and t != meta for t in tagset)
-            # B12/P0-2：meta 仅 has_encrypted=true 的桶要求；纯明文桶构建侧不产，缺 meta 不算失败。
             meta_required = bool(enc_map.get(image, False))
             meta_ok = (not meta_required) or (meta in tagset or any(t.startswith(meta + "-") for t in tagset))
             if not base_ok:
@@ -230,6 +197,5 @@ def main() -> int:
         return 0
     print("用法: ci_matrix.py plan | verify-groups | verify-images | verify-postpush", file=sys.stderr)
     return 2
-
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -1,19 +1,13 @@
-# -*- coding: utf-8 -*-
-"""pool_kit —— 消费套件 README 生成器（mirror 流程主线）。"""
-# --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
 _HERE = _BootstrapPath(__file__).resolve().parent
 _CHAINS = ("common", "generate", "sync", "build", "consume")
 _TOOLS_ROOT = _HERE.parent if (_HERE.name in _CHAINS and (_HERE.parent / "common").is_dir()) else _HERE
-# 仓库布局下排除 kit 抽取目录 pool-tools（旧版模块会遮蔽 tools/common 权威源）
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path:
         _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == "tools" else _TOOLS_ROOT
-# --- end bootstrap ---
 import pool_config
-
 HEADER = """manifests 离线消费套件（plan → apply → verify 一键还原）
 ======================================================
 前提：python3.10+（纯标准库）；还原私有仓库需 JWE 私钥（管理员离线分发）。
@@ -55,7 +49,6 @@ A2  还原与拉取默认匿名、不需要 PAT；仅在回推代码或克隆远
 
 完整文档：manifests 仓库 docs/00-guide/GUIDE-restore-oneclick.md
 """
-
 def render_readme(groups, date_tag=""):
     lines = ["  组镜像（%s）      仓库数   private" % pool_config.IMAGE_REPO,
              "  " + "-" * 58]
