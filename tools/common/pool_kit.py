@@ -33,6 +33,8 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
   # 方式 B：repo 多仓工作流（F-96：manifest 直指真仓，本地 XML 清单已退役）
   # 初次/更新统一（组参数 -g 来自安装器累积的 pool-groups.txt；--reference 走本地对象优先）：
   bash $HOME/mirror/checkout.sh <目标目录>
+  # 日常增量同步（F-99）：git 裸镜像 fetch 只增不减 + 镜像层可达校验
+  bash mirror-sync.sh $HOME/mirror            # --repos-only / --images-only 可选
   # 等价手工：repo init -u https://github.com/zeek-zhao/manifests.git -b main \
   #   -m manifests/default.xml -g <组列表> --reference=$HOME/mirror/ --no-clone-bundle && repo sync -j4
 

@@ -100,8 +100,30 @@ python3 tools/build/pool_build.py --group <g>                    # fetch→build
 - `docs/90-archive/` 冻结历史文档（含旧 GUIDE，带三处版本一致性门禁）；任务书在 `docs/10-task/`，操作日志在 `docs/40-log/`。
 - 行为验收：`cd tests && python3 -m unittest test_bdd_features`（259 场景）；静态门禁见 `.github/workflows/checks.yml`。
 
+## 6. mirror 本地增量同步与前缀开关（F-99）
+
+落位根不是一次性产物：`tools/consume/mirror-sync.sh` 提供日常增量同步与镜像层校验（kit 内随包分发）：
+
+```bash
+bash mirror-sync.sh ~/mirror                 # git 裸镜像 fetch --prune（只增不减）+ 镜像层可达校验，both
+bash mirror-sync.sh ~/mirror repos-only    # 只同步裸镜像（含 manifests.git），失败仓收集继续，报告 pool-sync-report.txt，有 FAIL exit 1
+bash mirror-sync.sh ~/mirror --images-only   # 只校验登记的 image:tag（skopeo 优先，docker 兜底），digest 记录入报告
+bash mirror-sync.sh ~/mirror --groups ai,esp # 仅校验指定组
+```
+
+受限网络两个开关（写在 `pool-restore.env`，环境变量同名优先；默认值与直连行为逐字节一致）：
+
+```bash
+GIT_URL_PREFIX=   # 留空=直连 github（默认）；CF 反代填完整前缀，拼在原 URL 前：
+                  #   https://cloudflare-github-proxy.<账户>.workers.dev/https://github.com
+                  # 生效方式：repo-env.sh 用 insteadOf 把 https://github.com/ 整体重写为 <prefix>https://github.com/（owner/repo 不变）
+GHCR_BASE=ghcr.io # registry 主机头，默认 ghcr.io；南大镜像填 ghcr.nju.edu.cn（只替换主机头，owner/repo 不变）；
+                  # restore-run.sh 经 --mirror 透传给镜像拉取
+```
+
 ## 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-12 | 首版：F-98 P4 按 v2 精简架构重写，合并归档 6 本旧 GUIDE 的活跃内容 |
+| v1.1 | 2026-12-12 | F-99：新增 §6 mirror 增量同步与 GIT_URL_PREFIX/GHCR_BASE 前缀开关 |

@@ -100,6 +100,8 @@ POOL_LANDING="$MIRROR_ROOT_ABS"
 POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
 POOL_GHCR_BASE="${GHCR_BASE:-}"     # 留空=自动探测直连/代理；镜像站代理填 https://<host>（须代理 ghcr 包 API）
 POOL_JOBS="$JOBS"
+GIT_URL_PREFIX="${GIT_URL_PREFIX:-}"  # F-99 git 前缀开关：留空=直连 github；可选 CF 反代 https://cloudflare-github-proxy.zeek-zhao.workers.dev/https://github.com（拼完整原 URL）
+GHCR_BASE="${GHCR_BASE:-ghcr.io}"     # F-99 registry 主机头：默认 ghcr.io；可选 ghcr.nju.edu.cn（南大镜像，替换主机头）
 ENVEOF
 }
 _pick_code_dir() {
@@ -259,6 +261,7 @@ else
   MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"; echo "当前镜像源: $MIRROR（registry API 经 GHCR_BASE 走代理）"
 fi
 export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
+case "$GHCR_BASE" in https://*|http://*) : ;; *) export GHCR_BASE="https://$GHCR_BASE" ;; esac  # F-99 防呆：主机头形式自动补 scheme
 if [ -n "$MIRROR" ] && [ "${GHCR_BASE}" = "https://ghcr.io" ]; then
   export GHCR_BASE="https://$MIRROR"
 fi
@@ -788,6 +791,21 @@ if [ -n "\${GH_TOKEN:-}" ]; then
   export GIT_CONFIG_KEY_1="url.https://x-access-token:\${GH_TOKEN}@github.com/.insteadOf"
   export GIT_CONFIG_VALUE_1="git@github.com:"
 fi
+# F-99 GIT_URL_PREFIX：非空时把 https://github.com/ 全部重写为 <prefix>https://github.com/（默认空=行为与旧版逐字节一致）
+if [ -z "\${GIT_URL_PREFIX:-}" ]; then
+  _envf="\$(dirname "\${BASH_SOURCE[0]}")/pool-restore.env"
+  if [ -f "\$_envf" ]; then
+    _pfx="\$(grep -E '^GIT_URL_PREFIX=' "\$_envf" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
+    if [ -n "\$_pfx" ]; then GIT_URL_PREFIX="\$_pfx"; fi
+  fi
+fi
+if [ -n "\${GIT_URL_PREFIX:-}" ]; then
+  _n="\${GIT_CONFIG_COUNT:-0}"
+  export GIT_CONFIG_KEY_\$_n="url.\${GIT_URL_PREFIX}https://github.com/.insteadOf"
+  export GIT_CONFIG_VALUE_\$_n="https://github.com/"
+  export GIT_CONFIG_COUNT=\$((_n+1))
+fi
+return 0 2>/dev/null || true
 ENVEOF
 cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
 #!/usr/bin/env bash
@@ -830,7 +848,7 @@ if [ \${#_SYNC_GROUPS[@]} -eq 0 ]; then
 fi
 GROUP_ARG="\$(IFS=,; echo "\${_SYNC_GROUPS[*]}")"
 # F-97 清单源：本地 manifests.git 镜像优先（离线/直连不稳定可用），缺失回退 https 真仓
-MURL="https://github.com/zeek-zhao/manifests.git"
+MURL="\${GIT_URL_PREFIX:-}https://github.com/zeek-zhao/manifests.git"
 if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
   MURL="\$MIRROR_ROOT/manifests.git"
   echo "清单源: 本地镜像 manifests.git（F-97；GitHub 直连不稳定兜底）"

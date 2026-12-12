@@ -1,0 +1,46 @@
+# TSK-20261212-003-mirror-sync-prefix-f99-v1.0.md
+
+| 属性 | 内容 |
+|---|---|
+| 编号 | TSK-20261212-003 |
+| 版本 | v1.0 |
+| 日期 | 2026-12-12 |
+| 编制 | AI Agent (zeek.zhao) |
+| 审核 | zeek.zhao（已确认，直接开工） |
+| 状态 | 执行中 |
+| 分支 | refactor/v2-slim（FF 回 main） |
+
+## 1. 任务目标（F-99 mirror 本地增量同步 + 镜像源前缀开关）
+
+1. 新脚本 `tools/consume/mirror-sync.sh`：用法 `bash mirror-sync.sh <mirror根> [repos-only|--images-only] [--groups g1,g2]`（无参=both）。
+   - **repos 模式**：遍历落位根 `*/*.git`（含 manifests.git），逐仓 `git fetch --prune` origin（origin 指向 GIT_URL_PREFIX + 真仓 URL；已存 origin 的直接 fetch 后核对 URL 前缀）；只增不减，不删本地分支/引用；失败收集继续，末尾同步报告（OK/FAIL/ahead 清单），有 FAIL exit 1。
+   - **images 模式**：读 pool-stats.json / pool-restore.env 登记的 image:tag，skopeo（有则用）或 docker pull 校验可达性 + digest 记录（registry 用 GHCR_BASE）。
+   - GIT_URL_PREFIX / GHCR_BASE 从 pool-restore.env / 环境读，缺省默认（空 / ghcr.io）。
+2. pool-restore.env 生成模板加两字段（默认值保持现状，注释给可选列表）：
+   - `GIT_URL_PREFIX=`（空=直连；可选 `https://cloudflare-github-proxy.zeek-zhao.workers.dev/https://github.com/`，拼完整原 URL）；
+   - `GHCR_BASE=ghcr.io`（可选 `ghcr.nju.edu.cn`，替换主机头）。
+   - checkout.sh 真仓回退 URL、restore-run.sh 镜像拉取路径统一改读；GIT_URL_PREFIX 为空时生成物默认输出与现状逐字节一致（BDD 逐字面断言同步改指向，只改指向不删校验）。
+3. kit 打包：config.yaml kit.files 加 mirror-sync.sh；pool_kit README 提及；pool-tools 本地副本同步。
+4. BDD 新增场景（不改旧场景文本）：SC-F99-01（repos-only 只增不减/prefix 注入/失败仓报告）、SC-F99-02（prefix 默认空逐字节一致 + 拼接防呆 https:// 去重 + GHCR 主机替换）。
+5. 文档：GUIDE-main 补 §；LOG-20261212-005 留档。
+6. 验收：全量 BDD 259+新增全 OK（仓库根跑）；绿即 commit+push（F-99: ...）；CI checks 过后 dispatch consumer-kit 重发 :kit。
+
+## 2. 硬约束
+
+- features 旧场景文本一个字不改；bdd 断言只许改指向不许删校验。
+- checkout.sh 生成内容逐字节兼容面：GIT_URL_PREFIX 为空时行为与输出与现状一致。
+- 提交身份 zeek.zhao；临时脚本用完即删。
+
+## 3. 风险
+
+| 风险 | 对策 |
+|---|---|
+| checkout.sh 文本被多个 BDD 步骤子串钉住 | 改动后逐断言核对，改指向保语义 |
+| prefix 拼接歧义（主机头/CF 全 URL/尾斜杠） | prefix_join 单一实现 + --join 自检模式 + BDD 覆盖 |
+| images 校验依赖网络 | digest 记录失败仅报告不中断 repos 同步 |
+
+## 变更记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1.0 | 2026-12-12 | 首版，用户确认后生效 |
