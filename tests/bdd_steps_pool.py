@@ -4793,8 +4793,7 @@ def then_r09_refs(ctx, a, b, c):
 def given_r13_fake_registry(ctx):
     import sys as _s
     import tempfile as _tf
-    _s.path.insert(0, str(_HERE.parent / "tools" / "sync"))
-    import fake_registry as _fr
+    import engine.support as _fr
     bare = Path(_tf.mkdtemp(prefix="bdd-r13-bare-")) / "bare.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     wt = Path(_tf.mkdtemp(prefix="bdd-r13-wt-"))
@@ -4818,7 +4817,7 @@ def given_r13_fake_registry(ctx):
 
 @step("when", r"运行还原验收闸门 跳过 G2 与 G3")
 def when_r13_gates(ctx):
-    import accept_restore as _ar
+    import engine.support as _ar
     import pool_restore as _pr
     _orig = _pr.GHCR_BASE
     _pr.GHCR_BASE = ctx["r13_base"]
@@ -4853,7 +4852,7 @@ def then_r13_skip(ctx):
 
 @step("given", r"读取验收闸门源码")
 def given_r10_src(ctx):
-    ctx["r10_src"] = (_HERE.parent / "tools" / "sync" / "accept_restore.py").read_text(encoding="utf-8")
+    ctx["r10_src"] = (_HERE.parent / "tools" / "engine" / "support.py").read_text(encoding="utf-8")
 
 
 @step("when", r"检查检出闭环命令形态")
@@ -4884,7 +4883,7 @@ def given_r10_fail(ctx):
 
 @step("when", r"解析失败仓并区分池内池外")
 def when_r10_fail(ctx):
-    import accept_restore as _ar
+    import engine.support as _ar
     import tempfile as _tf
     land = Path(_tf.mkdtemp(prefix="bdd-r10-"))
     (land / "mirror-manifest.txt").write_text("pool/a.git\t/x/a.git\t" + "a" * 40 + "\n",
@@ -4908,7 +4907,7 @@ def given_r11_logs(ctx):
 
 @step("when", r"统计第二次 sync 网络下载行")
 def when_r11_count(ctx):
-    import accept_restore as _ar
+    import engine.support as _ar
     ctx["r11_n1"] = _ar._network_line_count(ctx["r11_first"])
     ctx["r11_n2"] = _ar._network_line_count(ctx["r11_second"])
 
@@ -4930,7 +4929,7 @@ def given_r10_manifest(ctx):
 
 @step("when", r"读取落位池内仓路径集合")
 def when_r10_manifest(ctx):
-    import accept_restore as _ar
+    import engine.support as _ar
     ctx["r10m_set"] = _ar._landed_paths(ctx["r10m_land"])
 
 
@@ -4949,7 +4948,7 @@ def then_r11_blobs(ctx, n):
 
 @step("then", r"落位目录保留池 tar 且与清单 sha256 一致")
 def then_r11_keep_tar(ctx):
-    import accept_restore as _ar
+    import engine.support as _ar
     import hashlib as _h
     land = ctx.get("r11_land") or ctx.get("r13_land")
     assert land, "缺少落位目录"
@@ -4967,8 +4966,8 @@ def when_r11_twice(ctx):
     import sys as _s2
     import tempfile as _tf2
     _s2.path.insert(0, str(_HERE.parent / "tools" / "sync"))
-    import fake_registry as _fr
-    import accept_restore as _ar
+    import engine.support as _fr
+    import engine.support as _ar
     import pool_restore as _pr
     land = _tf2.mkdtemp(prefix="bdd-r11-land-")
     ctx["r11_land"] = land
@@ -5040,7 +5039,7 @@ def when_r10_real(ctx):
                          "-m", "default.xml"], cwd=land, capture_output=True, text=True)
     r2 = subprocess.run(["repo", "sync", "-j4"], cwd=land, capture_output=True, text=True)
     r3 = subprocess.run(["repo", "sync", "-j4"], cwd=land, capture_output=True, text=True)
-    import accept_restore as _ar
+    import engine.support as _ar
     ctx["r10_real"] = {
         "init": r1.returncode, "sync": r2.returncode, "sync2": r3.returncode,
         "net2": _ar._network_line_count((r3.stdout or "") + (r3.stderr or "")),
@@ -5065,8 +5064,7 @@ def then_r10_real(ctx):
 def given_r06_keypair(ctx):
     import sys as _s
     import tempfile as _tf
-    _s.path.insert(0, str(_HERE.parent / "tools" / "sync"))
-    import fake_registry as _fr
+    import engine.support as _fr
     # 临时密钥对：CI 专用，绝不落仓库（红线 4）。JWE 只需公钥做 recipient，
     # 这里用 openssl 生成 RSA 2048 临时密钥对模拟 jwe.key/jwe.pub 的契约形态。
     kdir = Path(_tf.mkdtemp(prefix="bdd-r06-key-"))
@@ -5107,7 +5105,7 @@ def given_r06_keypair(ctx):
 
 @step("when", r"运行私有桶还原验收闸门 跳过 G2 与 G3")
 def when_r06_gates(ctx):
-    import accept_restore as _ar
+    import engine.support as _ar
     import pool_restore as _pr
     _orig = _pr.GHCR_BASE
     _pr.GHCR_BASE = ctx["r06_base"]
@@ -5184,7 +5182,7 @@ _B21_TOOLS = Path(__file__).resolve().parent.parent / "tools"
 def _b21_load(name):
     import importlib.util
     spec = importlib.util.spec_from_file_location(
-        name, str(_B21_TOOLS / "sync" / (name + ".py")))
+        "engine_support_" + name, str(_B21_TOOLS / "engine" / "support.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -5204,8 +5202,8 @@ def then_b21_paths(ctx):
     assert wb.exists(), "WORKBOOK 不存在: %s" % wb
     assert "catalogs" not in str(s.DEFAULT_XLSX)
     assert "catalogs" not in str(a.DEFAULT_XLSX)
-    src_a = (_B21_TOOLS / "sync" / "autofill_repos.py").read_text(encoding="utf-8")
-    src_s = (_B21_TOOLS / "sync" / "sync_self_repos.py").read_text(encoding="utf-8")
+    src_a = (_B21_TOOLS / "engine" / "support.py").read_text(encoding="utf-8")
+    src_s = src_a
     assert "工作簿不存在" in src_s and "工作簿不存在" in src_a, "缺文件领域错误缺失"
     # B21/F-84：config 表 self_owner 必须从 row2 起可读（min_row=3 曾跳过致 CI rc=2）
     assert "min_row=2" in src_s, "sync_self_repos 未按 row2 起读 config 表（F-84）"
@@ -5257,7 +5255,7 @@ def then_b21_guides(ctx):
 
 @step("when", r"审视 stats_report 实现")
 def when_b21_stats(ctx):
-    ctx["b21_stats"] = ((_B21_TOOLS / "sync" / "stats_report.py").read_text(encoding="utf-8"),
+    ctx["b21_stats"] = ((_B21_TOOLS / "engine" / "support.py").read_text(encoding="utf-8"),
                         _b21_load("stats_report"))
 
 

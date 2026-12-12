@@ -29,17 +29,17 @@ jobs:
       - name: 已删除仓库反向比对（404 → deleted-repos.json）
         env:
           GH_TOKEN: ${{ secrets.EXCEL_PAT }}
-        run: PYTHONPATH=. python3 tools/sync/autofill_repos.py --mark-deleted
+        run: PYTHONPATH=. python3 tools/engine/support.py autofill_repos --mark-deleted
 
       - name: 回填真实状态（基于老 Excel）
         env:
           GH_TOKEN: ${{ secrets.EXCEL_PAT }}
-        run: PYTHONPATH=. python3 tools/sync/autofill_repos.py
+        run: PYTHONPATH=. python3 tools/engine/support.py autofill_repos
 
       - name: 同步自有仓库统计
         env:
           GH_TOKEN: ${{ secrets.EXCEL_PAT }}
-        run: PYTHONPATH=. python3 tools/sync/sync_self_repos.py
+        run: PYTHONPATH=. python3 tools/engine/support.py sync_self_repos
 
       - name: 格式归一化 + 校验（老 Excel 门禁）
         run: |
