@@ -28,7 +28,7 @@ import json
 import xml.etree.ElementTree as ET
 
 # 与 merge_manifests.py 保持同步
-BLACKLIST = {"external/qct/sa525m_emmc", "yocto-downloads-3.1"}
+BLACKLIST = {"external/qct/sa525m_emmc", "yocto-downloads-3.1", "external/clo/private/"}
 AUTO_PREFIXES = ("external/qct/sa5",)
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))

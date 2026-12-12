@@ -40,6 +40,7 @@ PATH_MAP = {
 BLACKLIST = {
     "external/qct/sa525m_emmc",
     "yocto-downloads-3.1",
+    "external/clo/private/",  # 535 上游坏条目：name 尾斜杠缺库名，gerrit 无此仓
 }
 
 # 自动重写规则：name 以这些前缀开头时，path 重写为 name 的最后一段

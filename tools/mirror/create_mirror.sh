@@ -21,7 +21,8 @@ OUTPUT_DIR="${PROJECT_ROOT}/output/manifests"
 LOG_FILE="${PROJECT_ROOT}/output/log.log"
 DEFAULT_XML="sa525m/branches/sa525mr30_4.0_afp_rn93xx.r0.xml"
 MANIFEST_BRANCH="master"
-GIT_LINK="git://10.22.1.102"
+GERRIT_HOST="${GERRIT_HOST:-10.22.61.53}"   # gerrit git-daemon 地址，可环境变量覆盖
+GIT_LINK="git://${GERRIT_HOST}"
 
 # ======== 配置区：系列 × 子目录（只扫描一级，不递归） ========
 SERIES=(sa510m sa525m sa535m)
@@ -40,7 +41,7 @@ mkdir -p "${OUTPUT_DIR}"
 rm -rf "${OUTPUT_DIR:?}/"* 2>/dev/null || true
 mkdir -p "${OUTPUT_DIR}"
 
-repo init -u "${GIT_LINK}/manifest" -m "${DEFAULT_XML}" -b "${MANIFEST_BRANCH}" --repo-url=git://10.22.1.102/external/repo
+repo init -u "${GIT_LINK}/manifest" -m "${DEFAULT_XML}" -b "${MANIFEST_BRANCH}" --repo-url=git://${GERRIT_HOST}/external/repo
 
 echo "开始处理 manifest 文件 - $(date)" > "${LOG_FILE}"
 echo "系列配置: ${SERIES[*]} x ${SUBDIRS[*]}" | tee -a "${LOG_FILE}"
