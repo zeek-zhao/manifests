@@ -1,205 +1,125 @@
 # -*- coding: utf-8 -*-
-"""Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11)."""
+'Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11).'
 import argparse, re, sys, zipfile
 import html as _html
 from pathlib import Path
 _BOOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(_BOOT))
-import generate_manifests as gm  # noqa: E402
-from openpyxl import load_workbook  # noqa: E402
-from openpyxl.styles import Alignment, Font, PatternFill  # noqa: E402
-from openpyxl.utils import get_column_letter  # noqa: E402
-from openpyxl.workbook.defined_name import DefinedName  # noqa: E402
-from openpyxl.worksheet.datavalidation import DataValidation  # noqa: E402
-
+import generate_manifests as gm
+from openpyxl import load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
 DEFAULT_XLSX = gm.DEFAULT_XLSX
 DEFAULT_SNAPSHOT = gm.DEFAULT_SNAPSHOT
-DATA_START_ROW = 2  # 与 gm.DATA_START_ROW（config.yaml data_start_row）一致
-MAX_WRAP_WIDTH, MAX_PLAIN_WIDTH = 26, 18
-TAG_CATEGORIES = ["AI应用与工具", "C++工具与桌面", "DevOps与CI/CD", "ROS与机器人",
-                  "Yocto与嵌入式构建", "企业级项目", "元工具与工程流程", "博客与知识发布",
-                  "学习与示例", "嵌入式与驱动", "独立产品与应用", "笔记与知识库",
-                  "运维与监控", "Web与前端"]
-VISIBILITY_VALUES = ["public", "private"]  # TSK-009 #5：英文值域
-WRAP_COLUMNS = {"name", "path", "groups_manual", "linkfiles", "description", "purpose", "note"}
-NARROW_COLUMNS = {"branch", "platform", "仓库属性", "标签分类", "suggested_action", "value", "key", "区块"}
-HEADER_FILL = PatternFill("solid", fgColor="37474F")   # 深蓝灰表头（低饱和暗色）
-BAND_FILL_A = PatternFill("solid", fgColor="D6DEE7")   # 数据行条纹-深（偶数行）
-BAND_FILL_B = PatternFill("solid", fgColor="EBEFF4")   # 数据行条纹-浅（奇数行）
-TITLE_FILL = PatternFill("solid", fgColor="263238")    # 标题行
-COLUMN_DOCS = {  # 字段说明 sheet（生成物，内容不得改）
-    "repos": {
-        "name": "仓库名 owner/repo.git（唯一键；yoctoproject 允许裸 repo.git）",
-        "path": "检出路径（唯一，不以 / 开头；自有行空则 sync 补 project/<repo>）",
-        "branch": "分支（自有行由 excel-sync 按 API default_branch 刷新）",
-        "platform": "托管平台 gitee/github/gitlab/yoctoproject（外键→remotes 表）",
-        "topic": "主题（slug 用于 by-topic 维度）",
-        "groups_manual": "手填同步组（逗号分隔）；派生组（platform/topic/visibility/owner）由生成时计算，不回写 Excel（B20/R15）",
-        "linkfiles": "软链 src:dest，多条分号分隔（人工维护，自动化永不覆盖）",
-        "description": "仓库描述（自有行由 excel-sync 从 API 刷新）",
-        "purpose": "仓库用途（人工知识列，自动化永不覆盖）",
-        "contents": "主要内容（人工知识列）",
-        "relations": "仓库间关系（人工知识列）",
-        "仓库属性": "public/private（自有行由 excel-sync 按 API visibility 刷新）",
-        "标签分类": "统一标签体系（下拉可选，清单维护于统计表）",
-        "suggested_action": "维护建议（保留/更新/待确认/废弃，自由文本）",
-        "note": "备注（上游消失标注等）",
-        "image": "机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改",
-    },
-    "remotes": {
-        "platform": "平台名（repos.platform 外键）",
-        "https_url": "HTTPS fetch 地址",
-        "git_url": "git:// fetch 地址（可空）",
-        "proxy_https_url": "代理 HTTPS fetch 地址（use_proxy_https=TRUE 时生效）",
-    },
-    "config": {"键": "配置键", "值": "配置值", "说明": "含义"},
-}
-README_ROWS = [  # readme sheet 内容（生成物，不得改）
-    ("A.流程|1", "修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。"),
-    ("A.流程|2", "人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。"),
-    ("A.流程|3", "合并后人工触发 excel-sync：同步自有仓库（上游消失的行将被删除、新增仓库自动追加）→刷新动态统计与图表→确定性重建 manifests→--check→有差异才提交（[skip ci]）。"),
-    ("A.流程|4", "自有行（name 以 config.self_owner 开头）由自动化维护：branch/platform/description/仓库属性自动刷新；人工维护 path（已有值不覆盖）与 groups_manual/topic/知识列（永不覆盖）。B20/R15：体积列已退役，构建期由 pool_build._du_mb 实测（R08）。"),
-    ("B.结构|1", "repos/remotes/config 三表结构（B20/R15）：第 1 行表头（下拉自第 1 行即可点选）/ 第 2 行起数据；列说明已整体迁到独立的「字段说明」sheet，机器解析无歧义。"),
-    ("B.结构|2", "标签分类列下拉=内联枚举（14 类）+TagCategories 命名区域双保险；统计表按 public/private 与标签自动计数（COUNTIF/COUNTA）。"),
-    ("B.字典|repos.仓库属性", "public/private（GitHub API 实值，excel-sync 自动刷新）。"),
-    ("B.字典|repos.topic", "主题标签，驱动 by-topic 维度文件与 groups 派生属性（TSK-010）。"),
-    ("B.字典|动态统计", "GitHub API 实时拉取 stars/forks/size/pushed_at，含 4 张图表（标签分布条形/平台饼/size Top15 条形/public-private 饼）；gitee/gitlab/yoctoproject 平台指标留空。"),
-    ("C.指引|1", "双轨分工：groups/topic=manifest 拉取维度（技术栈/生态），标签分类=管理统计维度（业务属性）；两者由不同场景使用，不强行合并。"),
-    ("C.指引|2", "文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-repo-download-sync.md。"),
-]
-
-
+DATA_START_ROW = 2
+(MAX_WRAP_WIDTH, MAX_PLAIN_WIDTH) = (26, 18)
+TAG_CATEGORIES = ['AI应用与工具', 'C++工具与桌面', 'DevOps与CI/CD', 'ROS与机器人', 'Yocto与嵌入式构建', '企业级项目', '元工具与工程流程', '博客与知识发布', '学习与示例', '嵌入式与驱动', '独立产品与应用', '笔记与知识库', '运维与监控', 'Web与前端']
+VISIBILITY_VALUES = ['public', 'private']
+WRAP_COLUMNS = {'name', 'path', 'groups_manual', 'linkfiles', 'description', 'purpose', 'note'}
+NARROW_COLUMNS = {'branch', 'platform', '仓库属性', '标签分类', 'suggested_action', 'value', 'key', '区块'}
+HEADER_FILL = PatternFill('solid', fgColor='37474F')
+BAND_FILL_A = PatternFill('solid', fgColor='D6DEE7')
+BAND_FILL_B = PatternFill('solid', fgColor='EBEFF4')
+TITLE_FILL = PatternFill('solid', fgColor='263238')
+COLUMN_DOCS = {'repos': {'name': '仓库名 owner/repo.git（唯一键；yoctoproject 允许裸 repo.git）', 'path': '检出路径（唯一，不以 / 开头；自有行空则 sync 补 project/<repo>）', 'branch': '分支（自有行由 excel-sync 按 API default_branch 刷新）', 'platform': '托管平台 gitee/github/gitlab/yoctoproject（外键→remotes 表）', 'topic': '主题（slug 用于 by-topic 维度）', 'groups_manual': '手填同步组（逗号分隔）；派生组（platform/topic/visibility/owner）由生成时计算，不回写 Excel（B20/R15）', 'linkfiles': '软链 src:dest，多条分号分隔（人工维护，自动化永不覆盖）', 'description': '仓库描述（自有行由 excel-sync 从 API 刷新）', 'purpose': '仓库用途（人工知识列，自动化永不覆盖）', 'contents': '主要内容（人工知识列）', 'relations': '仓库间关系（人工知识列）', '仓库属性': 'public/private（自有行由 excel-sync 按 API visibility 刷新）', '标签分类': '统一标签体系（下拉可选，清单维护于统计表）', 'suggested_action': '维护建议（保留/更新/待确认/废弃，自由文本）', 'note': '备注（上游消失标注等）', 'image': '机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改'}, 'remotes': {'platform': '平台名（repos.platform 外键）', 'https_url': 'HTTPS fetch 地址', 'git_url': 'git:// fetch 地址（可空）', 'proxy_https_url': '代理 HTTPS fetch 地址（use_proxy_https=TRUE 时生效）'}, 'config': {'键': '配置键', '值': '配置值', '说明': '含义'}}
+README_ROWS = [('A.流程|1', '修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。'), ('A.流程|2', '人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。'), ('A.流程|3', '合并后人工触发 excel-sync：同步自有仓库（上游消失的行将被删除、新增仓库自动追加）→刷新动态统计与图表→确定性重建 manifests→--check→有差异才提交（[skip ci]）。'), ('A.流程|4', '自有行（name 以 config.self_owner 开头）由自动化维护：branch/platform/description/仓库属性自动刷新；人工维护 path（已有值不覆盖）与 groups_manual/topic/知识列（永不覆盖）。B20/R15：体积列已退役，构建期由 pool_build._du_mb 实测（R08）。'), ('B.结构|1', 'repos/remotes/config 三表结构（B20/R15）：第 1 行表头（下拉自第 1 行即可点选）/ 第 2 行起数据；列说明已整体迁到独立的「字段说明」sheet，机器解析无歧义。'), ('B.结构|2', '标签分类列下拉=内联枚举（14 类）+TagCategories 命名区域双保险；统计表按 public/private 与标签自动计数（COUNTIF/COUNTA）。'), ('B.字典|repos.仓库属性', 'public/private（GitHub API 实值，excel-sync 自动刷新）。'), ('B.字典|repos.topic', '主题标签，驱动 by-topic 维度文件与 groups 派生属性（TSK-010）。'), ('B.字典|动态统计', 'GitHub API 实时拉取 stars/forks/size/pushed_at，含 4 张图表（标签分布条形/平台饼/size Top15 条形/public-private 饼）；gitee/gitlab/yoctoproject 平台指标留空。'), ('C.指引|1', '双轨分工：groups/topic=manifest 拉取维度（技术栈/生态），标签分类=管理统计维度（业务属性）；两者由不同场景使用，不强行合并。'), ('C.指引|2', '文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-repo-download-sync.md。')]
 def _style_sheet(ws, header, band=False):
-    ws.freeze_panes = f"A{DATA_START_ROW}"
-    for cell in ws[1]:
-        cell.fill = HEADER_FILL
-        cell.font = Font(bold=True, color="FFFFFF")
+    ws.freeze_panes = f'A{DATA_START_ROW}'
+    for cell in ws[1]: cell.fill = HEADER_FILL; cell.font = Font(bold=True, color='FFFFFF')
     if band:
         for row_idx in range(DATA_START_ROW, ws.max_row + 1):
             fill = BAND_FILL_A if row_idx % 2 == 0 else BAND_FILL_B
             for cell in ws[row_idx]:
                 cell.fill = fill
-                name = str(header[cell.column - 1]) if cell.column - 1 < len(header) else ""
-                if name in WRAP_COLUMNS:
-                    cell.alignment = Alignment(wrap_text=True, vertical="top")
-
-
-def _tight_widths(ws):  # TSK-015：说明行文本不参与列宽，长文本列 wrap
+                name = str(header[cell.column - 1]) if cell.column - 1 < len(header) else ''
+                if name in WRAP_COLUMNS: cell.alignment = Alignment(wrap_text=True, vertical='top')
+def _tight_widths(ws):
     for col_cells in ws.columns:
         col = col_cells[0].column
         letter = get_column_letter(col)
-        header_name = str(ws.cell(1, col).value or "")
-        cjk = max((sum(2 if ord(c) > 0x2E7F else 1 for c in str(c.value) if c.value is not None)
-                   for c in col_cells if c.row != 2), default=0)
-        if header_name in WRAP_COLUMNS:
-            width = min(max(cjk + 2, 14), MAX_WRAP_WIDTH)
-        elif header_name in NARROW_COLUMNS:
-            width = min(max(cjk + 2, 8), MAX_PLAIN_WIDTH)
+        header_name = str(ws.cell(1, col).value or '')
+        cjk = max((sum((2 if ord(c) > 11903 else 1 for c in str(c.value) if c.value is not None)) for c in col_cells if c.row != 2), default=0)
+        if header_name in WRAP_COLUMNS: width = min(max(cjk + 2, 14), MAX_WRAP_WIDTH)
+        if header_name in NARROW_COLUMNS: width = min(max(cjk + 2, 8), MAX_PLAIN_WIDTH)
         else:
             width = min(cjk + 2, MAX_PLAIN_WIDTH)
         ws.column_dimensions[letter].width = width
-
-
-def _rebuild_stats(wb, header, platform_values):  # 统计表：公式随 repos 自动更新
-    if "统计" in wb.sheetnames:
-        del wb["统计"]
-    ws = wb.create_sheet("统计")
-    L = {n: get_column_letter(header.index(n) + 1) for n in ("仓库属性", "标签分类", "platform")}
-    ws["A1"].value = "清单统计（公式随 repos 数据自动更新，勿手改公式）"
-    ws["A1"].font = Font(bold=True, size=13, color="FFFFFF")
-    ws["A1"].fill = TITLE_FILL
-    ws["A3"], ws["B3"] = "仓库总数", "=COUNTA(repos!$A:$A)-2"  # 减表头+说明行
-    ws["A4"], ws["B4"] = "public", f'=COUNTIF(repos!${L["仓库属性"]}:${L["仓库属性"]},"public")'
-    ws["A5"], ws["B5"] = "private", f'=COUNTIF(repos!${L["仓库属性"]}:${L["仓库属性"]},"private")'
-    ws["A6"], ws["B6"] = "public 占比", "=IF(B3=0,0,B4/B3)"
-    ws["B6"].number_format = "0.0%"
-    ws["A8"] = "平台分布"
-    ws["A8"].font = Font(bold=True)
+def _rebuild_stats(wb, header, platform_values):
+    if '统计' in wb.sheetnames: del wb['统计']
+    ws = wb.create_sheet('统计')
+    L = {n: get_column_letter(header.index(n) + 1) for n in ('仓库属性', '标签分类', 'platform')}
+    ws['A1'].value = '清单统计（公式随 repos 数据自动更新，勿手改公式）'
+    ws['A1'].font = Font(bold=True, size=13, color='FFFFFF')
+    ws['A1'].fill = TITLE_FILL
+    (ws['A3'], ws['B3']) = ('仓库总数', '=COUNTA(repos!$A:$A)-2')
+    (ws['A4'], ws['B4']) = ('public', f"""=COUNTIF(repos!${L['仓库属性']}:${L['仓库属性']},"public")""")
+    (ws['A5'], ws['B5']) = ('private', f"""=COUNTIF(repos!${L['仓库属性']}:${L['仓库属性']},"private")""")
+    (ws['A6'], ws['B6']) = ('public 占比', '=IF(B3=0,0,B4/B3)')
+    ws['B6'].number_format = '0.0%'
+    ws['A8'] = '平台分布'
+    ws['A8'].font = Font(bold=True)
     row = 9
     for plat in platform_values:
         ws.cell(row=row, column=1).value = plat
-        ws.cell(row=row, column=2).value = f'=COUNTIF(repos!${L["platform"]}:${L["platform"]},A{row})'
+        ws.cell(row=row, column=2).value = f"=COUNTIF(repos!${L['platform']}:${L['platform']},A{row})"
         row += 1
     tag_head = row + 1
-    ws.cell(row=tag_head, column=1).value = "标签分类体系（在此维护清单，下拉与统计自动跟随）"
+    ws.cell(row=tag_head, column=1).value = '标签分类体系（在此维护清单，下拉与统计自动跟随）'
     ws.cell(row=tag_head, column=1).font = Font(bold=True)
-    for i, tag in enumerate(TAG_CATEGORIES):
+    for (i, tag) in enumerate(TAG_CATEGORIES):
         r = tag_head + 1 + i
         ws.cell(row=r, column=1).value = tag
-        ws.cell(row=r, column=2).value = f'=COUNTIF(repos!${L["标签分类"]}:${L["标签分类"]},A{r})'
-    ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 46, 12
-    return tag_head + 1, tag_head + len(TAG_CATEGORIES)
-
-
+        ws.cell(row=r, column=2).value = f"=COUNTIF(repos!${L['标签分类']}:${L['标签分类']},A{r})"
+    (ws.column_dimensions['A'].width, ws.column_dimensions['B'].width) = (46, 12)
+    return (tag_head + 1, tag_head + len(TAG_CATEGORIES))
 def _refresh_readme(wb):
-    ws = wb["readme"]
-    if ws.max_row > 1:
-        ws.delete_rows(2, ws.max_row - 1)
-    for i, (k, v) in enumerate(README_ROWS, start=2):
-        ws.cell(row=i, column=1).value, ws.cell(row=i, column=2).value = k, v
-
-
-def _rebuild_total_row(ws):  # TSK-015：合计行幂等重建（样式前；行数纳入条纹区间可接受）
+    ws = wb['readme']
+    if ws.max_row > 1: ws.delete_rows(2, ws.max_row - 1)
+    for (i, (k, v)) in enumerate(README_ROWS, start=2):
+        (ws.cell(row=i, column=1).value, ws.cell(row=i, column=2).value) = (k, v)
+def _rebuild_total_row(ws):
     for r in range(DATA_START_ROW, ws.max_row + 1):
-        if str(ws.cell(row=r, column=1).value or "").strip() == "合计":
-            ws.delete_rows(r)
-            break
+        if str(ws.cell(row=r, column=1).value or '').strip() == '合计': ws.delete_rows(r); break
     last = DATA_START_ROW - 1
     for r in range(DATA_START_ROW, ws.max_row + 1):
-        if str(ws.cell(row=r, column=1).value or "").strip():
-            last = r
+        if str(ws.cell(row=r, column=1).value or '').strip(): last = r
     total = last + 1
-    ws.cell(row=total, column=1).value = "合计"
-    for c in range(1, ws.max_column + 1):
-        ws.cell(row=total, column=c).font = Font(bold=True)
-
-
+    ws.cell(row=total, column=1).value = '合计'
+    for c in range(1, ws.max_column + 1): ws.cell(row=total, column=c).font = Font(bold=True)
 def _collect_values(ws):
     out = {}
-    for idx, col_name in enumerate([c.value for c in ws[1]], start=1):
-        vals = sorted({str(ws.cell(row=r, column=idx).value).strip()
-                       for r in range(DATA_START_ROW, ws.max_row + 1)
-                       if ws.cell(row=r, column=idx).value not in (None, "")})
-        if vals:
-            out[col_name] = vals
+    for (idx, col_name) in enumerate([c.value for c in ws[1]], start=1):
+        vals = sorted({str(ws.cell(row=r, column=idx).value).strip() for r in range(DATA_START_ROW, ws.max_row + 1) if ws.cell(row=r, column=idx).value not in (None, '')})
+        if vals: out[col_name] = vals
     return out
-
-
 def _dropdown_source(wb, col_name, values, dd_state):
-    ws = wb["下拉源"] if "下拉源" in wb.sheetnames else wb.create_sheet("下拉源")
-    dd_state["idx"] += 1
-    letter = get_column_letter(dd_state["idx"])
-    ws.cell(row=1, column=dd_state["idx"]).value = col_name
-    for i, v in enumerate(values, start=2):
-        ws.cell(row=i, column=dd_state["idx"]).value = v
+    ws = wb['下拉源'] if '下拉源' in wb.sheetnames else wb.create_sheet('下拉源')
+    dd_state['idx'] += 1
+    letter = get_column_letter(dd_state['idx'])
+    ws.cell(row=1, column=dd_state['idx']).value = col_name
+    for (i, v) in enumerate(values, start=2): ws.cell(row=i, column=dd_state['idx']).value = v
     name = f"DD{dd_state['idx']}"
-    wb.defined_names[name] = DefinedName(name, attr_text=f"下拉源!${letter}$2:${letter}${1 + len(values)}")
+    wb.defined_names[name] = DefinedName(name, attr_text=f'下拉源!${letter}$2:${letter}${1 + len(values)}')
     return name
-
-
 def _apply_column_dv(ws, col_name, values, wb, dd_state):
     letter = get_column_letter([c.value for c in ws[1]].index(col_name) + 1)
-    inline = '"' + ",".join(values) + '"'
+    inline = '"' + ','.join(values) + '"'
     formula1 = inline if len(inline) <= 255 else _dropdown_source(wb, col_name, values, dd_state)
-    dv = DataValidation(type="list", formula1=formula1, allow_blank=True, showErrorMessage=False)
-    dv.add(f"{letter}{DATA_START_ROW}:{letter}1000")
+    dv = DataValidation(type='list', formula1=formula1, allow_blank=True, showErrorMessage=False)
+    dv.add(f'{letter}{DATA_START_ROW}:{letter}1000')
     ws.add_data_validation(dv)
-
-
-_SHEETS = ("repos", "remotes", "config", "readme")
-
-
+_SHEETS = ('repos', 'remotes', 'config', 'readme')
 def _apply_formatting(path, platform_values):
     wb = load_workbook(path)
-    dd_state = {"idx": 0}
+    dd_state = {'idx': 0}
     try:
-        if "下拉源" in wb.sheetnames:
-            wb.remove(wb["下拉源"])
-        for n in [n for n in wb.defined_names if n.startswith("DD")]:
-            del wb.defined_names[n]
-        repos = wb["repos"]
+        if '下拉源' in wb.sheetnames: wb.remove(wb['下拉源'])
+        for n in [n for n in wb.defined_names if n.startswith('DD')]: del wb.defined_names[n]
+        repos = wb['repos']
         header = [c.value for c in repos[1]]
-        tag_start, tag_end = _rebuild_stats(wb, header, platform_values)
+        (tag_start, tag_end) = _rebuild_stats(wb, header, platform_values)
         _rebuild_total_row(repos)
         for name in _SHEETS:
             _style_sheet(wb[name], [c.value for c in wb[name][1]], band=True)
@@ -207,133 +127,102 @@ def _apply_formatting(path, platform_values):
         _refresh_readme(wb)
         for name in _SHEETS:
             ws = wb[name]
-            for dv in list(ws.data_validations.dataValidation):
-                ws.data_validations.dataValidation.remove(dv)
-            ws.auto_filter.ref = f"A1:{get_column_letter(ws.max_column)}{ws.max_row}"
-        values_by_sheet = {n: _collect_values(wb[n]) for n in ("remotes", "config", "readme")}
+            for dv in list(ws.data_validations.dataValidation): ws.data_validations.dataValidation.remove(dv)
+            ws.auto_filter.ref = f'A1:{get_column_letter(ws.max_column)}{ws.max_row}'
+        values_by_sheet = {n: _collect_values(wb[n]) for n in ('remotes', 'config', 'readme')}
         repo_vals = _collect_values(repos)
-        repo_vals["仓库属性"], repo_vals["标签分类"] = VISIBILITY_VALUES, list(TAG_CATEGORIES)
-        if platform_values:
-            repo_vals["platform"] = platform_values
-        for col_name in header:  # 值域治理：空列补占位；自由文本/超长值域列配占位枚举
+        (repo_vals['仓库属性'], repo_vals['标签分类']) = (VISIBILITY_VALUES, list(TAG_CATEGORIES))
+        if platform_values: repo_vals['platform'] = platform_values
+        for col_name in header:
             vals = repo_vals.get(col_name)
-            if not vals:
-                repo_vals[col_name] = ["（暂无可选项）"]
-            elif max(len(str(v)) for v in vals) > 40 or len('"' + ",".join(str(v) for v in vals) + '"') > 255:
-                repo_vals[col_name] = ["（自由填写）"]
-        for col_name, vals in repo_vals.items():
-            if col_name in header and vals:
-                _apply_column_dv(repos, col_name, vals, wb, dd_state)
-        for sheet_name in ("remotes", "config", "readme"):
-            for col_name, vals in values_by_sheet[sheet_name].items():
+            if not vals: repo_vals[col_name] = ['（暂无可选项）']
+            if max((len(str(v)) for v in vals)) > 40 or len('"' + ','.join((str(v) for v in vals)) + '"') > 255:
+                repo_vals[col_name] = ['（自由填写）']
+        for (col_name, vals) in repo_vals.items():
+            if col_name in header and vals: _apply_column_dv(repos, col_name, vals, wb, dd_state)
+        for sheet_name in ('remotes', 'config', 'readme'):
+            for (col_name, vals) in values_by_sheet[sheet_name].items():
                 _apply_column_dv(wb[sheet_name], col_name, vals, wb, dd_state)
         got = len(repos.data_validations.dataValidation)
-        if got != len(header):
-            raise ValueError(f"repos 表 DV 数 {got} != 表头列数 {len(header)}")
+        if got != len(header): raise ValueError(f'repos 表 DV 数 {got} != 表头列数 {len(header)}')
         for dv in repos.data_validations.dataValidation:
             for seg in str(dv.sqref).split():
-                if re.fullmatch(r"[A-Z]+1", seg) or re.search(r"[A-Z]+1:", seg):
-                    raise ValueError(f"repos 表 sqref 覆盖了第 1 行: {seg}")
+                if re.fullmatch('[A-Z]+1', seg) or re.search('[A-Z]+1:', seg):
+                    raise ValueError(f'repos 表 sqref 覆盖了第 1 行: {seg}')
         for name in _SHEETS:
             ref = wb[name].auto_filter.ref
-            if not ref or not ref.startswith("A1:"):
-                raise ValueError(f"{name}: AutoFilter ref 缺失或未自第 1 行起: {ref!r}")
-            if not wb[name].auto_filter.ref:
-                wb[name].auto_filter.ref = wb[name].dimensions
-        wb.defined_names["TagCategories"] = DefinedName(
-            "TagCategories", attr_text=f"统计!$A${tag_start}:$A${tag_end}")
+            if not ref or not ref.startswith('A1:'): raise ValueError(f'{name}: AutoFilter ref 缺失或未自第 1 行起: {ref!r}')
+            if not wb[name].auto_filter.ref: wb[name].auto_filter.ref = wb[name].dimensions
+        wb.defined_names['TagCategories'] = DefinedName('TagCategories', attr_text=f'统计!$A${tag_start}:$A${tag_end}')
         wb.save(path)
         _sanitize_dropdowns(path)
         _verify_dropdowns(path)
     finally:
         wb.close()
-
-
-def _sanitize_dropdowns(path):  # 去 showDropDown 与 x14 extLst（WPS/LibreOffice 兼容）
-    tmp = path.with_suffix(".tmp.xlsx")
-    with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+def _sanitize_dropdowns(path):
+    tmp = path.with_suffix('.tmp.xlsx')
+    with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as zout:
         for item in zin.infolist():
             data = zin.read(item.filename)
-            if re.match(r"xl/worksheets/sheet\d+\.xml$", item.filename):
-                xml = data.decode("utf-8")
-                xml = re.sub(r'\s+showDropDown="[01]"', "", xml)
-                xml = re.sub(r"<extLst>(?:(?!</extLst>).)*x14:dataValidations(?:(?!</extLst>).)*</extLst>", "", xml, flags=re.DOTALL)
-                data = xml.encode("utf-8")
+            if re.match('xl/worksheets/sheet\\d+\\.xml$', item.filename):
+                xml = data.decode('utf-8')
+                xml = re.sub('\\s+showDropDown="[01]"', '', xml)
+                xml = re.sub('<extLst>(?:(?!</extLst>).)*x14:dataValidations(?:(?!</extLst>).)*</extLst>', '', xml, flags=re.DOTALL)
+                data = xml.encode('utf-8')
             zout.writestr(item, data)
     tmp.replace(path)
-
-
 def _verify_dropdowns(path):
     with zipfile.ZipFile(path) as z:
         autofilter_sheets = []
         for name in z.namelist():
-            ms = re.match(r"xl/worksheets/sheet(\d+)\.xml$", name)
-            if not ms:
-                continue
-            xml = z.read(name).decode("utf-8")
-            if 'showDropDown="' in xml:
-                raise ValueError(f"{name}: showDropDown attribute still present")
-            af = re.search(r'<autoFilter\b[^>]*\bref="([^"]+)"', xml)
+            ms = re.match('xl/worksheets/sheet(\\d+)\\.xml$', name)
+            if not ms: continue
+            xml = z.read(name).decode('utf-8')
+            if 'showDropDown="' in xml: raise ValueError(f'{name}: showDropDown attribute still present')
+            af = re.search('<autoFilter\\b[^>]*\\bref="([^"]+)"', xml)
             if af:
                 autofilter_sheets.append(int(ms.group(1)))
-                if not af.group(1).startswith("A1:"):
-                    raise ValueError(f"{name}: autoFilter ref not A1-anchored: {af.group(1)}")
-            if "x14:dataValidation" in xml:
-                raise ValueError(f"{name}: stale x14 dataValidation extLst remains")
-            for m_dv in re.finditer(r"<dataValidation\b[^>]*>", xml):
-                msq = re.search(r'sqref="([^"]+)"', m_dv.group(0))
-                if not msq:
-                    continue
+                if not af.group(1).startswith('A1:'):
+                    raise ValueError(f'{name}: autoFilter ref not A1-anchored: {af.group(1)}')
+            if 'x14:dataValidation' in xml: raise ValueError(f'{name}: stale x14 dataValidation extLst remains')
+            for m_dv in re.finditer('<dataValidation\\b[^>]*>', xml):
+                msq = re.search('sqref="([^"]+)"', m_dv.group(0))
+                if not msq: continue
                 for part in msq.group(1).split():
-                    if re.fullmatch(r"[A-Z]+1", part) or re.search(r"[A-Z]+1:", part):
-                        raise ValueError(f"{name}: sqref 覆盖了第 1 行（表头）: {part}")
+                    if re.fullmatch('[A-Z]+1', part) or re.search('[A-Z]+1:', part):
+                        raise ValueError(f'{name}: sqref 覆盖了第 1 行（表头）: {part}')
         missing = [n for n in (1, 2, 3, 4) if n not in autofilter_sheets]
         if missing:
-            raise ValueError(f"expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}")
-        defined = set(re.findall(r'<definedName name="(DD\d+)"', z.read("xl/workbook.xml").decode("utf-8")))
-        xml = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            raise ValueError(f'expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}')
+        defined = set(re.findall('<definedName name="(DD\\d+)"', z.read('xl/workbook.xml').decode('utf-8')))
+        xml = z.read('xl/worksheets/sheet1.xml').decode('utf-8')
         dvs = 0
-        for tag in re.finditer(r"<dataValidation\b[^>]*>", xml):
-            t, ms = tag.group(0), re.search(r'sqref="([^"]+)"', tag.group(0))
+        for tag in re.finditer('<dataValidation\\b[^>]*>', xml):
+            (t, ms) = (tag.group(0), re.search('sqref="([^"]+)"', tag.group(0)))
             if 'type="list"' not in t:
-                if ms:
-                    raise ValueError(f"repos sheet: non-list DV at {ms.group(0)}")
+                if ms: raise ValueError(f'repos sheet: non-list DV at {ms.group(0)}')
                 continue
-            if not ms or not re.fullmatch(r"[A-Z]+2:[A-Z]+\d+", ms.group(1).strip()):
-                raise ValueError(f"repos sheet: list DV must cover data rows from row 2, got {t[:140]}")
+            if not ms or not re.fullmatch('[A-Z]+2:[A-Z]+\\d+', ms.group(1).strip()):
+                raise ValueError(f'repos sheet: list DV must cover data rows from row 2, got {t[:140]}')
             dvs += 1
-        f1s = [_html.unescape(m.group(1)) for m in re.finditer(r"<formula1>([^<]*)</formula1>", xml)]
-        f1s += [_html.unescape(m.group(1)) for m in re.finditer(r'formula1="([^"]*)"', xml)]
+        f1s = [_html.unescape(m.group(1)) for m in re.finditer('<formula1>([^<]*)</formula1>', xml)]
+        f1s += [_html.unescape(m.group(1)) for m in re.finditer('formula1="([^"]*)"', xml)]
         for f1 in f1s:
             if f1.startswith('"') and f1.endswith('"'):
-                if len(f1) > 255:
-                    raise ValueError(f"repos sheet: inline list >255 chars ({len(f1)})")
-            elif not re.fullmatch(r"DD\d+", f1) or f1 not in defined:
-                raise ValueError(f"repos sheet: bad formula1 {f1!r}")
-        if dvs == 0:
-            raise ValueError("repos sheet: no list data validations found")
-
-
+                if len(f1) > 255: raise ValueError(f'repos sheet: inline list >255 chars ({len(f1)})')
+            if not re.fullmatch('DD\\d+', f1) or f1 not in defined:
+                raise ValueError(f'repos sheet: bad formula1 {f1!r}')
+        if dvs == 0: raise ValueError('repos sheet: no list data validations found')
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--xlsx", type=Path, default=DEFAULT_XLSX)
-    parser.add_argument("--normalize", action="store_true", help="rewrite formatting/dropdowns")
-    parser.add_argument("--export-json", nargs="?", const=str(DEFAULT_SNAPSHOT), default=None)
+    parser.add_argument('--xlsx', type=Path, default=DEFAULT_XLSX)
+    parser.add_argument('--normalize', action='store_true', help='rewrite formatting/dropdowns')
+    parser.add_argument('--export-json', nargs='?', const=str(DEFAULT_SNAPSHOT), default=None)
     args = parser.parse_args()
-    try:
-        merged = gm.load_from_excel(args.xlsx)
-    except (ValueError, RuntimeError) as exc:
-        print(exc)
-        return 1
-    if args.normalize:
-        _apply_formatting(args.xlsx, sorted(merged["remotes"]))
-        print(f"normalized: {args.xlsx}")
-    if args.export_json:
-        gm.export_snapshot(merged, Path(args.export_json))
-        print(f"snapshot: {args.export_json}")
+    try: merged = gm.load_from_excel(args.xlsx)
+    except (ValueError, RuntimeError) as exc: print(exc); return 1
+    if args.normalize: _apply_formatting(args.xlsx, sorted(merged['remotes'])); print(f'normalized: {args.xlsx}')
+    if args.export_json: gm.export_snapshot(merged, Path(args.export_json)); print(f'snapshot: {args.export_json}')
     print(f"OK: {len(merged['repositories'])} repositories, {len(merged['remotes'])} platforms, owners={sorted(merged['owners'])}")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == '__main__': raise SystemExit(main())
