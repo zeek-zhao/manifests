@@ -1,20 +1,4 @@
-import base64
-import json
-import os
-import subprocess
-import time
-import urllib.request
-import urllib.error
-from concurrent.futures import ThreadPoolExecutor, as_completed
-OWNER = os.environ['OWNER']
-REPO = os.environ['REPO']
-BRANCH = os.environ.get('BRANCH', 'main')
-TOKEN = os.environ['GITHUB_TOKEN']
-API = 'https://api.github.com'
-CWD = os.environ.get('CWD', '.')
-NAME = os.environ.get('GIT_NAME', 'zeek.zhao')
-EMAIL = os.environ.get('GIT_EMAIL', 'zeek.zhao@foxmail.com')
-MSG = subprocess.check_output(['git', 'log', '-1', '--format=%B'], cwd=CWD, text=True).strip()
+import base64; import json; import os; import subprocess; import time; import urllib.request; import urllib.error; from concurrent.futures import ThreadPoolExecutor, as_completed; OWNER = os.environ['OWNER']; REPO = os.environ['REPO']; BRANCH = os.environ.get('BRANCH', 'main'); TOKEN = os.environ['GITHUB_TOKEN']; API = 'https://api.github.com'; CWD = os.environ.get('CWD', '.'); NAME = os.environ.get('GIT_NAME', 'zeek.zhao'); EMAIL = os.environ.get('GIT_EMAIL', 'zeek.zhao@foxmail.com'); MSG = subprocess.check_output(['git', 'log', '-1', '--format=%B'], cwd=CWD, text=True).strip()
 def log(m): print(m, flush=True)
 def api(method, path, body=None, retries=60, timeout=25):
     url = API + path; data = json.dumps(body).encode() if body is not None else None; hdr = {'Authorization': 'token ' + TOKEN, 'Accept': 'application/vnd.github+json', 'User-Agent': 'push-fast-rest/1.0', 'X-GitHub-Api-Version': '2022-11-28'}

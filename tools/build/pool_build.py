@@ -1,10 +1,5 @@
 # -*- coding: utf-8 -*-
-'pool_build.py — 组镜像池构建编排（阶段：fetch/build/encrypt/push/meta；红线：private 层必须 imgcrypt 加密才可推公开镜像，明文层不 push/不出构建机/不进缓存）。'
-import sys as _bootstrap_sys
-from pathlib import Path as _BootstrapPath
-_HERE = _BootstrapPath(__file__).resolve().parent
-_CHAINS = ('common', 'generate', 'sync', 'build', 'consume')
-_TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
+'pool_build.py — 组镜像池构建编排（阶段：fetch/build/encrypt/push/meta；红线：private 层必须 imgcrypt 加密才可推公开镜像，明文层不 push/不出构建机/不进缓存）。'; import sys as _bootstrap_sys; from pathlib import Path as _BootstrapPath; _HERE = _BootstrapPath(__file__).resolve().parent; _CHAINS = ('common', 'generate', 'sync', 'build', 'consume'); _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common').is_dir() else _HERE
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
@@ -159,12 +154,7 @@ def redline_check(layerinfo_text, manifest):
     bad = [m['layer_index'] for m in manifest['repos'] if m['encrypted'] and len(rows.get(m['layer_index'], [])) < 6]
     if bad: raise RuntimeError('红线拦截：private 层未加密 %s，禁止推送公开镜像' % bad)
 def _repunch_tag(args, image_ref, tok, want_digest=None):
-    repo = _manifest_repo_path()
-    tag = image_ref.rsplit(':', 1)[1]
-    reg_tok = _ghcr_api_token(tok, repo)
-    base = '%s/v2/%s/manifests/%s' % (GHCR_BASE, repo, tag)
-    accept = ', '.join(['application/vnd.docker.distribution.manifest.v2+json', 'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json', 'application/vnd.oci.image.index.v1+json'])
-    want = want_digest
+    repo = _manifest_repo_path(); tag = image_ref.rsplit(':', 1)[1]; reg_tok = _ghcr_api_token(tok, repo); base = '%s/v2/%s/manifests/%s' % (GHCR_BASE, repo, tag); accept = ', '.join(['application/vnd.docker.distribution.manifest.v2+json', 'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json', 'application/vnd.oci.image.index.v1+json']); want = want_digest
     if not (want or '').startswith('sha256:'):
         try: rows = (_plain_ctr(args, ['images', 'ls', 'name==' + image_ref], capture=True) or '').splitlines()
         except RuntimeError: rows = []
@@ -267,15 +257,7 @@ def stage_push(args, image, stable=None):
     print('PUSH_OK %s' % image)
 def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
     if ':' not in image.rsplit('/', 1)[-1]: raise RuntimeError('image 必须带 tag：%s' % image)
-    image_repo = image.rsplit(':', 1)[0].replace('https://', '')
-    name_only = image_repo.split('/', 1)[1]
-    ref = image.rsplit(':', 1)[1]
-    tok = _ghcr_token(name_only)[0]
-    man = _http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (name_only, ref), tok)
-    ctx = Path(args.ctx) / args.group
-    payloads = ctx / 'payloads'
-    payloads.mkdir(exist_ok=True)
-    jwe_layers = [l for l in man.get('layers', []) if any(('enc.keys.jwe' in k for k in l.get('annotations') or {}))]
+    image_repo = image.rsplit(':', 1)[0].replace('https://', ''); name_only = image_repo.split('/', 1)[1]; ref = image.rsplit(':', 1)[1]; tok = _ghcr_token(name_only)[0]; man = _http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (name_only, ref), tok); ctx = Path(args.ctx) / args.group; payloads = ctx / 'payloads'; payloads.mkdir(exist_ok=True); jwe_layers = [l for l in man.get('layers', []) if any(('enc.keys.jwe' in k for k in l.get('annotations') or {}))]
     if not jwe_layers: raise RuntimeError('ghcr manifest 中未见加密层（annotations 缺失）')
     for l in jwe_layers:
         out = payloads / ('%s.bin' % l['digest'].split(':')[1][:12]); gen_dir = os.environ.get('GENPAYLOAD_DIR')
@@ -380,15 +362,7 @@ def prune_stale_tags(group, keep=3, pat=None, repo=None):
         except Exception as exc: print('PRUNE_SKIP %s：%s' % (tag, exc))
     print('PRUNE_OK %s：删除 %d 个过期 tag' % (group, len(deleted))); return deleted
 def cleanup_after_build(group, keep=3):
-    prune_stale_tags(group, keep=keep)
-    import json as _json
-    import urllib.request as _rq
-    repo = _manifest_repo_path()
-    tok_q = _rq.urlopen('%s/token?service=ghcr.io&scope=repository:%s:pull' % (GHCR_BASE, repo))
-    tok = _json.loads(tok_q.read())['token']
-    req = _rq.Request('%s/v2/%s/tags/list' % (GHCR_BASE, repo), headers={'Authorization': 'Bearer ' + tok})
-    tags = _json.loads(_rq.urlopen(req).read().decode()).get('tags', [])
-    print('EXTRA_PRUNE', extra_stale_tags(tags, keep=keep))
+    prune_stale_tags(group, keep=keep); import json as _json; import urllib.request as _rq; repo = _manifest_repo_path(); tok_q = _rq.urlopen('%s/token?service=ghcr.io&scope=repository:%s:pull' % (GHCR_BASE, repo)); tok = _json.loads(tok_q.read())['token']; req = _rq.Request('%s/v2/%s/tags/list' % (GHCR_BASE, repo), headers={'Authorization': 'Bearer ' + tok}); tags = _json.loads(_rq.urlopen(req).read().decode()).get('tags', []); print('EXTRA_PRUNE', extra_stale_tags(tags, keep=keep))
 def _classify_history(versions, keep=3):
     dated_re = re.compile('^([a-z]+)-(meta-)?(\\d{8})$'); (protected, stray, by_group) = ([], [], {})
     for v in versions:

@@ -27,7 +27,7 @@ def retired_gate(snap):
         print("FAIL 退役名泄漏到可选组/分桶清单：%s（retired_images=%s）" % (violations, sorted(retired))); return violations
     print("OK 退役名门禁通过（retired=%s 不在可选组/分桶）" % sorted(retired)); return []
 def main(argv=None):
-    from pool_config import SNAPSHOT as _SNAPSHOT  # D2：路径以 config.yaml 为权威源
+    from pool_config import SNAPSHOT as _SNAPSHOT  # D2：路径以 config.yaml 为权威源'
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0]); ap.add_argument("--snapshot", default=_SNAPSHOT); args = ap.parse_args(argv); root = _ROOT; snap = json.loads((root / args.snapshot).read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "workbook-now.json"

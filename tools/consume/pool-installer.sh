@@ -28,8 +28,7 @@ if [ -n "${POOL_PROXIES:-}" ]; then
     MIRROR_CANDIDATES+=("$_px")
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
-MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0; TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"; PKG="kit"; CTD="ctd-decoder"; KIT_REF=""
-JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
+MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0; TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"; PKG="kit"; CTD="ctd-decoder"; KIT_REF=""; JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
 DRY_RUN=0 PLAN_ONLY=0 SNAPSHOT_ARG=""; LANDING_ROOT="./.repo-mirror"; LANDING_ROOT_EXPLICIT=0; LANDING_MARK=".landing-root"
 fail() {
   local rc="$1"; shift; printf '\n' >&2; printf '✗ 失败（rc=%s）：%s\n' "$rc" "$1" >&2; shift; local _l
@@ -126,8 +125,7 @@ if [ "$PLAN_ONLY" = 1 ]; then
   for _candidate in "$CODE_DIR/pool_orchestrator.py" "$_SELF_DIR/pool_orchestrator.py" "$TOOLS_DIR/pool_orchestrator.py" "tools/consume/pool_orchestrator.py"; do
     [ -f "$_candidate" ] && { _orch="$_candidate"; break; }
   done
-  [ -n "$SNAPSHOT_ARG" ] && [ -f "$SNAPSHOT_ARG" ] && _snap="$SNAPSHOT_ARG"; [ -z "$_snap" ] && [ -f "$TOOLS_DIR/manifests-excel-snapshot.json" ] && _snap="$TOOLS_DIR/manifests-excel-snapshot.json"
-  [ -z "$_snap" ] && [ -f "$_SELF_DIR/../../config/data/manifests-excel-snapshot.json" ] && _snap="$_SELF_DIR/../../config/data/manifests-excel-snapshot.json"
+  [ -n "$SNAPSHOT_ARG" ] && [ -f "$SNAPSHOT_ARG" ] && _snap="$SNAPSHOT_ARG"; [ -z "$_snap" ] && [ -f "$TOOLS_DIR/manifests-excel-snapshot.json" ] && _snap="$TOOLS_DIR/manifests-excel-snapshot.json"; [ -z "$_snap" ] && [ -f "$_SELF_DIR/../../config/data/manifests-excel-snapshot.json" ] && _snap="$_SELF_DIR/../../config/data/manifests-excel-snapshot.json"
   if [ -z "$_orch" ] || [ -z "$_snap" ]; then
     echo "错误：--dry-run 需要 pool_orchestrator.py 与快照 JSON（可用 --snapshot 指定）" >&2; exit 1
   fi
@@ -163,8 +161,8 @@ for c in curl python3; do
 done
 command -v git >/dev/null || echo "警告: 未找到 git（仅本地 mirror 落位需要，可稍后安装）"; echo "OK: curl/python3（kit 解包走 registry API）"
 if [ -n "${GH_TOKEN:-}" ]; then
-  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1; GIT_CONFIG_COUNT=2; GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"; GIT_CONFIG_VALUE_0="https://github.com/"
-  GIT_CONFIG_KEY_1="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"; GIT_CONFIG_VALUE_1="git@github.com:"; echo "OK: gh token 已注入（env GIT_CONFIG，私有仓 github.com 拉取/回推免 ssh）"
+  export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1; GIT_CONFIG_COUNT=2; GIT_CONFIG_KEY_0="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"; GIT_CONFIG_VALUE_0="https://github.com/"; GIT_CONFIG_KEY_1="url.https://x-access-token:${GH_TOKEN}@github.com/.insteadOf"; GIT_CONFIG_VALUE_1="git@github.com:"
+  echo "OK: gh token 已注入（env GIT_CONFIG，私有仓 github.com 拉取/回推免 ssh）"
 elif [ "${NEED_KEY:-0}" != "1" ]; then
   echo "提示: 未设 GH_TOKEN——私有仓 repo sync 将失败；export GH_TOKEN=<PAT> 后重跑"
 fi
@@ -184,12 +182,9 @@ fi
 if command -v repo >/dev/null 2>&1; then
   echo "OK: repo（$(repo --version 2>/dev/null | head -1)）${REPO_URL:+（源=本地 mirror）}"
 elif [ -n "${REPO_URL:-}" ]; then
-  echo "提示: 未找到 repo 命令。本地 mirror 已就绪，安装启动器一行即可（零外网）：" >&2
-  echo "  REPO_URL=$REPO_URL bash -c 'mkdir -p ~/bin && curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo && export PATH=\$HOME/bin:\$PATH'" >&2
-  echo "  （repo 脚本本体仍取自 googleapis；其引用的 git-repo 源码将走上面本地 mirror。）" >&2
+  echo "提示: 未找到 repo 命令。本地 mirror 已就绪，安装启动器一行即可（零外网）：" >&2; echo "  REPO_URL=$REPO_URL bash -c 'mkdir -p ~/bin && curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo && export PATH=\$HOME/bin:\$PATH'" >&2; echo "  （repo 脚本本体仍取自 googleapis；其引用的 git-repo 源码将走上面本地 mirror。）" >&2
 else
-  echo "提示: 未找到 repo（② 检出需要）。国内请按以下两行安装/配置，再重跑本安装器：" >&2; echo '  1) curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo' >&2
-  echo '  2) export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo' >&2; echo "  （repo 源码源实测 502 时用清华镜像；gitee 镜像需鉴权不可用。不影响 ① 之前的落位流程。）" >&2
+  echo "提示: 未找到 repo（② 检出需要）。国内请按以下两行安装/配置，再重跑本安装器：" >&2; echo '  1) curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo' >&2; echo '  2) export PATH=$HOME/bin:$PATH REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo' >&2; echo "  （repo 源码源实测 502 时用清华镜像；gitee 镜像需鉴权不可用。不影响 ① 之前的落位流程。）" >&2
 fi
 key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归一）→ 命中则 echo 密钥所在目录
   local p="${1//\\//}"; [ -n "$p" ] || return 1
@@ -200,8 +195,7 @@ key_dir_probe() {  # $1=目录或密钥文件路径（Windows 反斜杠自动归
   return 1
 }
 check_key_pair() {  # $1=私钥所在目录 → 0 匹配/跳过，非 0 不匹配
-  local keydir="$1"; local pub="$keydir/jwe.pub"; local priv=""; [ -f "$keydir/jwe.key" ] && priv="$keydir/jwe.key"; [ -z "$priv" ] && [ -f "$keydir/key.txt" ] && priv="$keydir/key.txt"
-  [ -z "$priv" ] && [ -f "$keydir" ] && priv="$keydir"   # --key FILE：直接给私钥文件
+  local keydir="$1"; local pub="$keydir/jwe.pub"; local priv=""; [ -f "$keydir/jwe.key" ] && priv="$keydir/jwe.key"; [ -z "$priv" ] && [ -f "$keydir/key.txt" ] && priv="$keydir/key.txt"; [ -z "$priv" ] && [ -f "$keydir" ] && priv="$keydir"   # --key FILE：直接给私钥文件
   [ -n "$priv" ] || { echo "KEYPAIR_SKIP: 未找到私钥文件"; return 0; }
   if [ ! -f "$pub" ]; then
     echo "KEYPAIR_SKIP: 本地无 jwe.pub（公钥在加密桶 <桶>-meta 镜像层内，文件名 jwe.pub）"; echo "  导出方法: python3 $TOOLS_DIR/pool_restore.py --list --meta <桶>-meta（人工从 meta 层取 jwe.pub）或向管理员索取后放入 $keydir/jwe.pub；跳过前置校验，还原时试解兜底"; return 0
@@ -229,7 +223,8 @@ elif [ -n "$KEY_DIR_ARG" ]; then
     exit 2
   fi
 fi
-echo "== [2/5] 镜像源（自动探测直连，失败才列代理；无需输入任何 URL）=="; probe() { local c; c=$(curl -sm 8 -o /dev/null -w "%{http_code}" "${1:-https://ghcr.io}/v2/" 2>/dev/null); [ "$c" = 200 ] || [ "$c" = 401 ]; }
+echo "== [2/5] 镜像源（自动探测直连，失败才列代理；无需输入任何 URL）=="
+probe() { local c; c=$(curl -sm 8 -o /dev/null -w "%{http_code}" "${1:-https://ghcr.io}/v2/" 2>/dev/null); [ "$c" = 200 ] || [ "$c" = 401 ]; }
 if [ "$ASSUME_YES" = 1 ] && [ "$LIST_ONLY" = 0 ] && [ -z "$GROUP_ARG" ]; then
   echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1
 fi
@@ -405,8 +400,7 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
       case "$_a" in r|R) python3 "$TOOLS_DIR/kit_pull.py" "$IMG_REF" "$TOOLS_DIR" && break ;; q|Q) exit 1 ;; *) echo "输入 r 重试 / q 退出" ;; esac
     done
   fi
-  (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"; [ -f "$TOOLS_DIR/ctd-decoder" ] && chmod +x "$TOOLS_DIR/ctd-decoder" 2>/dev/null || true
-  [ -f "$TOOLS_DIR/pool-installer.sh" ] && chmod +x "$TOOLS_DIR/pool-installer.sh" 2>/dev/null || true; _new_kit_digest=$(python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
+  (cd "$TOOLS_DIR" && sha256sum -c checksums.txt) || echo "警告: checksums 校验未通过（跨机差异请忽略）"; [ -f "$TOOLS_DIR/ctd-decoder" ] && chmod +x "$TOOLS_DIR/ctd-decoder" 2>/dev/null || true; [ -f "$TOOLS_DIR/pool-installer.sh" ] && chmod +x "$TOOLS_DIR/pool-installer.sh" 2>/dev/null || true; _new_kit_digest=$(python3 "$TOOLS_DIR/kit_pull.py" --digest "$IMG_REF" 2>/dev/null || true)
   if [ -n "$_new_kit_digest" ]; then
     printf '%s\n' "$_new_kit_digest" > "$TOOLS_DIR/.kit-digest"; printf 'version=%s ref=%s\n' "$VERSION" "$IMG_REF" > "$TOOLS_DIR/.kit-version"
   fi
@@ -501,8 +495,7 @@ open(sys.argv[3], "w", encoding="utf-8").write("\n".join(rows) + ("\n" if rows e
   GROUP_COUNTS[$g]=$(grep -c "^  - " "$TOOLS_DIR/.list-$g.txt" 2>/dev/null || true)
   _mline=$(grep -F "$g"$'\t' "$MENU_TSV" 2>/dev/null | head -1) || true
   if [ -n "$_mline" ]; then
-    IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis <<< "$_mline"; _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"; _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms"
-    _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"; printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
+    IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis <<< "$_mline"; _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"; _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms"; _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"; printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$IDX" "$g" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
   elif [ "${GROUP_COUNTS[$g]}" = 0 ]; then
     echo "$IDX) $g（0 仓，清单获取失败）"
   else
@@ -514,8 +507,7 @@ else
   if [ -s "$MENU_TSV" ]; then
     while IFS=$'\t' read -r _mg _mc _ms _mp _mref _mvis; do
       _IDX=$((_IDX+1))
-      _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"; _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms MB"; _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"
-      printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$_IDX" "$_mg" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
+      _priv="公开组"; [ "${_mp:-0}" != "0" ] && _priv="含 ${_mp} 私有仓"; _mdisp="未知"; [ "${_ms:-0}" != "0" ] && _mdisp="$_ms MB"; _vdis="未知"; [ "$_mvis" = "public" ] && _vdis="public"; [ "$_mvis" = "private" ] && _vdis="private"; printf '%d) %-16s %4s 仓  %8s    %-7s %-46s %s\n' "$_IDX" "$_mg" "$_mc" "$_mdisp" "$_vdis" "${_mref:-}" "$_priv"
     done < "$MENU_TSV"
   elif [ -s "$TOOLS_DIR/.groups.txt" ]; then
     while read -r _mg; do
@@ -756,8 +748,7 @@ elif [ -d "$MREF" ]; then
 else
   echo "警告: manifests 本地镜像不可用，checkout.sh 将回退 https 直连真仓"
 fi
-echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"
-echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新（已有工作区）："
+echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"; echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新（已有工作区）："
 echo "   cd <工作区> && repo sync -j4    # 真仓 default.xml 更新后 sync 即得新仓（-g 并集见 pool-groups.txt）"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
@@ -768,9 +759,8 @@ if [ -n "${REPO_URL:-}" ]; then
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"; echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"; echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"
-echo "更新 mirror: 重新运行本安装器（已落位仓自动复用，增量补齐新仓/新提交）"; echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git；编排结果: $TOOLS_DIR/.orch-result.json"; write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"
-echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 POOL_GROUPS 后用 restore-run.sh 批量落位）"
+echo "提示: 私有仓拉取/回推统一走 gh token（export GH_TOKEN=<PAT> 后运行本安装器与 repo sync；本机无需 ssh key）"; echo "单仓也可直接: git clone file://$MIRROR_ROOT_ABS/<owner>/<仓>.git"; echo "回推远端: cd <仓> && git remote set-url origin https://github.com/<owner>/<仓>.git && git push"; echo "更新 mirror: 重新运行本安装器（已落位仓自动复用，增量补齐新仓/新提交）"; echo "完成。落位产物: $MIRROR_ROOT_ABS/<owner>/<仓>.git；编排结果: $TOOLS_DIR/.orch-result.json"
+write_restore_env "$MIRROR_ROOT_ABS/pool-restore.env"; echo "已生成: $MIRROR_ROOT_ABS/pool-restore.env（两阶段配置：编辑 POOL_GROUPS 后用 restore-run.sh 批量落位）"
 if [ ! -d "$REPO_LAUNCH_MIRROR" ] && [ -f "$TOOLS_DIR/git-repo.bundle" ]; then
   if git clone -q --mirror "$TOOLS_DIR/git-repo.bundle" "$REPO_LAUNCH_MIRROR" 2>/dev/null; then
     echo "OK: repo 启动器本地 mirror 就绪（补展开，file://$REPO_LAUNCH_MIRROR）"
@@ -853,8 +843,7 @@ repo init -u "\$MURL" -b "\$BRANCH" \
 repo sync -j4
 echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https）"
 CKEOF
-chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"
-echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
+chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then
   echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/ 加速"
 else

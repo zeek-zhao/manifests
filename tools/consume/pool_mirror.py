@@ -51,16 +51,7 @@ class PoolState:
         e['landed_at'] = when
     def to_dict(self): return self._data
 def _get_pools_man(image):
-    from pool_restore import _pull_token, http_json, http_blob, _layers_backward
-    _host = GHCR_BASE.split('://', 1)[1]
-    full = image if '://' in image or image.count('/') >= 2 else _host + '/' + OWNER + '/' + image
-    repo_path = full.rsplit(':', 1)[0].replace('https://', '').split('/', 1)[1]
-    ref = full.rsplit(':', 1)[1]
-    (tok, mode) = _pull_token(repo_path)
-    print('token: %s' % mode)
-    man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), tok)
-    work = Path(tempfile.mkdtemp(prefix='pool-mirror-man-'))
-    blob = work / 'layer.tar'
+    from pool_restore import _pull_token, http_json, http_blob, _layers_backward; _host = GHCR_BASE.split('://', 1)[1]; full = image if '://' in image or image.count('/') >= 2 else _host + '/' + OWNER + '/' + image; repo_path = full.rsplit(':', 1)[0].replace('https://', '').split('/', 1)[1]; ref = full.rsplit(':', 1)[1]; (tok, mode) = _pull_token(repo_path); print('token: %s' % mode); man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), tok); work = Path(tempfile.mkdtemp(prefix='pool-mirror-man-')); blob = work / 'layer.tar'
     try:
         for layer in _layers_backward(man):
             http_blob(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), tok, blob)
@@ -216,10 +207,7 @@ def main(argv=None):
         with open(mm, 'a', encoding='utf-8') as fh:
             for r in done + reused:
                 if r: fh.write('%s\t%s\t%s\n' % (r['origin'], r.get('dest', ''), r.get('head') or '-'))
-        print('mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）' % (mm, len(done), len(reused), len(failed)))
-        print('落位总数 %d，失败 %d' % (len(landed_rows), len(failed)))
-        _bucket_name = bucket_name_of(args.image or (args.images or '').split(',')[0])
-        _report = {'image': _bucket_name, 'pool_origins': sorted(by_origin), 'landed': sorted([r['origin'] for r in done + reused if r]), 'failed': sorted([f[0] for f in failed if f])}
+        print('mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）' % (mm, len(done), len(reused), len(failed))); print('落位总数 %d，失败 %d' % (len(landed_rows), len(failed))); _bucket_name = bucket_name_of(args.image or (args.images or '').split(',')[0]); _report = {'image': _bucket_name, 'pool_origins': sorted(by_origin), 'landed': sorted([r['origin'] for r in done + reused if r]), 'failed': sorted([f[0] for f in failed if f])}
         try:
             _rp = root / ('.pool-bucket-%s.json' % _bucket_name); _rp.write_text(json.dumps(_report, ensure_ascii=False, indent=1), encoding='utf-8'); print('桶回执 -> %s（池内 %d，落位 %d，失败 %d）' % (_rp, len(_report['pool_origins']), len(_report['landed']), len(_report['failed'])))
         except OSError as exc: print('warn: 桶回执写入失败（R09 强校验将跳过）：%s' % exc, file=sys.stderr)

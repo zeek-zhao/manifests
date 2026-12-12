@@ -302,11 +302,7 @@ def _meta_entries(image, meta_image, token):
         x = x or image
         if '/' not in x.rsplit(':', 1)[0]: x = 'ghcr.io/' + OWNER + '/' + x
         return x.replace('https://', '')
-    meta_full = _norm(image)
-    repo_path = meta_full.rsplit(':', 1)[0].replace('ghcr.io/', '')
-    ref = meta_full.rsplit(':', 1)[1]
-    accept = 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
-    man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), token, accept=accept)
+    meta_full = _norm(image); repo_path = meta_full.rsplit(':', 1)[0].replace('ghcr.io/', ''); ref = meta_full.rsplit(':', 1)[1]; accept = 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'; man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), token, accept=accept)
     if 'manifests' in man: cand = [m for m in man['manifests'] if (m.get('platform') or {}).get('architecture') not in ('unknown', None)]; man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), token, accept=accept)
     for layer in reversed(man.get('layers', [])):
         req = _Req(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), headers={'Authorization': 'Bearer %s' % token, 'Accept': 'application/octet-stream'})
@@ -325,17 +321,7 @@ def list_groups():
         groups.add(g)
     return sorted(groups)
 def _list_manifest(image, owner=None):
-    import json as _json
-    import tarfile as _tarf
-    import tempfile as _tf
-    import urllib.request as _rq
-    full = image if '/' in image.rsplit(':', 1)[0] else 'ghcr.io/' + OWNER + '/' + image
-    repo_path = full.rsplit(':', 1)[0].replace('https://', '')
-    ref = full.rsplit(':', 1)[1]
-    tok = _json.loads(_rq.urlopen(GHCR_BASE + '/token?service=ghcr.io&scope=repository:%s:pull' % repo_path).read())['token']
-    accept = ACCEPT
-    req = _rq.Request(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), headers={'Authorization': 'Bearer ' + tok, 'Accept': accept})
-    man = _json.loads(_rq.urlopen(req).read())
+    import json as _json; import tarfile as _tarf; import tempfile as _tf; import urllib.request as _rq; full = image if '/' in image.rsplit(':', 1)[0] else 'ghcr.io/' + OWNER + '/' + image; repo_path = full.rsplit(':', 1)[0].replace('https://', ''); ref = full.rsplit(':', 1)[1]; tok = _json.loads(_rq.urlopen(GHCR_BASE + '/token?service=ghcr.io&scope=repository:%s:pull' % repo_path).read())['token']; accept = ACCEPT; req = _rq.Request(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), headers={'Authorization': 'Bearer ' + tok, 'Accept': accept}); man = _json.loads(_rq.urlopen(req).read())
     if 'manifests' in man:
         cand = [m for m in man['manifests'] if m.get('platform', {}).get('architecture') not in ('unknown', None)]; man = _json.loads(_rq.urlopen(_rq.Request(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), headers={'Authorization': 'Bearer ' + tok, 'Accept': accept})).read())
     pm = None

@@ -17,13 +17,7 @@ def load_bucket_sizes(snapshot_path: str) -> Dict[str, float]:
     return out
 def _is_private(repo: Dict) -> bool: return str(repo.get('仓库属性') or '').strip() == 'private' or str(repo.get('image') or '').strip() == 'private'
 def plan(selection: Iterable[str], repositories: List[Dict], image_route: Optional[Dict[str, str]]=None, landing_root: str='mirror', bucket_sizes: Optional[Dict[str, float]]=None) -> Dict:
-    sizes = {k: float(v) for (k, v) in (bucket_sizes or {}).items() if isinstance(v, (int, float))}
-    sel = set((g.strip() for g in selection or [] if str(g).strip()))
-    selected = [r for r in repositories if (str(r.get('image') or '').strip() or 'other') in sel]
-    route = image_route or {}
-    images: Dict[str, List[str]] = defaultdict(list)
-    volume: Dict[str, float] = defaultdict(float)
-    need_key = False
+    sizes = {k: float(v) for (k, v) in (bucket_sizes or {}).items() if isinstance(v, (int, float))}; sel = set((g.strip() for g in selection or [] if str(g).strip())); selected = [r for r in repositories if (str(r.get('image') or '').strip() or 'other') in sel]; route = image_route or {}; images: Dict[str, List[str]] = defaultdict(list); volume: Dict[str, float] = defaultdict(float); need_key = False
     for r in selected:
         origin = _origin(r); image = route.get(origin) or str(r.get('image') or 'other') or 'other'; images[image].append(origin); volume[image] = sizes.get(image, _size_mb(r))
         if _is_private(r): need_key = True

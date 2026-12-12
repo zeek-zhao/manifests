@@ -68,13 +68,7 @@ def main() -> int:
     if cmd == 'verify-images':
         allow = [x.strip() for x in os.environ.get('ALLOW_RETIRED', '').split(',') if x.strip()]; (pub, pending, drift) = verify_images(os.environ.get('PUBLISHED_GROUPS'), allow_retired=allow); print('IMAGES_PUBLISHED=' + ','.join(pub)); print('IMAGES_PENDING=' + ','.join(pending)); print('IMAGES_DRIFT=' + ','.join(drift))
         if drift:
-            all_tags = [t.strip() for t in (os.environ.get('PUBLISHED_GROUPS') or '').split(',') if t.strip()]
-            drift_tags = [t for t in all_tags if _tag_to_image(t) in drift]
-            print('IMAGES_MISSING=' + ','.join(drift), file=sys.stderr)
-            print('IMAGES_DRIFT_TAGS=' + ','.join(drift_tags), file=sys.stderr)
-            print('校验失败：发布漂移（矩阵外镜像名或有 tag 却缺主 tag）: %s' % ','.join(drift), file=sys.stderr)
-            print('  对应 tag: %s' % (', '.join(drift_tags) or '(无)'), file=sys.stderr)
-            return 4
+            all_tags = [t.strip() for t in (os.environ.get('PUBLISHED_GROUPS') or '').split(',') if t.strip()]; drift_tags = [t for t in all_tags if _tag_to_image(t) in drift]; print('IMAGES_MISSING=' + ','.join(drift), file=sys.stderr); print('IMAGES_DRIFT_TAGS=' + ','.join(drift_tags), file=sys.stderr); print('校验失败：发布漂移（矩阵外镜像名或有 tag 却缺主 tag）: %s' % ','.join(drift), file=sys.stderr); print('  对应 tag: %s' % (', '.join(drift_tags) or '(无)'), file=sys.stderr); return 4
         print('IMAGES_VERIFY_OK：%d 已发布 / %d 首次待发布(PENDING 放行) / 0 漂移' % (len(pub), len(pending))); return 0
     if cmd == 'verify-postpush':
         tag_file = os.environ.get('PUBLISHED_TAGS_FILE', '')

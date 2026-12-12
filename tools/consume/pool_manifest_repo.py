@@ -1,17 +1,4 @@
-from __future__ import annotations
-import argparse
-import json
-import os
-import re
-import shutil
-import subprocess
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-REMOTE_NAMES = ('github_https', 'gitee_https', 'gitlab_https', 'yoctoproject_https')
-XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>'
-DEFAULT_REMOTE = REMOTE_NAMES[0]
-_GIT_IDENTITY = ['-c', 'user.name=pool', '-c', 'user.email=pool@local', '-c', 'commit.gpgsign=false']
+from __future__ import annotations; import argparse; import json; import os; import re; import shutil; import subprocess; import sys; from datetime import datetime, timezone; from pathlib import Path; REMOTE_NAMES = ('github_https', 'gitee_https', 'gitlab_https', 'yoctoproject_https'); XML_DECL = '<?xml version="1.0" encoding="UTF-8"?>'; DEFAULT_REMOTE = REMOTE_NAMES[0]; _GIT_IDENTITY = ['-c', 'user.name=pool', '-c', 'user.email=pool@local', '-c', 'commit.gpgsign=false']
 class ManifestCommitError(RuntimeError): pass
 def _git(mdir: Path, args: list, check: bool=True) -> subprocess.CompletedProcess:
     cmd = ['git', '-C', str(mdir)] + _GIT_IDENTITY + args; r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -133,17 +120,7 @@ def ensure_manifest_repo(landing_root: str, groups: list, kit_dir: str='', snaps
             if (_br.stdout or '').strip() in ('', 'HEAD'):
                 _cb = subprocess.run(['git', '-C', str(mdir), 'checkout', '-q', '-b', 'main'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 if _cb.returncode != 0: raise ManifestCommitError('dock clone 为 detached HEAD 且落分支失败: %s' % (_cb.stderr or '').strip()[:300])
-    default_xml = mdir / 'default.xml'
-    existing = read_existing_groups(default_xml)
-    incoming = sorted(set((g for g in groups or [] if str(g).strip())))
-    union = sorted(set(existing) | set(incoming))
-    added = sorted(set(union) - set(existing))
-    reused = sorted(set(union) & set(existing))
-    fetch = _fetch_base(landing_root)
-    fmap = _fetch_map(offline=False)
-    created_files = []
-    src_dirs = _source_dirs(kit_dir)
-    snap = snapshot if isinstance(snapshot, dict) else {}
+    default_xml = mdir / 'default.xml'; existing = read_existing_groups(default_xml); incoming = sorted(set((g for g in groups or [] if str(g).strip()))); union = sorted(set(existing) | set(incoming)); added = sorted(set(union) - set(existing)); reused = sorted(set(union) & set(existing)); fetch = _fetch_base(landing_root); fmap = _fetch_map(offline=False); created_files = []; src_dirs = _source_dirs(kit_dir); snap = snapshot if isinstance(snapshot, dict) else {}
     for g in union:
         dest = inc / ('group-%s.xml' % g)
         if not dest.exists():

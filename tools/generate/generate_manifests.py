@@ -147,11 +147,7 @@ def render_remotes(config: Dict) -> str:
             lines.append(f'    <remote name="{platform}_https" fetch="{fetch}" />')
     lines.append('</manifest>'); return '\n'.join(lines) + '\n'
 def render_remotes_local() -> str:
-    names = ('github_https', 'gitee_https', 'gitlab_https', 'yoctoproject_https')
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<!-- 本地 mirror remote（B10/P1-2）：四原名，fetch 绝对路径由生成时注入，非 remote="pool" -->', '<manifest>']
-    lines += ['    <remote name="%s" fetch="file://<mirror-root>/" />' % n for n in names]
-    lines += ['    <default remote="%s" sync-j="%d" />' % (names[0], _CFG_SYNC_J), '</manifest>', '']
-    return '\n'.join(lines)
+    names = ('github_https', 'gitee_https', 'gitlab_https', 'yoctoproject_https'); lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<!-- 本地 mirror remote（B10/P1-2）：四原名，fetch 绝对路径由生成时注入，非 remote="pool" -->', '<manifest>']; lines += ['    <remote name="%s" fetch="file://<mirror-root>/" />' % n for n in names]; lines += ['    <default remote="%s" sync-j="%d" />' % (names[0], _CFG_SYNC_J), '</manifest>', '']; return '\n'.join(lines)
 def _quickstart_examples(config: Dict) -> Dict[str, Dict[str, str]]:
     cfg = config.get('config') or {}; (https_repo, self_repo) = (cfg.get('quickstart_https_repo'), cfg.get('quickstart_self_repo'))
     if not (https_repo and self_repo): return QUICKSTART_EXAMPLES
@@ -186,14 +182,7 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict, size_overrides: Dic
     if _load_xlsx is None: raise RuntimeError('openpyxl is required for --writeback (pip install openpyxl)')
     from openpyxl import load_workbook as _lw; wb = _lw(xlsx_path)
     try:
-        ws = wb['repos']
-        header = [c.value for c in ws[1]]
-        img_col = header.index('image') + 1 if 'image' in header else ws.max_column + 1
-        ws.cell(row=1, column=img_col).value = 'image'
-        name_col = header.index('name') + 1 if 'name' in header else 1
-        ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = '机器生成列：private/topic/other，每次生成自动覆盖；人工填 big-<仓名> 表示大仓例外桶，生成时保留不覆盖（B20/R08）'
-        by_name = {str(r.get('name') or '').strip(): r for r in merged.get('repositories', [])}
-        touched: List[str] = []
+        ws = wb['repos']; header = [c.value for c in ws[1]]; img_col = header.index('image') + 1 if 'image' in header else ws.max_column + 1; ws.cell(row=1, column=img_col).value = 'image'; name_col = header.index('name') + 1 if 'name' in header else 1; ws.cell(row=DOCS_ROW_FALLBACK, column=img_col).value = '机器生成列：private/topic/other，每次生成自动覆盖；人工填 big-<仓名> 表示大仓例外桶，生成时保留不覆盖（B20/R08）'; by_name = {str(r.get('name') or '').strip(): r for r in merged.get('repositories', [])}; touched: List[str] = []
         for row in range(DATA_START_ROW, ws.max_row + 1):
             nm = str(ws.cell(row=row, column=name_col).value or '').strip(); repo = by_name.get(nm) if nm and nm != '合计' else None
             if not repo: continue

@@ -84,12 +84,7 @@ def _dropdown_source(wb, col_name, values, dd_state):
     for (i, v) in enumerate(values, start=2): ws.cell(row=i, column=dd_state['idx']).value = v
     name = f"DD{dd_state['idx']}"; wb.defined_names[name] = DefinedName(name, attr_text=f'下拉源!${letter}$2:${letter}${1 + len(values)}'); return name
 def _apply_column_dv(ws, col_name, values, wb, dd_state):
-    letter = get_column_letter([c.value for c in ws[1]].index(col_name) + 1)
-    inline = '"' + ','.join(values) + '"'
-    formula1 = inline if len(inline) <= 255 else _dropdown_source(wb, col_name, values, dd_state)
-    dv = DataValidation(type='list', formula1=formula1, allow_blank=True, showErrorMessage=False)
-    dv.add(f'{letter}{DATA_START_ROW}:{letter}1000')
-    ws.add_data_validation(dv)
+    letter = get_column_letter([c.value for c in ws[1]].index(col_name) + 1); inline = '"' + ','.join(values) + '"'; formula1 = inline if len(inline) <= 255 else _dropdown_source(wb, col_name, values, dd_state); dv = DataValidation(type='list', formula1=formula1, allow_blank=True, showErrorMessage=False); dv.add(f'{letter}{DATA_START_ROW}:{letter}1000'); ws.add_data_validation(dv)
 _SHEETS = ('repos', 'remotes', 'config', 'readme')
 def _apply_formatting(path, platform_values):
     wb = load_workbook(path); dd_state = {'idx': 0}
