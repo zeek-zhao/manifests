@@ -19,17 +19,14 @@ def _snapshot_repos(snapshot_path=None):
     snap = Path(snapshot_path) if snapshot_path else ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json'
     try: return json.loads(Path(snap).read_text(encoding='utf-8')).get('repositories', [])
     except Exception: return []
-def _snapshot_images(snapshot_path=None):
-    imgs = sorted({str(r.get('image') or '').strip() for r in _snapshot_repos(snapshot_path) if str(r.get('image') or '').strip()})
-    return imgs
+def _snapshot_images(snapshot_path=None): imgs = sorted({str(r.get('image') or '').strip() for r in _snapshot_repos(snapshot_path) if str(r.get('image') or '').strip()}); return imgs
 def _snapshot_image_enc(snapshot_path=None):
     out = {}
     for r in _snapshot_repos(snapshot_path):
         im = str(r.get('image') or '').strip()
         if im: out[im] = out.get(im, False) or str(r.get('仓库属性', '')).strip() == 'private'
     return out
-def parse_groups(text):
-    return [g.strip() for line in text.splitlines() for g in line.split('#', 1)[0].strip().split(',') if g.strip()]
+def parse_groups(text): return [g.strip() for line in text.splitlines() for g in line.split('#', 1)[0].strip().split(',') if g.strip()]
 def plan(groups_env, tag_env):
     env_images = (groups_env or '').strip()
     if env_images: images = env_images
@@ -92,23 +89,14 @@ def _classify_images(published_csv, allow_retired=None):
     outside = sorted((im for im in seen_images if im and im not in non_bucket and (im not in matrix) and (im not in retired)))
     drift = sorted(set(drift) | set(outside))
     return (published, pending, drift)
-def verify_images(published_csv=None, allow_retired=None):
-    return _classify_images(published_csv, allow_retired=allow_retired)
+def verify_images(published_csv=None, allow_retired=None): return _classify_images(published_csv, allow_retired=allow_retired)
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'plan'
-    if cmd == 'plan':
-        env_images = os.environ.get('IMAGES') or os.environ.get('GROUPS')
-        (matrix, tag) = plan(env_images, os.environ.get('TAG_IN'))
-        print('matrix=' + json.dumps(matrix, ensure_ascii=False))
-        print('tag=' + tag)
-        return 0
+    if cmd == 'plan': env_images = os.environ.get('IMAGES') or os.environ.get('GROUPS'); (matrix, tag) = plan(env_images, os.environ.get('TAG_IN')); print('matrix=' + json.dumps(matrix, ensure_ascii=False)); print('tag=' + tag); return 0
     if cmd == 'verify-groups':
         (counts, empty) = verify_groups()
         print('GROUPS_REPO_COUNTS=' + json.dumps(counts, ensure_ascii=False))
-        if empty:
-            print('GROUPS_EMPTY=' + ','.join(empty), file=sys.stderr)
-            print('校验失败：以下组在快照中零仓、将从不产出（D3 兜底）: %s' % ','.join(empty), file=sys.stderr)
-            return 3
+        if empty: print('GROUPS_EMPTY=' + ','.join(empty), file=sys.stderr); print('校验失败：以下组在快照中零仓、将从不产出（D3 兜底）: %s' % ','.join(empty), file=sys.stderr); return 3
         print('GROUPS_VERIFY_OK：%d 组均登记有仓' % len(counts))
         return 0
     if cmd == 'verify-images':
@@ -129,8 +117,7 @@ def main() -> int:
         return 0
     if cmd == 'verify-postpush':
         tag_file = os.environ.get('PUBLISHED_TAGS_FILE', '')
-        if tag_file and Path(tag_file).is_file():
-            tags = [l.strip() for l in Path(tag_file).read_text(encoding='utf-8').splitlines() if l.strip()]
+        if tag_file and Path(tag_file).is_file(): tags = [l.strip() for l in Path(tag_file).read_text(encoding='utf-8').splitlines() if l.strip()]
         else:
             tags = [t.strip() for t in os.environ.get('PUBLISHED_TAGS', '').split(',') if t.strip()]
         tagset = set(tags)

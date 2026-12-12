@@ -38,10 +38,7 @@ def api(method, path, body=None, retries=60, timeout=25):
 def tree_entries(ref):
     raw = subprocess.check_output(['git', 'ls-tree', '-r', ref], cwd=CWD, text=True)
     out = {}
-    for line in raw.splitlines():
-        (meta, path) = line.split('\t', 1)
-        (mode, typ, sha) = meta.split()
-        out[path] = (mode, typ, sha)
+    for line in raw.splitlines(): (meta, path) = line.split('\t', 1); (mode, typ, sha) = meta.split(); out[path] = (mode, typ, sha)
     return out
 log('REST 降级：GET /git/ref/heads/%s' % BRANCH)
 ref = api('GET', '/repos/%s/%s/git/ref/heads/%s' % (OWNER, REPO, BRANCH))
@@ -71,8 +68,7 @@ new_tree = api('POST', '/repos/%s/%s/git/trees' % (OWNER, REPO), {'tree': tree_l
 if 'sha' not in new_tree: raise RuntimeError('tree create failed: %s' % new_tree)
 local_tree = subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], cwd=CWD, text=True).strip()
 log('new tree=%s local=%s match=%s' % (new_tree['sha'][:12], local_tree[:12], new_tree['sha'] == local_tree))
-if new_tree['sha'] != local_tree:
-    raise RuntimeError('tree sha mismatch: remote=%s local=%s' % (new_tree['sha'], local_tree))
+if new_tree['sha'] != local_tree: raise RuntimeError('tree sha mismatch: remote=%s local=%s' % (new_tree['sha'], local_tree))
 commit = api('POST', '/repos/%s/%s/git/commits' % (OWNER, REPO), {'message': MSG, 'tree': new_tree['sha'], 'parents': [parent_sha], 'author': {'name': NAME, 'email': EMAIL}, 'committer': {'name': NAME, 'email': EMAIL}})
 if 'sha' not in commit: raise RuntimeError('commit create failed: %s' % commit)
 r = api('PATCH', '/repos/%s/%s/git/refs/heads/%s' % (OWNER, REPO, BRANCH), {'sha': commit['sha']})

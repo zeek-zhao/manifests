@@ -15,10 +15,7 @@ def _load_yaml():
         with open(CONFIG_PATH, encoding='utf-8') as fh: return yaml.safe_load(fh) or {}
     except (ImportError, OSError, ValueError): return {}
 _CFG = _load_yaml()
-def _g(section, key, default):
-    sec = _CFG.get(section) or {}
-    val = sec.get(key)
-    return default if val is None else val
+def _g(section, key, default): sec = _CFG.get(section) or {}; val = sec.get(key); return default if val is None else val
 GHCR_BASE = os.environ.get('GHCR_BASE') or _g('registry', 'base', 'https://ghcr.io')
 TIMEOUT_TOKEN = int(_g('registry', 'timeout_token', 30))
 TIMEOUT_JSON = int(_g('registry', 'timeout_json', 120))
@@ -64,9 +61,7 @@ def proxy_candidates():
     out = []
     for item in items:
         if isinstance(item, dict): out.append((str(item.get('host', '')), str(item.get('desc', ''))))
-        if isinstance(item, str):
-            parts = item.split(None, 1)
-            out.append((parts[0], parts[1] if len(parts) > 1 else ''))
+        if isinstance(item, str): parts = item.split(None, 1); out.append((parts[0], parts[1] if len(parts) > 1 else ''))
     return [x for x in out if x[0]]
 def kit_files(): return [str(x) for x in _g('kit', 'files', [])]
 def installer_version(): return str(_g('installer', 'version', 'v1.3'))

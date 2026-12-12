@@ -16,10 +16,7 @@ import tarfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_registry import pure_name
-def split_hits(entries):
-    fails = ['%s :: %s' % (t, n) for (t, enc, n) in entries if not enc]
-    warns = ['%s :: %s' % (t, n) for (t, enc, n) in entries if enc]
-    return (fails, warns)
+def split_hits(entries): fails = ['%s :: %s' % (t, n) for (t, enc, n) in entries if not enc]; warns = ['%s :: %s' % (t, n) for (t, enc, n) in entries if enc]; return (fails, warns)
 SENSITIVE_NAME_RE = re.compile('(^|/)(\\.env|\\.env\\.[^/]*|id_rsa|id_ed25519|id_ecdsa|.*\\.pem$|.*\\.key$|credentials|credentials\\.json|\\.npmrc|\\.netrc|\\.git-credentials|.*secret[^/]*\\.ya?ml$|secrets?\\.(json|txt|ini))$', re.IGNORECASE)
 def scan(args):
     ctx = Path(args.ctx)
@@ -36,8 +33,7 @@ def scan(args):
     for m in man['repos']:
         missing = required - set(m)
         if missing: failures.append('manifest 条目 %s 缺字段 %s' % (m.get('name'), sorted(missing)))
-        if m['name'] in priv_names and (not m['encrypted']):
-            failures.append('manifest 条目 %s 为 private 仓但 encrypted != true（快照口径）' % m['name'])
+        if m['name'] in priv_names and (not m['encrypted']): failures.append('manifest 条目 %s 为 private 仓但 encrypted != true（快照口径）' % m['name'])
     tars = sorted((ctx / 'pools' / man['group']).glob('*.tar'))
     if not tars: failures.append('组 tar 缺失: %s' % (ctx / 'pools' / man['group']))
     hits = []

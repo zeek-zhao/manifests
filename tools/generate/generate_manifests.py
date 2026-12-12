@@ -38,8 +38,7 @@ VALID_PROTOCOLS = {'', 'https', 'git'}
 NAME_RE = re.compile('^[^/\\s]+(/[^/\\s]+)?\\.git$')
 def slugify(value: str) -> str:
     slug = value.strip().lower()
-    for (old, new) in (('c/c++', 'c-cpp'), ('c++', 'cpp'), (' ', '-'), ('/', '-'), ('+', 'p'), ('.', '-')):
-        slug = slug.replace(old, new)
+    for (old, new) in (('c/c++', 'c-cpp'), ('c++', 'cpp'), (' ', '-'), ('/', '-'), ('+', 'p'), ('.', '-')): slug = slug.replace(old, new)
     return re.sub('-+', '-', slug).strip('-')
 def unique(values: Iterable[str]) -> List[str]: return list(dict.fromkeys((v for v in values if v)))
 def get_owner(repo_name: str) -> str: return repo_name.partition('/')[0]
@@ -51,8 +50,7 @@ def derive_image(repo: Dict, self_owner: str='') -> str:
     return slugify(repo.get('topic') or '') or IMAGE_OTHER
 def derive_groups(repo: Dict, self_owner: str) -> List[str]:
     groups = list(repo.get('groups') or [])
-    if self_owner and get_owner(str(repo.get('name') or '')) == self_owner:
-        return unique([g for g in groups if g in ('public', 'private')])
+    if self_owner and get_owner(str(repo.get('name') or '')) == self_owner: return unique([g for g in groups if g in ('public', 'private')])
     if not groups: groups.append('other')
     return unique(groups)
 def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[str], List[str]]:
@@ -69,16 +67,14 @@ def data_gate(repositories: List[Dict], build_matrix: List[str]) -> Tuple[List[s
         private = str(r.get('仓库属性') or '').strip() == 'private'
         if not origin: errors.append('row %d: origin（name）为空' % i)
         key = (origin, branch)
-        if key in seen_ob:
-            errors.append('row %d: origin 重复且 branch 相同：%s @ %s（首见 row %d）' % (i, origin, branch, seen_ob[key]))
+        if key in seen_ob: errors.append('row %d: origin 重复且 branch 相同：%s @ %s（首见 row %d）' % (i, origin, branch, seen_ob[key]))
         else:
             seen_ob[key] = i
         if path in seen_path: errors.append('row %d: path 重复：%s（首见 row %d）' % (i, path, seen_path[path]))
         else:
             seen_path[path] = i
         if matrix and image not in matrix: errors.append("row %d: image '%s' 不在构建矩阵" % (i, image))
-        if private and image != IMAGE_PRIVATE and (not image.startswith('mirror-')):
-            errors.append('row %d: 私有仓 image 必须为 private（或 mirror-* 例外桶），实际 %s' % (i, image))
+        if private and image != IMAGE_PRIVATE and (not image.startswith('mirror-')): errors.append('row %d: 私有仓 image 必须为 private（或 mirror-* 例外桶），实际 %s' % (i, image))
         if not private and image == IMAGE_PRIVATE: errors.append('row %d: 公开仓 image 不得为 private：%s' % (i, origin))
         if not groups: errors.append('row %d: 每仓至少 1 组（groups 为空）：%s' % (i, origin))
     return (errors, [])
@@ -112,14 +108,12 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool=False, ski
             platform = _s(row[0]) if row else ''
             if not platform: continue
             remotes[platform] = {'https': _s(row[1]) if len(row) > 1 else '', 'git': _s(row[2]) if len(row) > 2 else '', 'proxy_https': _s(row[3]) if len(row) > 3 else ''}
-            if not remotes[platform]['https'] and (not remotes[platform]['git']):
-                errors.append(f'remotes 行 {platform}: https_url/git_url 均为空')
+            if not remotes[platform]['https'] and (not remotes[platform]['git']): errors.append(f'remotes 行 {platform}: https_url/git_url 均为空')
         if not remotes: errors.append('remotes 表为空')
         ws = wb['repos']
         header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
         missing = [c for c in REPO_COLUMNS if c not in header]
-        if missing and (not (allow_missing_machine_cols and all((c in MACHINE_COLUMNS for c in missing)))):
-            raise ValueError(f'repos 表缺少列: {missing}')
+        if missing and (not (allow_missing_machine_cols and all((c in MACHINE_COLUMNS for c in missing)))): raise ValueError(f'repos 表缺少列: {missing}')
         idx = {name: header.index(name) for name in REPO_COLUMNS if name in header}
         repositories: List[Dict] = []
         seen_paths: Dict[str, int] = {}
@@ -132,31 +126,25 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool=False, ski
             if not any(cells.values()): continue
             if cells['name'] == '合计': break
             (name, path) = (cells['name'], cells['path'])
-            if not NAME_RE.match(name):
-                errors.append(f'repos row {row_no}: name 格式应为 owner/repo.git（或裸 repo.git）：{name}')
+            if not NAME_RE.match(name): errors.append(f'repos row {row_no}: name 格式应为 owner/repo.git（或裸 repo.git）：{name}')
             if not path: errors.append(f'repos row {row_no}: path 为空')
             if '..' in path.split('/'): errors.append(f'repos row {row_no}: path 不允许包含 ..：{path}')
             if path.startswith('/'): errors.append(f'repos row {row_no}: path 不允许以 / 开头：{path}')
             if path in seen_paths: errors.append(f'repos row {row_no}: path 重复（与 row {seen_paths[path]}）：{path}')
             else:
                 seen_paths[path] = row_no
-            if cells['platform'] not in remotes:
-                errors.append(f"repos row {row_no}: platform 不在 remotes 表：{cells['platform']}")
+            if cells['platform'] not in remotes: errors.append(f"repos row {row_no}: platform 不在 remotes 表：{cells['platform']}")
             (topic_raw, topic_slug) = (cells['topic'], slugify(cells['topic']) if cells['topic'] else '')
             if topic_raw and topic_slug:
                 bucket = slug_seen['topic']
-                if topic_slug in bucket and bucket[topic_slug] != topic_raw:
-                    errors.append(f'repos row {row_no}: topic slug 冲突：{topic_raw} 与 {bucket[topic_slug]} 同为 {topic_slug}')
+                if topic_slug in bucket and bucket[topic_slug] != topic_raw: errors.append(f'repos row {row_no}: topic slug 冲突：{topic_raw} 与 {bucket[topic_slug]} 同为 {topic_slug}')
                 bucket[topic_slug] = topic_raw
             repositories.append({'name': name, 'path': path, 'branch': cells['branch'], 'platform': cells['platform'], 'topic': cells['topic'], 'groups': _split_groups(cells['groups_manual']), 'linkfiles': _split_linkfiles(cells['linkfiles'], row_no, errors), 'description': cells['description'], 'purpose': cells['purpose'], '仓库属性': cells['仓库属性'], '标签分类': cells['标签分类'], 'image': cells.get('image', ''), 'note': cells['note'], '_row': row_no})
         if errors: raise ValueError('Excel 校验失败（DSN §9）:\n' + '\n'.join(errors))
         owners: Dict[str, Dict] = {}
         self_owner = config.get('self_owner', '')
         if self_owner and any((r['name'].startswith(self_owner + '/') for r in repositories)): owners[self_owner] = {}
-        for r in repositories:
-            manual = str(r.get('image') or '').strip()
-            r['image'] = manual if manual.startswith('mirror-') else derive_image(r, self_owner)
-            r['groups'] = derive_groups(r, self_owner)
+        for r in repositories: manual = str(r.get('image') or '').strip(); r['image'] = manual if manual.startswith('mirror-') else derive_image(r, self_owner); r['groups'] = derive_groups(r, self_owner)
         build_matrix = sorted({r['image'] for r in repositories})
         if skip_gate: (gate_errors, gate_warnings) = ([], [])
         else:
@@ -169,9 +157,7 @@ def load_from_excel(xlsx_path: Path, allow_missing_machine_cols: bool=False, ski
 def get_effective_protocol(config: Dict, repo: Dict, requested_protocol: str=None) -> str: return DEFAULT_PROTOCOL
 def build_groups(config: Dict, repo: Dict, protocol: str) -> List[str]:
     repo_groups = repo.get('groups', [])
-    if str(repo.get('name') or '').startswith(_CFG_OWNER + '/'):
-        visibility = (repo.get('仓库属性') or '').strip()
-        return unique([visibility] if visibility else repo_groups)
+    if str(repo.get('name') or '').startswith(_CFG_OWNER + '/'): visibility = (repo.get('仓库属性') or '').strip(); return unique([visibility] if visibility else repo_groups)
     derived = [repo['platform'], repo['topic']]
     visibility = (repo.get('仓库属性') or '').strip()
     if visibility: derived.append(f'visibility-{visibility}')
@@ -184,15 +170,9 @@ def find_repository(config: Dict, repo_name: str) -> Dict:
     for repo in config.get('repositories', []):
         if repo['name'] == repo_name: return repo
     raise KeyError(repo_name)
-def render_xml_manifest(projects: List[Dict]) -> str:
-    return _shared_render_manifest(projects, headers=INCLUDE_HEADERS)
-def render_index_manifest(include_paths: Iterable[str]) -> str:
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']
-    lines += [f'    <include name="{p}" />' for p in include_paths]
-    lines.append('</manifest>')
-    return '\n'.join(lines) + '\n'
-def render_hooks() -> str:
-    return '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n    <include name="manifests/_remotes.xml" />\n</manifest>\n'
+def render_xml_manifest(projects: List[Dict]) -> str: return _shared_render_manifest(projects, headers=INCLUDE_HEADERS)
+def render_index_manifest(include_paths: Iterable[str]) -> str: lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']; lines += [f'    <include name="{p}" />' for p in include_paths]; lines.append('</manifest>'); return '\n'.join(lines) + '\n'
+def render_hooks() -> str: return '<?xml version="1.0" encoding="UTF-8"?>\n<manifest>\n    <include name="manifests/_remotes.xml" />\n</manifest>\n'
 def render_remotes(config: Dict) -> str:
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>', '    <!-- 使用 HTTPS 协议 -->']
     remotes = config.get('remotes', {})
@@ -200,8 +180,7 @@ def render_remotes(config: Dict) -> str:
     for platform in sorted(remotes):
         entry = remotes[platform]
         fetch = entry['https']
-        if use_proxy and entry.get('proxy_https') and (entry['proxy_https'] != fetch):
-            lines.append(f'''    <remote name="{platform}_https" fetch="{entry['proxy_https']}" pushurl="{fetch}" />''')
+        if use_proxy and entry.get('proxy_https') and (entry['proxy_https'] != fetch): lines.append(f'''    <remote name="{platform}_https" fetch="{entry['proxy_https']}" pushurl="{fetch}" />''')
         else:
             lines.append(f'    <remote name="{platform}_https" fetch="{fetch}" />')
     lines.append('</manifest>')
@@ -236,12 +215,9 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
     plan['manifests/remotes/remotes-local.xml'] = render_remotes_local()
     plan['manifests/_remotes.xml'] = render_remotes(config)
     plan['manifests/_base.xml'] = render_hooks()
-    for (group, projects) in sorted(by_group.items()):
-        plan[f'manifests/include/group-{group}.xml'] = _shared_render_manifest(projects, headers=())
-    for (platform, projects) in sorted(by_platform.items()):
-        plan[f'manifests/generated/by-platform/{platform}.xml'] = render_xml_manifest(projects)
-    for (topic, projects) in sorted(by_topic.items()):
-        plan[f'manifests/generated/by-topic/{topic}.xml'] = render_xml_manifest(projects)
+    for (group, projects) in sorted(by_group.items()): plan[f'manifests/include/group-{group}.xml'] = _shared_render_manifest(projects, headers=())
+    for (platform, projects) in sorted(by_platform.items()): plan[f'manifests/generated/by-platform/{platform}.xml'] = render_xml_manifest(projects)
+    for (topic, projects) in sorted(by_topic.items()): plan[f'manifests/generated/by-topic/{topic}.xml'] = render_xml_manifest(projects)
     for (path, example) in _quickstart_examples(config).items():
         try: repo = find_repository(config, example['repo_name'])
         except KeyError: print('WARN: quickstart 示例引用的仓库不在快照中，跳过 %s: %s' % (path, example['repo_name'])); continue
@@ -277,9 +253,7 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict, size_overrides: Dic
             nm = str(ws.cell(row=row, column=name_col).value or '').strip()
             repo = by_name.get(nm) if nm and nm != '合计' else None
             if not repo: continue
-            if str(ws.cell(row=row, column=img_col).value or '').strip().startswith(_BIG_PREFIX):
-                touched.append(nm)
-                continue
+            if str(ws.cell(row=row, column=img_col).value or '').strip().startswith(_BIG_PREFIX): touched.append(nm); continue
             ws.cell(row=row, column=img_col).value = repo.get('image', '')
             touched.append(nm)
         wb.save(xlsx_path)
@@ -287,10 +261,7 @@ def writeback_machine_columns(xlsx_path: Path, merged: Dict, size_overrides: Dic
     finally:
         wb.close()
 def write_plan(root: Path, plan: Dict[str, str]) -> None:
-    for (relative_path, content) in plan.items():
-        target = root / relative_path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding='utf-8')
+    for (relative_path, content) in plan.items(): target = root / relative_path; target.parent.mkdir(parents=True, exist_ok=True); target.write_text(content, encoding='utf-8')
     _remove_orphans(root, plan)
 def _remove_orphans(root: Path, plan: Dict[str, str]) -> None:
     for directory in (root / 'manifests/include', root / 'manifests/generated/by-topic'):
@@ -298,9 +269,7 @@ def _remove_orphans(root: Path, plan: Dict[str, str]) -> None:
         for target in sorted(directory.glob('*.xml')):
             relative = str(target.relative_to(root))
             if relative not in plan: target.unlink()
-def check_plan(root: Path, plan: Dict[str, str]) -> Tuple[bool, List[str]]:
-    mismatches = [p for (p, expected) in plan.items() if not (root / p).exists() or (root / p).read_text(encoding='utf-8') != expected]
-    return (not mismatches, mismatches)
+def check_plan(root: Path, plan: Dict[str, str]) -> Tuple[bool, List[str]]: mismatches = [p for (p, expected) in plan.items() if not (root / p).exists() or (root / p).read_text(encoding='utf-8') != expected]; return (not mismatches, mismatches)
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description='Generate repo manifests from the Excel workbook (DSN D1/D2).')
     parser.add_argument('--catalogs-dir', type=Path, default=CATALOGS_DIR)
@@ -321,9 +290,7 @@ def main() -> int:
         merged = load_from_excel(args.xlsx, allow_missing_machine_cols=args.writeback, skip_gate=args.writeback)
         if args.writeback:
             overrides = {}
-            if args.size_overrides and args.size_overrides.is_file():
-                payload = json.loads(args.size_overrides.read_text(encoding='utf-8'))
-                overrides = payload.get('sizes', payload)
+            if args.size_overrides and args.size_overrides.is_file(): payload = json.loads(args.size_overrides.read_text(encoding='utf-8')); overrides = payload.get('sizes', payload)
             touched = writeback_machine_columns(args.xlsx, merged, overrides)
             merged = load_from_excel(args.xlsx, skip_gate=True)
             if args.export_json: export_snapshot(merged, Path(args.export_json))

@@ -27,8 +27,7 @@ def gh_pat():
     tok = cred_ghcr_token()
     if not tok: raise RuntimeError('环境变量 %s 未设置（凭据只走环境变量）' % cred_ghcr_env_name())
     return tok
-def host_of(platform):
-    return {'github': 'github.com', 'gitee': 'gitee.com', 'gitlab': 'gitlab.com', 'yoctoproject': 'yoctoproject.org/git', 'github_https': 'github.com'}.get(str(platform or 'github').lower(), 'github.com')
+def host_of(platform): return {'github': 'github.com', 'gitee': 'gitee.com', 'gitlab': 'gitlab.com', 'yoctoproject': 'yoctoproject.org/git', 'github_https': 'github.com'}.get(str(platform or 'github').lower(), 'github.com')
 def repo_url(entry):
     host = host_of(entry.get('platform'))
     raw = str(entry.get('origin') or entry.get('name') or '').strip('/')
@@ -64,17 +63,13 @@ def load_image(snapshot_path, image):
         img = str(r.get('image') or '').strip()
         if not img or img != image: continue
         ent = _entry_from_row(r, image)
-        if ent['origin'] in seen:
-            dup_paths[ent['origin']].append({'path': ent['path'], 'branch': ent['branch'], 'name': ent['name']})
-            continue
+        if ent['origin'] in seen: dup_paths[ent['origin']].append({'path': ent['path'], 'branch': ent['branch'], 'name': ent['name']}); continue
         seen.add(ent['origin'])
         entries.append(ent)
     dup = defaultdict(int)
     for e in entries: dup[e['name']] += 1
     for e in entries:
-        if dup[e['name']] > 1 and e['origin']:
-            _o = e['origin']
-            e['name'] = (_o[:-4] if _o.endswith('.git') else _o).replace('/', '__')
+        if dup[e['name']] > 1 and e['origin']: _o = e['origin']; e['name'] = (_o[:-4] if _o.endswith('.git') else _o).replace('/', '__')
     for e in entries: e['dup_paths'] = dup_paths.get(e['origin'], [])
     return (entries, dict(dup_paths))
 def detect_submodules(bare_dir):
@@ -85,9 +80,7 @@ def detect_submodules(bare_dir):
     except (OSError, ValueError): return []
 def bucket_content_key(entries):
     parts = []
-    for e in sorted(entries, key=lambda x: x.get('origin', '')):
-        head = e.get('head') or 'branch:' + str(e.get('branch') or '')
-        parts.append('%s@%s' % (e.get('origin', ''), head))
+    for e in sorted(entries, key=lambda x: x.get('origin', '')): head = e.get('head') or 'branch:' + str(e.get('branch') or ''); parts.append('%s@%s' % (e.get('origin', ''), head))
     return hashlib.sha256('|'.join(parts).encode('utf-8')).hexdigest()
 def should_skip_bucket(prev_key, cur_key): return bool(prev_key) and prev_key == cur_key
 def _du_mb(path):
@@ -95,8 +88,7 @@ def _du_mb(path):
     except (OSError, ValueError, RuntimeError): return 0.0
 def _head_of(bare, name):
     head = sh(['git', '-C', str(bare), 'rev-parse', 'HEAD'], capture=True).strip()
-    if not re.fullmatch('[0-9a-f]{40}', head or ''):
-        raise RuntimeError('rev-parse HEAD 异常（%s）: %r——分支解析或克隆不完整' % (name, head))
+    if not re.fullmatch('[0-9a-f]{40}', head or ''): raise RuntimeError('rev-parse HEAD 异常（%s）: %r——分支解析或克隆不完整' % (name, head))
     return head
 def _pick_branch(bare, branch):
     out = sh(['git', '-C', str(bare), 'for-each-ref', '--format=%(refname:short)', 'refs/heads/'], capture=True)
@@ -120,22 +112,15 @@ def stage_fetch(args, entries):
             branch = ent.get('branch') or 'main'
             err = None
             for attempt in range(3):
-                cmds = [['git', '-c', 'http.version=HTTP/1.1', 'init', '--bare', '--quiet', str(bare)], ['git', '-C', str(bare), 'config', 'gc.auto', '0'], ['git', '-C', str(bare), 'config', 'maintenance.auto', 'false'], ['git', '-C', str(bare), '-c', 'filter.lfs.process=', '-c', 'filter.lfs.smudge=cat', '-c', 'filter.lfs.required=false', '-c', 'http.version=HTTP/1.1', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', "fetch", "--prune", '--quiet', auth, '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*']]
+                cmds = [['git', '-c', 'http.version=HTTP/1.1', 'init', '--bare', '--quiet', str(bare)], ['git', '-C', str(bare), 'config', 'gc.auto', '0'], ['git', '-C', str(bare), 'config', 'maintenance.auto', 'false'], ['git', '-C', str(bare), '-c', 'filter.lfs.process=', '-c', 'filter.lfs.smudge=cat', '-c', 'filter.lfs.required=false', '-c', 'http.version=HTTP/1.1', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--prune', '--quiet', auth, '+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*']]
                 for cmd in cmds:
                     r = subprocess.run(cmd, env={**os.environ, 'GIT_LFS_SKIP_SMUDGE': '1'}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                     if r.returncode != 0: break
                 if r.returncode == 0:
                     target = _pick_branch(bare, branch)
-                    if target != branch:
-                        print('  警告[F65 分支修正]: %s 无分支 %s，改用 %s（Excel 请补正）' % (ent['name'], branch or '（未配置）', target))
-                        ent['branch'] = target
+                    if target != branch: print('  警告[F65 分支修正]: %s 无分支 %s，改用 %s（Excel 请补正）' % (ent['name'], branch or '（未配置）', target)); ent['branch'] = target
                     sr = subprocess.run(['git', '-C', str(bare), 'symbolic-ref', 'HEAD', 'refs/heads/' + target], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                    if sr.returncode != 0:
-                        err = sr.stderr.decode(errors='replace').strip()[:200] or 'symbolic-ref 失败'
-                        shutil.rmtree(work, ignore_errors=True)
-                        work.mkdir(parents=True, exist_ok=True)
-                        bare = work / 'r.git'
-                        continue
+                    if sr.returncode != 0: err = sr.stderr.decode(errors='replace').strip()[:200] or 'symbolic-ref 失败'; shutil.rmtree(work, ignore_errors=True); work.mkdir(parents=True, exist_ok=True); bare = work / 'r.git'; continue
                     err = None
                     break
                 err = r.stderr.decode(errors='replace').strip().splitlines()[-1:] or ['未知错误']
@@ -143,26 +128,19 @@ def stage_fetch(args, entries):
                 shutil.rmtree(work, ignore_errors=True)
                 work.mkdir(parents=True, exist_ok=True)
                 bare = work / 'r.git'
-            if err is not None:
-                print('  fetch %s 降级跳过：%s' % (path, err))
-                skipped.append({'name': ent['name'], 'url': url, 'reason': err})
-                continue
+            if err is not None: print('  fetch %s 降级跳过：%s' % (path, err)); skipped.append({'name': ent['name'], 'url': url, 'reason': err}); continue
             head = _head_of(bare, ent['name'])
             ent['size_mb'] = _du_mb(bare)
             ent['size_mb_measured'] = True
-            if not is_big_image(ent.get('image') or args.group):
-                assert_repo_within_limit(ent['name'], ent['size_mb'], REPO_MAX_GB)
+            if not is_big_image(ent.get('image') or args.group): assert_repo_within_limit(ent['name'], ent['size_mb'], REPO_MAX_GB)
             subs = detect_submodules(bare)
-            if subs:
-                ent['submodule_warning'] = '仓库 %s 含子模块 %s；子模块内容不在本池分发范围，检出后需另行处理' % (ent['name'], ', '.join(subs))
-                print('  警告[E12 子模块]: %s' % ent['submodule_warning'])
+            if subs: ent['submodule_warning'] = '仓库 %s 含子模块 %s；子模块内容不在本池分发范围，检出后需另行处理' % (ent['name'], ', '.join(subs)); print('  警告[E12 子模块]: %s' % ent['submodule_warning'])
             ent['head'] = head
             tmp = tars / ('%s.tar.tmp' % ent['name'])
             final = tars / ('%s.tar' % ent['name'])
             tar_rc = 1
             for tar_attempt in range(3):
-                with open(tmp, 'wb') as fh:
-                    tar_rc = subprocess.run(['tar', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '-C', str(bare), '-cf', '-', '.'], stdout=fh).returncode
+                with open(tmp, 'wb') as fh: tar_rc = subprocess.run(['tar', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '-C', str(bare), '-cf', '-', '.'], stdout=fh).returncode
                 if tar_rc == 0: break
                 time.sleep(2)
             if tar_rc != 0: raise RuntimeError('tar 打包失败（%s）：objects 竞态未收敛或磁盘异常' % ent['name'])
@@ -200,9 +178,7 @@ def stage_build(args, entries, image):
     (ctx / 'Dockerfile').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     sh(['docker', 'build', '--provenance=false', '--sbom=false', '-t', image, str(ctx)])
     return manifest
-def ctr_enc(args, sub, capture=False):
-    env = {'CONTAINERD_ADDRESS': args.address}
-    return sh([args.ctr_enc, '-a', args.address, '--namespace', 'pool'] + sub, env=env, capture=capture)
+def ctr_enc(args, sub, capture=False): env = {'CONTAINERD_ADDRESS': args.address}; return sh([args.ctr_enc, '-a', args.address, '--namespace', 'pool'] + sub, env=env, capture=capture)
 def _plain_ctr(args, sub, capture=False):
     plain = os.environ.get('POOL_CTR_BIN')
     if plain: return sh([plain, '-a', args.address, '--namespace', 'pool'] + sub, capture=capture)
@@ -214,8 +190,7 @@ def stage_encrypt(args, entries, image):
     ctr_enc(args, ['images', 'import', '--no-unpack', str(img_tar)])
     man = json.loads((ctx / 'pools-manifest.json').read_text(encoding='utf-8'))
     for m in man['repos']:
-        if m['encrypted']:
-            ctr_enc(args, ['images', 'encrypt', '--recipient', 'jwe:' + str(Path(args.jwe_pub).resolve()), '--platform', 'linux/amd64', '--layer', str(m['layer_index']), image])
+        if m['encrypted']: ctr_enc(args, ['images', 'encrypt', '--recipient', 'jwe:' + str(Path(args.jwe_pub).resolve()), '--platform', 'linux/amd64', '--layer', str(m['layer_index']), image])
     info = ctr_enc(args, ['images', 'layerinfo', '--platform', 'linux/amd64', image], capture=True)
     man['_layerinfo'] = info
     (ctx / 'pools-manifest.json').write_text(json.dumps(man, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -244,11 +219,9 @@ def _repunch_tag(args, image_ref, tok, want_digest=None):
             for tk in line.split():
                 if tk.startswith('sha256:') and len(tk) == 71: want = tk; break
             if (want or '').startswith('sha256:'): break
-    if not (want or '').startswith('sha256:'):
-        raise RuntimeError('F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）')
+    if not (want or '').startswith('sha256:'): raise RuntimeError('F-67 补绑失败：无法锚定 manifest digest（push 无 digest 行且 ls -q 空）')
     def _get_digest():
-        with urllib.request.urlopen(urllib.request.Request(base, headers={'Authorization': 'Bearer %s' % reg_tok, 'Accept': accept}, method='GET'), timeout=30) as resp:
-            return resp.headers.get('Docker-Content-Digest') or ''
+        with urllib.request.urlopen(urllib.request.Request(base, headers={'Authorization': 'Bearer %s' % reg_tok, 'Accept': accept}, method='GET'), timeout=30) as resp: return resp.headers.get('Docker-Content-Digest') or ''
     raw = ctr_enc(args, ['content', 'get', want], capture=True)
     if not raw: raise RuntimeError('F-67 补绑失败：content get %s 为空' % want)
     raw_bytes = raw.encode() if isinstance(raw, str) else raw
@@ -301,15 +274,12 @@ def _blob_backfill(args, tok, repo_path, ref):
                 if resp.status == 200: continue
         except urllib.error.HTTPError as e:
             if e.code != 404: raise
-        except (urllib.error.URLError, OSError) as exc:
-            raise RuntimeError('F-80n blob HEAD %s 失败：%s' % (digest[:26], exc))
+        except (urllib.error.URLError, OSError) as exc: raise RuntimeError('F-80n blob HEAD %s 失败：%s' % (digest[:26], exc))
         blob_path = Path(args.ctx) / 'blob-backfill.bin'
         got = subprocess.run(_plain_ctr_cmd(args) + ['content', 'get', digest], capture=True)
-        if got.returncode != 0 or not got.stdout:
-            raise RuntimeError('F-80n content get %s 失败 rc=%d（本地 content 缺失）' % (digest[:26], got.returncode))
+        if got.returncode != 0 or not got.stdout: raise RuntimeError('F-80n content get %s 失败 rc=%d（本地 content 缺失）' % (digest[:26], got.returncode))
         blob_path.write_bytes(got.stdout)
-        if len(got.stdout) != size:
-            raise RuntimeError('F-80n content get %s 大小不符 %d != %s' % (digest[:26], len(got.stdout), size))
+        if len(got.stdout) != size: raise RuntimeError('F-80n content get %s 大小不符 %d != %s' % (digest[:26], len(got.stdout), size))
         init = urllib.request.Request(base + '/blobs/uploads/', method='POST', headers={'Authorization': 'Bearer %s' % reg_tok})
         with urllib.request.urlopen(init, timeout=60) as resp:
             loc = resp.headers.get('Location')
@@ -318,8 +288,7 @@ def _blob_backfill(args, tok, repo_path, ref):
         sep = '&' if '?' in loc else '?'
         put = urllib.request.Request('%s%sdigest=%s' % (loc, sep, urllib.parse.quote(digest, safe='')), method='PUT', data=got.stdout, headers={'Authorization': 'Bearer %s' % reg_tok, 'Content-Type': 'application/octet-stream', 'Content-Length': str(len(got.stdout))})
         with urllib.request.urlopen(put, timeout=900) as resp:
-            if resp.status not in (200, 201, 202):
-                raise RuntimeError('F-80n blob PUT %s → HTTP %s' % (digest[:26], resp.status))
+            if resp.status not in (200, 201, 202): raise RuntimeError('F-80n blob PUT %s → HTTP %s' % (digest[:26], resp.status))
         with urllib.request.urlopen(urllib.request.Request(base + '/blobs/' + digest, method='HEAD', headers={'Authorization': 'Bearer %s' % reg_tok}), timeout=30) as resp:
             if resp.status != 200: raise RuntimeError('F-80n blob 回填复核失败 %s → HTTP %s' % (digest[:26], resp.status))
         missing += 1
@@ -330,11 +299,9 @@ def _blob_backfill(args, tok, repo_path, ref):
 def _docker_pull_verify(tok, repo_path, tag):
     full_ref = 'ghcr.io/%s:%s' % (repo_path, tag.rsplit(':', 1)[-1])
     login = subprocess.run(['docker', 'login', 'ghcr.io', '-u', OWNER, '--password-stdin'], input=tok.encode(), capture_output=True)
-    if login.returncode != 0:
-        raise RuntimeError('F-73 docker login 失败：%s' % (login.stderr or login.stdout).decode(errors='replace')[-200:])
+    if login.returncode != 0: raise RuntimeError('F-73 docker login 失败：%s' % (login.stderr or login.stdout).decode(errors='replace')[-200:])
     p = subprocess.run(['docker', 'pull', full_ref], capture_output=True)
-    if p.returncode != 0:
-        raise RuntimeError('F-73 pull 终验失败 %s：%s' % (full_ref, (p.stderr or p.stdout or b'').decode(errors='replace')[-200:]))
+    if p.returncode != 0: raise RuntimeError('F-73 pull 终验失败 %s：%s' % (full_ref, (p.stderr or p.stdout or b'').decode(errors='replace')[-200:]))
     print('PULL_VERIFY %s OK' % full_ref)
 def stage_push(args, image, stable=None):
     info = ctr_enc(args, ['images', 'layerinfo', '--platform', 'linux/amd64', image], capture=True)
@@ -359,10 +326,7 @@ def stage_push(args, image, stable=None):
     repo_path = _manifest_repo_path()
     _docker_pull_verify(tok, repo_path, image.rsplit(':', 1)[1])
     if stable: _docker_pull_verify(tok, repo_path, stable)
-    try:
-        reg_tok = _ghcr_api_token(tok, repo_path)
-        size_b = manifest_size(reg_tok, repo_path, image.rsplit(':', 1)[1])
-        print('SIZE_OK %s %d' % (args.group, size_b), flush=True)
+    try: reg_tok = _ghcr_api_token(tok, repo_path); size_b = manifest_size(reg_tok, repo_path, image.rsplit(':', 1)[1]); print('SIZE_OK %s %d' % (args.group, size_b), flush=True)
     except Exception as e: print('SIZE_SKIP %s：%s' % (args.group, e), flush=True)
     print('PUSH_OK %s' % image)
 def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
@@ -395,13 +359,9 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
     if meta_stable: sh(['docker', 'tag', meta_image, meta_stable]); sh(['docker', 'push', meta_stable])
     print('META_OK %s（payloads=%d）' % (meta_image, len(jwe_layers)))
 DEFAULT_TAG = time.strftime('%Y%m%d-%H%M')
-def tags_for(group, date_tag):
-    base = IMAGE_REPO
-    return {'pool_date': '%s:%s-%s' % (base, group, date_tag), 'pool_stable': '%s:%s' % (base, group), 'meta_date': '%s:%s-meta-%s' % (base, group, date_tag), 'meta_stable': '%s:%s-meta' % (base, group)}
+def tags_for(group, date_tag): base = IMAGE_REPO; return {'pool_date': '%s:%s-%s' % (base, group, date_tag), 'pool_stable': '%s:%s' % (base, group), 'meta_date': '%s:%s-meta-%s' % (base, group, date_tag), 'meta_stable': '%s:%s-meta' % (base, group)}
 def resolve_refs(refs, tag):
-    if str(tag).startswith('ci'):
-        print('B21/R06：ci 临时 tag %s——跳过固定 tag 同步（pool_stable/meta_stable 不覆盖）' % tag)
-        return dict(refs, pool_stable=None, meta_stable=None)
+    if str(tag).startswith('ci'): print('B21/R06：ci 临时 tag %s——跳过固定 tag 同步（pool_stable/meta_stable 不覆盖）' % tag); return dict(refs, pool_stable=None, meta_stable=None)
     return refs
 def tags_to_prune(all_tags, group, keep=3):
     rx_new = re.compile('^(%s)(-meta)?-(\\d{8}-\\d{4})$' % re.escape(group))
@@ -414,11 +374,7 @@ def manifest_size(tok, repo_path, ref):
     total = 0
     children = man.get('manifests') or []
     if children:
-        for c in children:
-            total += c.get('size', 0)
-            sub = _http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, c['digest']), tok)
-            total += sum((l.get('size', 0) for l in sub.get('layers', [])))
-            total += sub.get('config', {}).get('size', 0)
+        for c in children: total += c.get('size', 0); sub = _http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, c['digest']), tok); total += sum((l.get('size', 0) for l in sub.get('layers', []))); total += sub.get('config', {}).get('size', 0)
     else:
         total = sum((l.get('size', 0) for l in man.get('layers', [])))
         if man.get('config', {}).get('size'): total += man['config']['size']
@@ -428,7 +384,7 @@ def sync_stable(ctr_enc_fn, image, stable, user=None):
     push_cmd = ['images', 'push', '--platform', 'linux/amd64']
     if user: push_cmd += ['--user', user]
     ctr_enc_fn(None, push_cmd + [stable])
-STAGES = ['fetch', 'build', 'encrypt', 'push', 'meta']
+STAGES = ["fetch", 'build', 'encrypt', 'push', 'meta']
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--group', default=None)
@@ -448,8 +404,7 @@ def main(argv=None):
     else:
         (entries, _) = load_group(args.snapshot, args.group)
     assert_big_bucket(dim, entries)
-    if not entries and args.stage in ('all', 'fetch', 'build'):
-        raise RuntimeError('%s %s 无条目' % ('image' if args.image else '组', dim))
+    if not entries and args.stage in ('all', 'fetch', 'build'): raise RuntimeError('%s %s 无条目' % ('image' if args.image else '组', dim))
     refs = resolve_refs(tags_for(dim, args.tag), args.tag)
     image = refs['pool_date']
     stages = STAGES if args.stage == 'all' else [s.strip() for s in args.stage.split(',')]
@@ -460,9 +415,8 @@ def main(argv=None):
             (heads, skipped, fetched) = stage_fetch(args, entries)
             entries = fetched
             _total_mb = sum((float(e.get('size_mb') or 0) for e in entries))
-            if _total_mb > IMAGE_SPLIT_GB * 1024:
-                # 仅告警：不中断构建
-                print('  警告[B20/R08] 桶 %s 实测 %.2fGB 超过告警阈值 %.0fGB——构建继续；如需拆桶请在 Excel image 列人工指定' % (dim, _total_mb / 1024.0, IMAGE_SPLIT_GB), file=sys.stderr)
+            # 仅告警
+            if _total_mb > IMAGE_SPLIT_GB * 1024: print('  警告[B20/R08] 桶 %s 实测 %.2fGB 超过告警阈值 %.0fGB——构建继续；如需拆桶请在 Excel image 列人工指定' % (dim, _total_mb / 1024.0, IMAGE_SPLIT_GB), file=sys.stderr)
             else:
                 print('  桶体积 %s 实测 %.2fGB（阈值 %.0fGB）' % (dim, _total_mb / 1024.0, IMAGE_SPLIT_GB))
         if s == 'build': stage_build(args, entries, image)
@@ -470,8 +424,7 @@ def main(argv=None):
         if s == 'push': stage_push(args, image, refs['pool_stable'])
         if s == 'meta':
             _pm_path = Path(args.ctx) / args.group / 'pools-manifest.json'
-            if _pm_path.is_file():
-                _has_enc = bool(json.loads(_pm_path.read_text(encoding='utf-8')).get('has_encrypted'))
+            if _pm_path.is_file(): _has_enc = bool(json.loads(_pm_path.read_text(encoding='utf-8')).get('has_encrypted'))
             else:
                 _has_enc = any((e.get('encrypted') for e in entries))
             if _has_enc: stage_meta(args, entries, image, refs['meta_date'], refs['meta_stable'])
@@ -490,8 +443,7 @@ def extra_stale_tags(all_tags, keep=3):
         m = re.search('-(\\d{8}-\\d{4}|\\d{8})$', t)
         if not m: continue
         stem = t[:m.start()]
-        if stem.endswith('-big') or stem in ('kit', 'git', 'kit-full'):
-            buckets.setdefault(stem, []).append(m.group(1))
+        if stem.endswith('-big') or stem in ('kit', 'git', 'kit-full'): buckets.setdefault(stem, []).append(m.group(1))
     stale = []
     for (stem, vers) in sorted(buckets.items()):
         for v in sorted(vers)[:max(len(vers) - keep, 0)]: stale.append('%s-%s' % (stem, v))

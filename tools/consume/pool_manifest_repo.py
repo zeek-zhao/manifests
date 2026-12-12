@@ -16,17 +16,11 @@ class ManifestCommitError(RuntimeError): pass
 def _git(mdir: Path, args: list, check: bool=True) -> subprocess.CompletedProcess:
     cmd = ['git', '-C', str(mdir)] + _GIT_IDENTITY + args
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if check and r.returncode != 0:
-        raise ManifestCommitError('git %s 失败: %s' % (' '.join(args), (r.stderr or r.stdout).strip()[:300]))
+    if check and r.returncode != 0: raise ManifestCommitError('git %s 失败: %s' % (' '.join(args), (r.stderr or r.stdout).strip()[:300]))
     return r
-def _atomic_write(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(text, encoding='utf-8')
-    os.replace(str(tmp), str(path))
+def _atomic_write(path: Path, text: str) -> None: tmp = path.with_name(path.name + '.tmp'); tmp.write_text(text, encoding='utf-8'); os.replace(str(tmp), str(path))
 def _include_name(group: str) -> str: return 'include/group-%s.xml' % group
-def _fetch_base(landing_root: str) -> str:
-    root = Path(str(landing_root)).expanduser().resolve()
-    return 'file://%s/' % root
+def _fetch_base(landing_root: str) -> str: root = Path(str(landing_root)).expanduser().resolve(); return 'file://%s/' % root
 REMOTE_FETCHES = {'github_https': 'https://github.com/', 'gitee_https': 'https://gitee.com/', 'gitlab_https': 'https://gitlab.com/', 'yoctoproject_https': 'https://git.yoctoproject.org/git/'}
 def _fetch_map(offline: bool=False, landing_root: str='') -> dict:
     if not offline: return dict(REMOTE_FETCHES)
@@ -63,8 +57,7 @@ def _render_remotes_xml(fetch: str) -> str:
     lines.append('</manifest>')
     return '\n'.join(lines) + '\n'
 _PLATFORM_REMOTE = {'github': 'github_https', 'gitee': 'gitee_https', 'gitlab': 'gitlab_https', 'yocto': 'yoctoproject_https', 'yoctoproject': 'yoctoproject_https'}
-def remote_for_platform(platform: str) -> str:
-    return _PLATFORM_REMOTE.get(str(platform or '').strip().lower(), DEFAULT_REMOTE)
+def remote_for_platform(platform: str) -> str: return _PLATFORM_REMOTE.get(str(platform or '').strip().lower(), DEFAULT_REMOTE)
 def _render_group_from_snapshot(group: str, snapshot: dict) -> str:
     projects = [r for r in snapshot.get('repositories', []) if str(r.get('image') or '').strip() == group]
     lines = [XML_DECL, '<manifest>']
@@ -101,18 +94,15 @@ def _attr(line: str, key: str) -> str: m = re.search('\\b%s="([^"]*)"' % key, li
 def _dedup_union(inc: Path, union: list) -> dict:
     occurrences = {}
     for g in union:
-        for (name, path, line) in _project_rows(inc / ('group-%s.xml' % g)):
-            occurrences.setdefault(name, []).append((g, path, line))
+        for (name, path, line) in _project_rows(inc / ('group-%s.xml' % g)): occurrences.setdefault(name, []).append((g, path, line))
     owners = {}
     groups_of = {}
     for (name, occs) in occurrences.items():
         paths = {p for (_, p, _) in occs}
-        if len(paths) > 1:
-            raise ValueError('数据错误：project %s 在清单分片中存在不同 path（%s）——请修 Excel/快照后再还原（同仓多检出路径必须先合行）' % (name, ' vs '.join(sorted(paths))))
+        if len(paths) > 1: raise ValueError('数据错误：project %s 在清单分片中存在不同 path（%s）——请修 Excel/快照后再还原（同仓多检出路径必须先合行）' % (name, ' vs '.join(sorted(paths))))
         owners[name] = sorted({g for (g, _, _) in occs})[0]
         groups_of[name] = set()
-        for (_, _, line) in occs:
-            groups_of[name] |= {x.strip() for x in _attr(line, 'groups').split(',') if x.strip()}
+        for (_, _, line) in occs: groups_of[name] |= {x.strip() for x in _attr(line, 'groups').split(',') if x.strip()}
         for (g, _, _) in occs: groups_of[name].add(g)
     (rewritten, merged) = ([], [])
     for g in union:
@@ -123,9 +113,7 @@ def _dedup_union(inc: Path, union: list) -> dict:
         for (name, _path, line) in rows:
             if owners.get(name) != g: changed = True; continue
             want_groups = ','.join(sorted(groups_of.get(name) or set()))
-            if _attr(line, 'groups') != want_groups and want_groups:
-                line = re.sub('\\bgroups="[^"]*"', 'groups="%s"' % want_groups, line)
-                changed = True
+            if _attr(line, 'groups') != want_groups and want_groups: line = re.sub('\\bgroups="[^"]*"', 'groups="%s"' % want_groups, line); changed = True
             new_lines.append(line)
         if changed:
             (out, it) = ([], iter(new_lines))
@@ -169,19 +157,14 @@ def ensure_manifest_repo(landing_root: str, groups: list, kit_dir: str='', snaps
             import tempfile as _tf
             _tmpd = Path(_tf.mkdtemp(prefix='manifests-dock-'))
             r = subprocess.run(['git', 'clone', '-q', str(bundle.resolve()), str(_tmpd / 'm')], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if r.returncode != 0:
-                shutil.rmtree(_tmpd, ignore_errors=True)
-                raise ManifestCommitError('manifests.bundle clone 失败: %s' % (r.stderr or r.stdout).strip()[:300])
-            try:
-                shutil.move(str(_tmpd / 'm' / '.git'), str(mdir / '.git'))
-                shutil.copytree(str(_tmpd / 'm'), str(mdir), dirs_exist_ok=True)
+            if r.returncode != 0: shutil.rmtree(_tmpd, ignore_errors=True); raise ManifestCommitError('manifests.bundle clone 失败: %s' % (r.stderr or r.stdout).strip()[:300])
+            try: shutil.move(str(_tmpd / 'm' / '.git'), str(mdir / '.git')); shutil.copytree(str(_tmpd / 'm'), str(mdir), dirs_exist_ok=True)
             finally:
                 shutil.rmtree(_tmpd, ignore_errors=True)
             _br = subprocess.run(['git', '-C', str(mdir), 'rev-parse', '--abbrev-ref', 'HEAD'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if (_br.stdout or '').strip() in ('', 'HEAD'):
                 _cb = subprocess.run(['git', '-C', str(mdir), 'checkout', '-q', '-b', 'main'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                if _cb.returncode != 0:
-                    raise ManifestCommitError('dock clone 为 detached HEAD 且落分支失败: %s' % (_cb.stderr or '').strip()[:300])
+                if _cb.returncode != 0: raise ManifestCommitError('dock clone 为 detached HEAD 且落分支失败: %s' % (_cb.stderr or '').strip()[:300])
     default_xml = mdir / 'default.xml'
     existing = read_existing_groups(default_xml)
     incoming = sorted(set((g for g in groups or [] if str(g).strip())))
@@ -220,8 +203,7 @@ def ensure_manifest_repo(landing_root: str, groups: list, kit_dir: str='', snaps
     dups = _check_cross_group_dup(inc, union)
     if dups: raise RuntimeError('多组并集存在重复 project（去重未生效，内部缺陷）：\n  ' + '\n  '.join(dups[:10]))
     bad_remotes = _check_remotes(inc, union)
-    if bad_remotes:
-        raise RuntimeError('分片存在未定义 remote（只允许 %s）：\n  ' % '/'.join(REMOTE_NAMES) + '\n  '.join(bad_remotes[:10]))
+    if bad_remotes: raise RuntimeError('分片存在未定义 remote（只允许 %s）：\n  ' % '/'.join(REMOTE_NAMES) + '\n  '.join(bad_remotes[:10]))
     new_default = _render_default_xml(union, fetch, fmap)
     if not default_xml.exists() or default_xml.read_text(encoding='utf-8') != new_default:
         _atomic_write(default_xml, new_default)
@@ -235,19 +217,13 @@ def ensure_manifest_repo(landing_root: str, groups: list, kit_dir: str='', snaps
     if not gi.exists(): _atomic_write(gi, '*.swp\n.DS_Store\n*.tmp\n')
     committed = False
     status = _git(mdir, ['status', '--porcelain']).stdout.strip()
-    if status:
-        _git(mdir, ['add', '-A'])
-        ts = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        msg = 'pool manifest: %s %s' % (','.join(union) or '-', ts)
-        _git(mdir, ['commit', '-qm', msg])
-        committed = True
+    if status: _git(mdir, ['add', '-A']); ts = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'); msg = 'pool manifest: %s %s' % (','.join(union) or '-', ts); _git(mdir, ['commit', '-qm', msg]); committed = True
     head = _git(mdir, ['rev-parse', '--verify', 'HEAD'], check=False)
     if head.returncode != 0: raise ManifestCommitError('清单仓 HEAD 无 commit（git log 为空，repo init 将失败）')
     commit_sha = head.stdout.strip()
     branch = _git(mdir, ['rev-parse', '--abbrev-ref', 'HEAD'], check=False).stdout.strip() or 'master'
     ls = subprocess.run(['git', 'ls-remote', '-q', '--symref', '--exit-code', str(mdir), 'HEAD'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if ls.returncode != 0:
-        raise ManifestCommitError('清单仓提交后 ls-remote HEAD 自检失败（rc=%d）：%s' % (ls.returncode, (ls.stderr or ls.stdout).strip()[:300]))
+    if ls.returncode != 0: raise ManifestCommitError('清单仓提交后 ls-remote HEAD 自检失败（rc=%d）：%s' % (ls.returncode, (ls.stderr or ls.stdout).strip()[:300]))
     return {'manifest_dir': str(mdir), 'groups': union, 'added': added, 'reused': reused, 'created_files': created_files, 'git_init': git_init, 'committed': committed, 'commit': commit_sha, 'branch': branch}
 def _selftest() -> int:
     import tempfile
@@ -262,8 +238,7 @@ def _selftest() -> int:
         assert 'remote="pool"' not in (d / 'default.xml').read_text(encoding='utf-8')
         assert r1['committed'] is True and r1['commit'], '首次生成应产生 commit'
         assert r1['branch'], '应回读真实分支名'
-        def _ncommit():
-            return len(subprocess.run(['git', '-C', str(d), 'log', '--format=%h'], stdout=subprocess.PIPE, text=True).stdout.split())
+        def _ncommit(): return len(subprocess.run(['git', '-C', str(d), 'log', '--format=%h'], stdout=subprocess.PIPE, text=True).stdout.split())
         n1 = _ncommit()
         assert n1 == 1, '首次应恰好 1 commit，实际 %d' % n1
         ls = subprocess.run(['git', 'ls-remote', '-q', '--symref', '--exit-code', str(d), 'HEAD'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)

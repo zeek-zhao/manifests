@@ -35,9 +35,7 @@ def cleanup_ci_tags(keep=2, dry_run=True, token=None):
     stale_runs = set(runs_sorted[keep:])
     plan = []
     for run in sorted(stale_runs):
-        for v in by_run[run]:
-            tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []
-            plan.append(('%s:%s' % (run, ','.join(tags)[:60]), v['id']))
+        for v in by_run[run]: tags = ((v.get('metadata') or {}).get('container') or {}).get('tags') or []; plan.append(('%s:%s' % (run, ','.join(tags)[:60]), v['id']))
     print('ci-tags 清理：共 %d 轮 ci*，保留最新 %d 轮，计划删除 %d 个版本%s' % (len(by_run), keep, len(plan), '（dry-run）' if dry_run else ''))
     if dry_run: return plan
     deleted = 0
@@ -101,9 +99,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.cmd == 'history': cleanup_history(keep=args.keep, dry_run=not args.execute)
     if args.cmd == 'ci-tags': cleanup_ci_tags(keep=args.keep, dry_run=not args.execute)
-    if args.cmd == 'retired':
-        names = [x.strip() for x in args.names.split(',') if x.strip()] or None
-        cleanup_retired(dry_run=not args.execute, retired=names)
+    if args.cmd == 'retired': names = [x.strip() for x in args.names.split(',') if x.strip()] or None; cleanup_retired(dry_run=not args.execute, retired=names)
     else:
         if not getattr(args, 'group', None): p.error('after-build 必须指定 --image（或 --group）')
         cleanup_after_build(args.group, keep=args.keep)

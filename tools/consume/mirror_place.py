@@ -21,9 +21,7 @@ def _snapshot(root: Path) -> dict:
     if root.is_file(): st = root.stat(); return {root.name: [st.st_size, st.st_mtime_ns]}
     out = {}
     for p in sorted(root.rglob('*')):
-        if p.is_file() and '.git' not in p.parts:
-            st = p.stat()
-            out[str(p.relative_to(root))] = [st.st_size, st.st_mtime_ns]
+        if p.is_file() and '.git' not in p.parts: st = p.stat(); out[str(p.relative_to(root))] = [st.st_size, st.st_mtime_ns]
     return out
 def _match_subset(name: str, subset: str) -> bool:
     if subset in ('all', ''): return True
@@ -69,10 +67,7 @@ def cmd_assert(a: argparse.Namespace) -> int:
 def cmd_sync_upstream(a: argparse.Namespace) -> int:
     root = Path(a.root).resolve()
     if not (root / '.repo').is_dir(): print(f'错误：{root} 不是 repo 工作区（缺 .repo/）', file=sys.stderr); return 2
-    if a.online_optional:
-        rc = subprocess.run(['repo', 'sync', '-c', '-j4'], cwd=root).returncode
-        print(f'sync-upstream: repo sync rc={rc}（离线容忍）')
-        return 0
+    if a.online_optional: rc = subprocess.run(['repo', 'sync', '-c', '-j4'], cwd=root).returncode; print(f'sync-upstream: repo sync rc={rc}（离线容忍）'); return 0
     return subprocess.run(['repo', 'sync', '-c', '-j4'], cwd=root).returncode
 def cmd_refresh(a: argparse.Namespace) -> int:
     print('refresh: 请使用 pool_mirror.py --mirror-dir %s --fresh 增量刷新 mirror 本体' % a.mirror_dir)

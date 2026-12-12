@@ -21,23 +21,17 @@ def http_json(url, token=None, accept=ACCEPT):
     with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp: return json.load(resp)
 def _registry_token(token_url):
     try:
-        with urllib.request.urlopen(token_url, timeout=TIMEOUT_TOKEN) as resp:
-            data = json.load(resp)
-            return (data.get('token') or data.get('access_token', ''), 'anonymous')
+        with urllib.request.urlopen(token_url, timeout=TIMEOUT_TOKEN) as resp: data = json.load(resp); return (data.get('token') or data.get('access_token', ''), 'anonymous')
     except urllib.error.HTTPError as e:
         query = token_url.split('?', 1)[1] if '?' in token_url else ''
         fallbacks = []
         if e.code == 401:
             m = re.search('realm="([^"]+)"', (e.headers or {}).get('WWW-Authenticate', ''))
-            if m:
-                sep = '&' if '?' in m.group(1) else '?'
-                fallbacks.append(m.group(1) + sep + 'scope=' + urllib.parse.quote(token_url.split('scope=')[1].split('&')[0], safe=''))
+            if m: sep = '&' if '?' in m.group(1) else '?'; fallbacks.append(m.group(1) + sep + 'scope=' + urllib.parse.quote(token_url.split('scope=')[1].split('&')[0], safe=''))
         if e.code == 403: fallbacks.append(GHCR_BASE + '/auth/token' + ('?' + query if query else ''))
         for fallback_url in fallbacks:
             try:
-                with urllib.request.urlopen(fallback_url, timeout=TIMEOUT_TOKEN) as resp:
-                    data = json.load(resp)
-                    return (data.get('token') or data.get('access_token', ''), 'mirror')
+                with urllib.request.urlopen(fallback_url, timeout=TIMEOUT_TOKEN) as resp: data = json.load(resp); return (data.get('token') or data.get('access_token', ''), 'mirror')
             except urllib.error.HTTPError: continue
         raise
 def ghcr_token(image_repo):
@@ -56,9 +50,7 @@ def _ghcr_pat_token(repo_path):
     req = urllib.request.Request(GHCR_BASE + '/token?service=ghcr.io&scope=repository:%s:pull' % repo_path)
     req.add_header('Authorization', 'Basic ' + base64.b64encode(('x-access-token:%s' % pat).encode()).decode())
     with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp: return (json.load(resp).get('token', ''), 'pat')
-def _pull_token(repo_path):
-    (tok, mode) = _ghcr_pat_token(repo_path)
-    return (tok, mode) if tok else ghcr_token(repo_path)
+def _pull_token(repo_path): (tok, mode) = _ghcr_pat_token(repo_path); return (tok, mode) if tok else ghcr_token(repo_path)
 def http_blob(url, token, dest, resume=True, _retry=3, label=''):
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + '.part')
@@ -80,9 +72,7 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=''):
                     if not chunk: break
                     fh.write(chunk)
                     done += len(chunk)
-                    if total > 64 << 20 and done - _next_mark >= 64 << 20:
-                        _next_mark = done
-                        print("DL %s %d%%（%dMiB/%dMiB）" % (label or dest.name, done * 100 // max(total, 1), done >> 20, total >> 20), file=sys.stderr, flush=True)
+                    if total > 64 << 20 and done - _next_mark >= 64 << 20: _next_mark = done; print("DL %s %d%%（%dMiB/%dMiB）" % (label or dest.name, done * 100 // max(total, 1), done >> 20, total >> 20), file=sys.stderr, flush=True)
     except (urllib.error.URLError, ConnectionError, TimeoutError, OSError, ValueError) as exc:
         if _retry > 0:
             wait_s = 2 ** (4 - _retry)
@@ -138,8 +128,7 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
                 r = subprocess.run([decoder, '--decryption-keys-path', str(keys_dir)], stdin=fin, stdout=fout, stderr=ferr, pass_fds=(3,), cwd=str(work))
             if r.returncode != 0:
                 _err_tail = ''
-                try:
-                    _err_tail = (Path(work) / 'dec-err.log').read_text(encoding='utf-8', errors='replace')[-200:].strip()
+                try: _err_tail = (Path(work) / 'dec-err.log').read_text(encoding='utf-8', errors='replace')[-200:].strip()
                 except OSError: pass
                 raise RuntimeError('ctd-decoder 退出码 %d：%s' % (r.returncode, _err_tail or '（dec-err.log 为空）'))
             with open(out_tar, 'rb') as _vh:
@@ -158,18 +147,14 @@ def _match_entry(pools_man, repo, path=None):
     hits = [m for m in pools_man['repos'] if m.get('name') == repo]
     if path is not None: hits = [m for m in hits if (m.get('sem_path') or m.get('path')) == path]
     if not hits: return None
-    if len(hits) > 1:
-        print('WARN 仓 %s 在清单中命中 %d 行（%s）；已取首行（如需指定另一检出目录请反馈池维护者）' % (repo, len(hits), ', '.join(('%s@%s' % (m.get('sem_path') or m.get('path') or '?', m.get('branch') or '?') for m in hits))), file=sys.stderr)
+    if len(hits) > 1: print('WARN 仓 %s 在清单中命中 %d 行（%s）；已取首行（如需指定另一检出目录请反馈池维护者）' % (repo, len(hits), ', '.join(('%s@%s' % (m.get('sem_path') or m.get('path') or '?', m.get('branch') or '?') for m in hits))), file=sys.stderr)
     return hits[0]
 def _git_head(proj_dir):
-    try:
-        r = subprocess.run(['git', '-C', str(proj_dir), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=30)
-        return r.stdout.strip() or None
+    try: r = subprocess.run(['git', '-C', str(proj_dir), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=30); return r.stdout.strip() or None
     except Exception: return None
 def _layers_backward(man): return reversed(man.get('layers', []))
 def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None, quiet=False, out_dir=None, fresh=False):
-    if meta is None:
-        meta = image.rsplit(':', 1)[0] + '-meta' + (':' + image.rsplit(':', 1)[1] if ':' in image else '')
+    if meta is None: meta = image.rsplit(':', 1)[0] + '-meta' + (':' + image.rsplit(':', 1)[1] if ':' in image else '')
     if ':' not in image.rsplit('/', 1)[-1] or ':' not in meta.rsplit('/', 1)[-1]: raise RuntimeError('镜像引用必须带 tag')
     def _full(img):
         head = img.rsplit(':', 1)[0]
@@ -198,8 +183,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None
             if pools_man is not None: break
         if pools_man is None: raise RuntimeError('组镜像各层均无 pools-manifest.json（含尾层，已从后往前扫描）')
         entry = _match_entry(pools_man, repo)
-        if entry is None:
-            raise RepoNotInManifest('pools-manifest 中无仓库 %s（可用: %s）' % (repo, [m.get('name') for m in pools_man['repos']]))
+        if entry is None: raise RepoNotInManifest('pools-manifest 中无仓库 %s（可用: %s）' % (repo, [m.get('name') for m in pools_man['repos']]))
         if out_dir and (not fresh):
             proj_dir = Path(out_dir) / _proj_rel(entry)
             if proj_dir.exists() and entry.get('head'):
@@ -223,8 +207,7 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None
             with tarfile.open(meta_blob) as tf:
                 for m in tf.getmembers(): tf.extract(m, work, filter='data')
             payload_bin = work / 'payloads' / ('%s.bin' % layer['digest'].split(':')[1][:12])
-            if not payload_bin.exists():
-                raise RuntimeError('meta 镜像缺 payload：%s（可用: %s）' % (payload_bin.name, [p.name for p in (work / 'payloads').glob('*.bin')]))
+            if not payload_bin.exists(): raise RuntimeError('meta 镜像缺 payload：%s（可用: %s）' % (payload_bin.name, [p.name for p in (work / 'payloads').glob('*.bin')]))
             enc_blob = work / 'enc-layer.bin'
             dec_tar = work / 'dec-layer.tar'
             decode_err = None
@@ -283,9 +266,7 @@ def main(argv=None):
     p.add_argument('--manifest-xml', default=None, help='manifest XML 文件名（repo init -m 参数来源）')
     p.add_argument('--manifest-branch', default=None, help='manifest 分支（repo init -b 参数来源）')
     args = p.parse_args(argv)
-    if not args.image and (not args.list_groups) and (not args.list_tags):
-        _fail('--image 必填（或使用 --list-groups / --list-tags / --list）')
-        return 2
+    if not args.image and (not args.list_groups) and (not args.list_tags): _fail('--image 必填（或使用 --list-groups / --list-tags / --list）'); return 2
     if args.list_groups:
         for g in list_groups(): print(g)
         return 0
@@ -323,12 +304,8 @@ def main(argv=None):
             _done_n += 1
             print('RESTORE_PROGRESS %d/%d' % (_done_n, len(repos)), file=sys.stderr, flush=True)
             try: fut.result()
-            except (EncryptedKeyRequired, RepoNotInManifest) as exc:
-                skipped.append(name)
-                print('跳过 %s：%s' % (name, exc))
-    if skipped:
-        print('已跳过 %d 个仓（缺 key / 不在清单）： %s' % (len(skipped), ', '.join(skipped)))
-        print('密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）')
+            except (EncryptedKeyRequired, RepoNotInManifest) as exc: skipped.append(name); print('跳过 %s：%s' % (name, exc))
+    if skipped: print('已跳过 %d 个仓（缺 key / 不在清单）： %s' % (len(skipped), ', '.join(skipped))); print('密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）')
 def _disk_free_kb(path):
     try:
         out = subprocess.run(['df', '-Pk', str(path)], capture_output=True, text=True, timeout=10).stdout
@@ -345,10 +322,7 @@ def _restore_one(args, repo):
         # F-47：ghcr CDN 断连常态化——5 次指数退避（config.yaml retry.backoff_seconds；YAML 缺失时 pool_config 内置默认 (5, 15, 45, 90, 120)）
         _backoff = tuple(BACKOFF_SECONDS)
         for (attempt, backoff) in enumerate(_backoff):
-            try:
-                (repo_path, pools_man, entry, tar_p) = fetch_repo_tar(args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work, out_dir=args.out, fresh=getattr(args, 'fresh', False))
-                last_exc = None
-                break
+            try: (repo_path, pools_man, entry, tar_p) = fetch_repo_tar(args.image, args.meta, repo, key=args.key, decoder=args.decoder, work=work, out_dir=args.out, fresh=getattr(args, 'fresh', False)); last_exc = None; break
             except (EncryptedKeyRequired, RepoNotInManifest): raise
             except Exception as exc:
                 last_exc = exc
@@ -363,8 +337,7 @@ def _restore_one(args, repo):
         proj_dir = Path(args.out) / rel
         proj_dir.mkdir(parents=True, exist_ok=True)
         _free = _disk_free_kb(proj_dir)
-        if _free is not None and _free < 1 << 10:
-            raise RuntimeError('磁盘可用 %.1fGB < 1GB 水位（落位盘将满，tar 解压必失败）；换 --out 到大盘或清理后重跑' % (_free / (1 << 20)))
+        if _free is not None and _free < 1 << 10: raise RuntimeError('磁盘可用 %.1fGB < 1GB 水位（落位盘将满，tar 解压必失败）；换 --out 到大盘或清理后重跑' % (_free / (1 << 20)))
         subprocess.run(['tar', '-xf', str(tar_p), '-C', str(proj_dir)], check=True)
         try:
             ref_link = Path(args.out) / (rel + '.git')
@@ -374,8 +347,7 @@ def _restore_one(args, repo):
         shutil.rmtree(work, ignore_errors=True)
     got = _git_head(proj_dir)
     if entry.get('head'):
-        if got != entry['head']:
-            raise RuntimeError('HEAD 对账失败 %s: 本地 %s != 清单 %s' % (repo, (got or 'None')[:12], entry['head'][:12]))
+        if got != entry['head']: raise RuntimeError('HEAD 对账失败 %s: 本地 %s != 清单 %s' % (repo, (got or 'None')[:12], entry['head'][:12]))
         print('HEAD_OK %s（%s）' % (repo, got[:12] if got else 'None'))
     else:
         print('RESTORE_OK %s -> %s （池清单无 head 记录，跳过对账）' % (repo, rel))
@@ -398,8 +370,7 @@ def _restore_one(args, repo):
             for _pd in _projects.glob('*.git/lfs/objects'):
                 if _pd.is_symlink(): continue
                 for _f in _pd.rglob('*'):
-                    if _f.is_file() and len(_f.name) == 64 and all((c in '0123456789abcdef' for c in _f.name.lower())):
-                        _local[str(_f)] = hashlib.sha256(_f.read_bytes()).hexdigest()
+                    if _f.is_file() and len(_f.name) == 64 and all((c in '0123456789abcdef' for c in _f.name.lower())): _local[str(_f)] = hashlib.sha256(_f.read_bytes()).hexdigest()
             _lmf = Path(args.out) / 'lfs-manifest.json'
             _rep = pool_lfs.verify(json.loads(_lmf.read_text(encoding='utf-8')) if _lmf.exists() else [], _local)
             if not _rep['ok']: raise RuntimeError('LFS OID 对账失败：缺失 %s 不符 %s' % (_rep['missing'], _rep['mismatch']))
@@ -421,9 +392,7 @@ def _meta_entries(image, meta_image, token):
     ref = meta_full.rsplit(':', 1)[1]
     accept = 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
     man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), token, accept=accept)
-    if 'manifests' in man:
-        cand = [m for m in man['manifests'] if (m.get('platform') or {}).get('architecture') not in ('unknown', None)]
-        man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), token, accept=accept)
+    if 'manifests' in man: cand = [m for m in man['manifests'] if (m.get('platform') or {}).get('architecture') not in ('unknown', None)]; man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), token, accept=accept)
     for layer in reversed(man.get('layers', [])):
         req = _Req(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), headers={'Authorization': 'Bearer %s' % token, 'Accept': 'application/octet-stream'})
         with _urlopen(req, timeout=TIMEOUT_SYNC) as resp: raw = resp.read()
@@ -473,9 +442,7 @@ def _list_manifest(image, owner=None):
             break
         if pm is None: raise RuntimeError('组镜像各层均无 pools-manifest.json（含尾层，已从后往前扫描）')
     repos = pm.get('repos', [])
-    if owner:
-        repos = [r for r in repos if str(r.get('origin') or r.get('repo') or '').startswith(owner.rstrip('/') + '/')]
+    if owner: repos = [r for r in repos if str(r.get('origin') or r.get('repo') or '').startswith(owner.rstrip('/') + '/')]
     print('组: %s（%d 仓）' % (pm.get('group'), len(repos)))
-    for r in repos:
-        print('  - %s / %s / %s' % (r['name'], r.get('purpose') or '（用途未登记）', '加密' if r.get('encrypted') else '明文'))
+    for r in repos: print('  - %s / %s / %s' % (r['name'], r.get('purpose') or '（用途未登记）', '加密' if r.get('encrypted') else '明文'))
 if __name__ == '__main__': sys.exit(main())

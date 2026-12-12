@@ -61,24 +61,17 @@ def _rebuild_stats(wb, header, platform_values):
     ws['A8'] = '平台分布'
     ws['A8'].font = Font(bold=True)
     row = 9
-    for plat in platform_values:
-        ws.cell(row=row, column=1).value = plat
-        ws.cell(row=row, column=2).value = f"=COUNTIF(repos!${L['platform']}:${L['platform']},A{row})"
-        row += 1
+    for plat in platform_values: ws.cell(row=row, column=1).value = plat; ws.cell(row=row, column=2).value = f"=COUNTIF(repos!${L['platform']}:${L['platform']},A{row})"; row += 1
     tag_head = row + 1
     ws.cell(row=tag_head, column=1).value = '标签分类体系（在此维护清单，下拉与统计自动跟随）'
     ws.cell(row=tag_head, column=1).font = Font(bold=True)
-    for (i, tag) in enumerate(TAG_CATEGORIES):
-        r = tag_head + 1 + i
-        ws.cell(row=r, column=1).value = tag
-        ws.cell(row=r, column=2).value = f"=COUNTIF(repos!${L['标签分类']}:${L['标签分类']},A{r})"
+    for (i, tag) in enumerate(TAG_CATEGORIES): r = tag_head + 1 + i; ws.cell(row=r, column=1).value = tag; ws.cell(row=r, column=2).value = f"=COUNTIF(repos!${L['标签分类']}:${L['标签分类']},A{r})"
     (ws.column_dimensions['A'].width, ws.column_dimensions['B'].width) = (46, 12)
     return (tag_head + 1, tag_head + len(TAG_CATEGORIES))
 def _refresh_readme(wb):
     ws = wb['readme']
     if ws.max_row > 1: ws.delete_rows(2, ws.max_row - 1)
-    for (i, (k, v)) in enumerate(README_ROWS, start=2):
-        (ws.cell(row=i, column=1).value, ws.cell(row=i, column=2).value) = (k, v)
+    for (i, (k, v)) in enumerate(README_ROWS, start=2): (ws.cell(row=i, column=1).value, ws.cell(row=i, column=2).value) = (k, v)
 def _rebuild_total_row(ws):
     for r in range(DATA_START_ROW, ws.max_row + 1):
         if str(ws.cell(row=r, column=1).value or '').strip() == '合计': ws.delete_rows(r); break
@@ -121,9 +114,7 @@ def _apply_formatting(path, platform_values):
         header = [c.value for c in repos[1]]
         (tag_start, tag_end) = _rebuild_stats(wb, header, platform_values)
         _rebuild_total_row(repos)
-        for name in _SHEETS:
-            _style_sheet(wb[name], [c.value for c in wb[name][1]], band=True)
-            _tight_widths(wb[name])
+        for name in _SHEETS: _style_sheet(wb[name], [c.value for c in wb[name][1]], band=True); _tight_widths(wb[name])
         _refresh_readme(wb)
         for name in _SHEETS:
             ws = wb[name]
@@ -136,19 +127,16 @@ def _apply_formatting(path, platform_values):
         for col_name in header:
             vals = repo_vals.get(col_name)
             if not vals: repo_vals[col_name] = ['（暂无可选项）']
-            if max((len(str(v)) for v in vals)) > 40 or len('"' + ','.join((str(v) for v in vals)) + '"') > 255:
-                repo_vals[col_name] = ['（自由填写）']
+            if max((len(str(v)) for v in vals)) > 40 or len('"' + ','.join((str(v) for v in vals)) + '"') > 255: repo_vals[col_name] = ['（自由填写）']
         for (col_name, vals) in repo_vals.items():
             if col_name in header and vals: _apply_column_dv(repos, col_name, vals, wb, dd_state)
         for sheet_name in ('remotes', 'config', 'readme'):
-            for (col_name, vals) in values_by_sheet[sheet_name].items():
-                _apply_column_dv(wb[sheet_name], col_name, vals, wb, dd_state)
+            for (col_name, vals) in values_by_sheet[sheet_name].items(): _apply_column_dv(wb[sheet_name], col_name, vals, wb, dd_state)
         got = len(repos.data_validations.dataValidation)
         if got != len(header): raise ValueError(f'repos 表 DV 数 {got} != 表头列数 {len(header)}')
         for dv in repos.data_validations.dataValidation:
             for seg in str(dv.sqref).split():
-                if re.fullmatch('[A-Z]+1', seg) or re.search('[A-Z]+1:', seg):
-                    raise ValueError(f'repos 表 sqref 覆盖了第 1 行: {seg}')
+                if re.fullmatch('[A-Z]+1', seg) or re.search('[A-Z]+1:', seg): raise ValueError(f'repos 表 sqref 覆盖了第 1 行: {seg}')
         for name in _SHEETS:
             ref = wb[name].auto_filter.ref
             if not ref or not ref.startswith('A1:'): raise ValueError(f'{name}: AutoFilter ref 缺失或未自第 1 行起: {ref!r}')
@@ -182,18 +170,15 @@ def _verify_dropdowns(path):
             af = re.search('<autoFilter\\b[^>]*\\bref="([^"]+)"', xml)
             if af:
                 autofilter_sheets.append(int(ms.group(1)))
-                if not af.group(1).startswith('A1:'):
-                    raise ValueError(f'{name}: autoFilter ref not A1-anchored: {af.group(1)}')
+                if not af.group(1).startswith('A1:'): raise ValueError(f'{name}: autoFilter ref not A1-anchored: {af.group(1)}')
             if 'x14:dataValidation' in xml: raise ValueError(f'{name}: stale x14 dataValidation extLst remains')
             for m_dv in re.finditer('<dataValidation\\b[^>]*>', xml):
                 msq = re.search('sqref="([^"]+)"', m_dv.group(0))
                 if not msq: continue
                 for part in msq.group(1).split():
-                    if re.fullmatch('[A-Z]+1', part) or re.search('[A-Z]+1:', part):
-                        raise ValueError(f'{name}: sqref 覆盖了第 1 行（表头）: {part}')
+                    if re.fullmatch('[A-Z]+1', part) or re.search('[A-Z]+1:', part): raise ValueError(f'{name}: sqref 覆盖了第 1 行（表头）: {part}')
         missing = [n for n in (1, 2, 3, 4) if n not in autofilter_sheets]
-        if missing:
-            raise ValueError(f'expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}')
+        if missing: raise ValueError(f'expected autoFilter on sheets 1-4 (repos/remotes/config/readme), missing {missing}; got {autofilter_sheets}')
         defined = set(re.findall('<definedName name="(DD\\d+)"', z.read('xl/workbook.xml').decode('utf-8')))
         xml = z.read('xl/worksheets/sheet1.xml').decode('utf-8')
         dvs = 0
@@ -202,16 +187,14 @@ def _verify_dropdowns(path):
             if 'type="list"' not in t:
                 if ms: raise ValueError(f'repos sheet: non-list DV at {ms.group(0)}')
                 continue
-            if not ms or not re.fullmatch('[A-Z]+2:[A-Z]+\\d+', ms.group(1).strip()):
-                raise ValueError(f'repos sheet: list DV must cover data rows from row 2, got {t[:140]}')
+            if not ms or not re.fullmatch('[A-Z]+2:[A-Z]+\\d+', ms.group(1).strip()): raise ValueError(f'repos sheet: list DV must cover data rows from row 2, got {t[:140]}')
             dvs += 1
         f1s = [_html.unescape(m.group(1)) for m in re.finditer('<formula1>([^<]*)</formula1>', xml)]
         f1s += [_html.unescape(m.group(1)) for m in re.finditer('formula1="([^"]*)"', xml)]
         for f1 in f1s:
             if f1.startswith('"') and f1.endswith('"'):
                 if len(f1) > 255: raise ValueError(f'repos sheet: inline list >255 chars ({len(f1)})')
-            if not re.fullmatch('DD\\d+', f1) or f1 not in defined:
-                raise ValueError(f'repos sheet: bad formula1 {f1!r}')
+            if not re.fullmatch('DD\\d+', f1) or f1 not in defined: raise ValueError(f'repos sheet: bad formula1 {f1!r}')
         if dvs == 0: raise ValueError('repos sheet: no list data validations found')
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

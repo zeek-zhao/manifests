@@ -51,9 +51,7 @@ def merge_pools_manifests(manifests):
     return merged
 class PoolState:
     def __init__(self, state=None): self._data = dict(state or {})
-    def is_landed(self, image, digest, origin):
-        entry = self._data.get(image, {}).get(digest, {})
-        return origin in set(entry.get('origins', []))
+    def is_landed(self, image, digest, origin): entry = self._data.get(image, {}).get(digest, {}); return origin in set(entry.get('origins', []))
     def mark_landed(self, image, digest, origin, when):
         self._data.setdefault(image, {}).setdefault(digest, {'origins': [], 'landed_at': when})
         e = self._data[image][digest]
@@ -107,7 +105,7 @@ def _materialize(dec_tar, dest, head):
 def _disk_free_kb(path):
     import subprocess
     try:
-        out = subprocess.run(["df", "-Pk", str(path)], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(['df', '-Pk', str(path)], capture_output=True, text=True, timeout=10).stdout
         for line in out.splitlines()[1:]:
             parts = line.split()
             if len(parts) >= 4: return int(parts[3])
@@ -118,8 +116,7 @@ def disk_precheck(path, min_free_mb, what):
     free_kb = _disk_free_kb(path)
     if free_kb is None: return
     need_kb = min_free_mb << 10
-    if free_kb < need_kb:
-        raise DiskError('MIRROR_ENOSPC_PRE %s：磁盘可用 %.1fGB，低于水位 %.1fGB（落位解压峰值约为 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑（已落位仓 PoolState 命中自动续做）。退出码 rc=9。' % (what, free_kb / (1 << 20), min_free_mb / 1024.0))
+    if free_kb < need_kb: raise DiskError('MIRROR_ENOSPC_PRE %s：磁盘可用 %.1fGB，低于水位 %.1fGB（落位解压峰值约为 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑（已落位仓 PoolState 命中自动续做）。退出码 rc=9。' % (what, free_kb / (1 << 20), min_free_mb / 1024.0))
 def bucket_name_of(ref):
     ref = str(ref or '').strip()
     if not ref: return 'pool'
@@ -142,8 +139,7 @@ def main(argv=None):
     p.add_argument('--jobs', type=int, default=MIRROR_JOBS, help='并行落位线程数（默认 %d，config.yaml）' % MIRROR_JOBS)
     p.add_argument('--min-free-mb', type=int, default=2048, help='B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）')
     args = p.parse_args(argv)
-    if not args.image and (not args.from_restore):
-        raise SystemExit('error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）')
+    if not args.image and (not args.from_restore): raise SystemExit('error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）')
     root = Path(args.mirror_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
     fetch_base = args.fetch_base or 'file://%s' % Path(root).resolve()
@@ -182,8 +178,7 @@ def main(argv=None):
         head = entry.get('head', '')
         digest = entry.get('digest') or head or 'unknown'
         image = str(entry.get('image') or route.get(origin) or 'other')
-        if not args.fresh and state.is_landed(image, digest, origin) and dest.exists() and (not head or _git_head(dest) == head):
-            return ('reused', {'origin': origin, 'head': head}, 'SKIP_MIRROR %s（PoolState 命中/B7-4）' % origin)
+        if not args.fresh and state.is_landed(image, digest, origin) and dest.exists() and (not head or _git_head(dest) == head): return ('reused', {'origin': origin, 'head': head}, 'SKIP_MIRROR %s（PoolState 命中/B7-4）' % origin)
         if args.from_restore:
             src = Path(args.from_restore) / _proj_rel(entry)
             if not src.is_dir(): return ('failed', None, 'MIRROR_SKIP %s：还原产物缺 %s' % (origin, _proj_rel(entry)))
@@ -196,8 +191,7 @@ def main(argv=None):
             except OSError as _e: print('WARN: --reference 兼容链接创建失败 %s: %s' % (_proj_rel(entry) + '.git', _e))
             if head and _git_head(dest) != head: raise RuntimeError('%s HEAD 校验失败（移动后）' % dest)
             return ('done', {'origin': origin, 'dest': str(dest), 'head': head}, 'MIRROR_OK %s -> %s（离线复用，零下载）' % (origin, dest))
-        if dest.exists() and (not args.fresh) and head and (_git_head(dest) == head):
-            return ('done', {'origin': origin, 'dest': str(dest), 'head': head}, 'SKIP_MIRROR %s（已落位同 HEAD）' % origin)
+        if dest.exists() and (not args.fresh) and head and (_git_head(dest) == head): return ('done', {'origin': origin, 'dest': str(dest), 'head': head}, 'SKIP_MIRROR %s（已落位同 HEAD）' % origin)
         disk_precheck(root, 512, origin)
         repo_work = Path(work) / hashlib.sha1(origin.encode('utf-8')).hexdigest()[:12]
         try:
@@ -207,8 +201,7 @@ def main(argv=None):
                 meta_ref = args.meta
                 (_, _, m, dec_tar) = fetch_repo_tar(img_ref, meta_ref, entry.get('name'), key=args.key, decoder=args.decoder, work=str(repo_work), quiet=True)
             except OSError as e:
-                if getattr(e, 'errno', None) == 28:
-                    return ('failed', None, 'MIRROR_ENOSPC %s：磁盘空间不足（不是网络/密钥问题）；请换 --landing-root 到大盘或清理空间后重跑，已落位仓会自动续做' % origin)
+                if getattr(e, 'errno', None) == 28: return ('failed', None, 'MIRROR_ENOSPC %s：磁盘空间不足（不是网络/密钥问题）；请换 --landing-root 到大盘或清理空间后重跑，已落位仓会自动续做' % origin)
                 return ('failed', None, 'MIRROR_SKIP %s：%s' % (origin, str(e)[:160]))
             except RuntimeError as e: return ('failed', None, 'MIRROR_SKIP %s：%s' % (origin, str(e)[:160]))
             _materialize(dec_tar, dest, m.get('head', ''))
@@ -227,8 +220,7 @@ def main(argv=None):
         if jobs == 1 or len(origins) == 1: results = [_place_one(o, by_origin[o]) for o in origins]
         else:
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=jobs) as _ex:
-                results = list(_ex.map(lambda o: _place_one(o, by_origin[o]), origins))
+            with ThreadPoolExecutor(max_workers=jobs) as _ex: results = list(_ex.map(lambda o: _place_one(o, by_origin[o]), origins))
         _enospc_failed = 0
         _decode_fails = []
         for (_kind, _row, _note) in results:
@@ -237,8 +229,7 @@ def main(argv=None):
             if _kind == 'failed' and _note and ('ctd-decoder' in _note): _decode_fails.append(_note)
             if _kind == 'done':
                 done.append(_row)
-                if _row:
-                    state.mark_landed(route.get(_row['origin'], 'other'), _row.get('head') or 'unknown', _row['origin'], datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ'))
+                if _row: state.mark_landed(route.get(_row['origin'], 'other'), _row.get('head') or 'unknown', _row['origin'], datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ'))
             if _kind == 'reused': reused.append(_row)
         failed = [o for o in origins if o not in {r['origin'] for r in done + reused if r}]
         if not done and (not reused): raise PoolError('没有仓库被落位' + ('（失败：%s）' % ', '.join(failed) if failed else ''))
@@ -266,18 +257,12 @@ def main(argv=None):
             _rp.write_text(json.dumps(_report, ensure_ascii=False, indent=1), encoding='utf-8')
             print('桶回执 -> %s（池内 %d，落位 %d，失败 %d）' % (_rp, len(_report['pool_origins']), len(_report['landed']), len(_report['failed'])))
         except OSError as exc: print('warn: 桶回执写入失败（R09 强校验将跳过）：%s' % exc, file=sys.stderr)
-        if _decode_fails:
-            print('MIRROR_DEC_FAIL_SUMMARY 解码失败 %d 个（明细见上方 MIRROR_SKIP 行）' % _decode_fails, file=sys.stderr)
-        if _enospc_failed:
-            print('MIRROR_ENOSPC_SUMMARY %d 个仓因磁盘不足失败（rc=9）；已落位仓重跑自动续做' % _enospc_failed, file=sys.stderr)
-            raise SystemExit(9)
+        if _decode_fails: print('MIRROR_DEC_FAIL_SUMMARY 解码失败 %d 个（明细见上方 MIRROR_SKIP 行）' % _decode_fails, file=sys.stderr)
+        if _enospc_failed: print('MIRROR_ENOSPC_SUMMARY %d 个仓因磁盘不足失败（rc=9）；已落位仓重跑自动续做' % _enospc_failed, file=sys.stderr); raise SystemExit(9)
         if failed: raise SystemExit(1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 if __name__ == '__main__':
     try: main()
     except DiskError as exc: print('error: %s' % exc, file=sys.stderr); raise SystemExit(9)
-    except PoolError as exc:
-        msg = str(exc)
-        print('error: %s' % msg, file=sys.stderr)
-        raise SystemExit(9 if 'ENOSPC' in msg else 1)
+    except PoolError as exc: msg = str(exc); print('error: %s' % msg, file=sys.stderr); raise SystemExit(9 if 'ENOSPC' in msg else 1)

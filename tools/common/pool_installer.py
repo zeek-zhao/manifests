@@ -6,10 +6,7 @@ _TOOLS_ROOT = _HERE.parent if _HERE.name in _CHAINS and (_HERE.parent / 'common'
 for _d in (_TOOLS_ROOT, *[p for p in _TOOLS_ROOT.iterdir() if p.is_dir() and p.name not in ('pool-tools', '__pycache__')]):
     if str(_d) not in _bootstrap_sys.path: _bootstrap_sys.path.insert(0, str(_d))
 _ROOT = _TOOLS_ROOT.parent if _TOOLS_ROOT.name == 'tools' else _TOOLS_ROOT
-try:
-    import pool_config as _pc
-    _PCS = _pc.proxy_candidates()
-    DEFAULT_MIRROR_FIRST = _PCS[0][0] if _PCS else 'ghcr.nju.edu.cn'
+try: import pool_config as _pc; _PCS = _pc.proxy_candidates(); DEFAULT_MIRROR_FIRST = _PCS[0][0] if _PCS else 'ghcr.nju.edu.cn'
 except Exception: DEFAULT_MIRROR_FIRST = 'ghcr.nju.edu.cn'
 def parse_mirrors(text):
     out = []
@@ -28,9 +25,7 @@ def rewrite_api(mirror, api_url):
 def build_display(pools_man):
     group = pools_man.get('group', '')
     rows = []
-    for r in pools_man.get('repos', []):
-        purpose = r.get('purpose') or '（用途未登记）'
-        rows.append(('%s / %s / %s' % (group, r['name'], purpose), r['name'], bool(r.get('encrypted'))))
+    for r in pools_man.get('repos', []): purpose = r.get('purpose') or '（用途未登记）'; rows.append(('%s / %s / %s' % (group, r['name'], purpose), r['name'], bool(r.get('encrypted'))))
     return rows
 def parse_selection(spec, names, default_all=True):
     spec = (spec or '').strip()
@@ -41,8 +36,7 @@ def parse_selection(spec, names, default_all=True):
         if not tok: continue
         if '-' in tok:
             (a, b) = tok.split('-', 1)
-            if not (a.isdigit() and b.isdigit()):
-                return (None, 'ERR:编号「%s」非法（应为数字或范围 a-b，可选 1-%d）' % (tok, len(names)))
+            if not (a.isdigit() and b.isdigit()): return (None, 'ERR:编号「%s」非法（应为数字或范围 a-b，可选 1-%d）' % (tok, len(names)))
             (a_i, b_i) = (int(a), int(b))
             if a_i < 1 or b_i > len(names) or a_i > b_i: return (None, 'ERR:编号「%s」越界（可选 1-%d）' % (tok, len(names)))
             for i in range(a_i, b_i + 1): picked.add(i)
@@ -129,17 +123,14 @@ def snapshot_group_menu(snapshot_path, stats_path=None):
         item = menu.setdefault(g, {'repos': 0, 'size_mb': stats.get(g, 0.0) if isinstance(stats.get(g), (int, float)) else 0.0, 'private': 0, 'image_ref': '', 'visibility': 'unknown'})
         try: from pool_config import IMAGE_REPO as _irepo
         except Exception: _irepo = 'ghcr.io/zeek/manifests'
-        if isinstance(stats.get(g), dict):
-            item['image_ref'] = stats[g].get('image_ref') or '%s:%s' % (_irepo, g)
-            item['visibility'] = stats[g].get('visibility', 'unknown')
+        if isinstance(stats.get(g), dict): item['image_ref'] = stats[g].get('image_ref') or '%s:%s' % (_irepo, g); item['visibility'] = stats[g].get('visibility', 'unknown')
         else:
             item['image_ref'] = '%s:%s' % (_irepo, g)
         item['repos'] += 1
         if private: item['private'] += 1
     return menu
 def group_menu(listing):
-    if isinstance(listing, dict):
-        return ['%d) %s（%d 仓）' % (i, g, len(v)) for (i, (g, v)) in enumerate(listing.items(), 1)]
+    if isinstance(listing, dict): return ['%d) %s（%d 仓）' % (i, g, len(v)) for (i, (g, v)) in enumerate(listing.items(), 1)]
     return ['1) owner（%d 仓）' % len(listing)]
 def probe_key_dir(candidates, exists_flags):
     for (cand, ok) in zip(candidates, exists_flags):

@@ -43,9 +43,7 @@ def autofill_main(argv=None) -> int:
     args = ap.parse_args(argv)
     token = _token()
     if not token: print('WARN: 无 GH_TOKEN/GITHUB_TOKEN，匿名限额（60/h）大概率不足')
-    if not args.xlsx.exists():
-        print(f'错误：工作簿不存在：{args.xlsx}（权威路径来自 config.yaml paths.workbook）', file=sys.stderr)
-        return 2
+    if not args.xlsx.exists(): print(f'错误：工作簿不存在：{args.xlsx}（权威路径来自 config.yaml paths.workbook）', file=sys.stderr); return 2
     wb = load_workbook(args.xlsx)
     ws = wb['repos']
     header = {str(ws.cell(row=1, column=c).value or '').strip(): c for c in range(1, ws.max_column + 1)}
@@ -68,11 +66,8 @@ def autofill_main(argv=None) -> int:
         if not m: continue
         if 'branch' in empties and m.get('default_branch'): actions.append((r, name, 'branch', m['default_branch']))
         if 'platform' in empties: actions.append((r, name, 'platform', 'github'))
-        if 'description' in empties and m.get('description'):
-            actions.append((r, name, 'description', m['description']))
-        if '仓库属性' in empties:
-            vis = 'private' if m.get('visibility') == 'private' or m.get('private') else 'public'
-            actions.append((r, name, '仓库属性', vis))
+        if 'description' in empties and m.get('description'): actions.append((r, name, 'description', m['description']))
+        if '仓库属性' in empties: vis = 'private' if m.get('visibility') == 'private' or m.get('private') else 'public'; actions.append((r, name, '仓库属性', vis))
     if args.mark_deleted:
         deleted_path = args.xlsx.parent / 'deleted-repos.json'
         known: list[str] = []
@@ -126,9 +121,7 @@ def sync_self_main(argv=None) -> int:
     args = parser.parse_args(argv)
     token = cred_api_token()
     if not token: print('%s not set' % cred_api_env_name()); return 2
-    if not args.xlsx.exists():
-        print(f'错误：工作簿不存在：{args.xlsx}（权威路径来自 config.yaml paths.workbook）', file=sys.stderr)
-        return 2
+    if not args.xlsx.exists(): print(f'错误：工作簿不存在：{args.xlsx}（权威路径来自 config.yaml paths.workbook）', file=sys.stderr); return 2
     wb = load_workbook(args.xlsx)
     ws = wb['repos']
     header = [c.value for c in ws[1]]
@@ -157,23 +150,13 @@ def sync_self_main(argv=None) -> int:
         if not repo: ws.delete_rows(r); actions.append(f'row {r}: {name} 上游已消失，删除整行'); continue
         row_changes = []
         default_branch = repo.get('default_branch', '')
-        if default_branch and str(ws.cell(row=r, column=col['branch']).value or '').strip() != default_branch:
-            ws.cell(row=r, column=col['branch']).value = default_branch
-            row_changes.append(f'branch={default_branch}')
-        if not platform:
-            ws.cell(row=r, column=col['platform']).value = 'github'
-            row_changes.append('platform=github')
+        if default_branch and str(ws.cell(row=r, column=col['branch']).value or '').strip() != default_branch: ws.cell(row=r, column=col['branch']).value = default_branch; row_changes.append(f'branch={default_branch}')
+        if not platform: ws.cell(row=r, column=col['platform']).value = 'github'; row_changes.append('platform=github')
         description = repo.get('description') or ''
-        if str(ws.cell(row=r, column=col['description']).value or '').strip() != description.strip():
-            ws.cell(row=r, column=col['description']).value = description
-            row_changes.append('description=API')
+        if str(ws.cell(row=r, column=col['description']).value or '').strip() != description.strip(): ws.cell(row=r, column=col['description']).value = description; row_changes.append('description=API')
         visibility = 'private' if repo.get('visibility') == 'private' or repo.get('private') else 'public'
-        if str(ws.cell(row=r, column=col['仓库属性']).value or '').strip() != visibility:
-            ws.cell(row=r, column=col['仓库属性']).value = visibility
-            row_changes.append(f'仓库属性={visibility}')
-        if not str(ws.cell(row=r, column=col['path']).value or '').strip():
-            ws.cell(row=r, column=col['path']).value = 'project/' + name[len(prefix):].removesuffix('.git')
-            row_changes.append('path 补全')
+        if str(ws.cell(row=r, column=col['仓库属性']).value or '').strip() != visibility: ws.cell(row=r, column=col['仓库属性']).value = visibility; row_changes.append(f'仓库属性={visibility}')
+        if not str(ws.cell(row=r, column=col['path']).value or '').strip(): ws.cell(row=r, column=col['path']).value = 'project/' + name[len(prefix):].removesuffix('.git'); row_changes.append('path 补全')
         if row_changes: actions.append(f'row {r}: {name} 更新 ' + ', '.join(row_changes))
     new_names = [n for n in upstream if n not in seen_names]
     for name in sorted(new_names):
@@ -224,17 +207,8 @@ def fetch_metrics(names: list[str], token: str, sleep: float=0.15) -> dict:
 def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
     if SHEET in wb.sheetnames: del wb[SHEET]
     ws = wb.create_sheet(SHEET)
-    for (c, h) in enumerate(HEADERS, 1):
-        cell = ws.cell(1, c)
-        cell.value = h
-        cell.font = Font(bold=True, color='FFFFFF')
-        cell.fill = HDR_FILL
-    for (c, h) in enumerate(HEADERS, 1):
-        cell = ws.cell(2, c)
-        cell.value = DOCS[h]
-        cell.font = Font(italic=True, size=9, color='546E7A')
-        cell.fill = DOCS_FILL
-        cell.alignment = Alignment(wrap_text=True, vertical='center')
+    for (c, h) in enumerate(HEADERS, 1): cell = ws.cell(1, c); cell.value = h; cell.font = Font(bold=True, color='FFFFFF'); cell.fill = HDR_FILL
+    for (c, h) in enumerate(HEADERS, 1): cell = ws.cell(2, c); cell.value = DOCS[h]; cell.font = Font(italic=True, size=9, color='546E7A'); cell.fill = DOCS_FILL; cell.alignment = Alignment(wrap_text=True, vertical='center')
     for (i, r) in enumerate(repos):
         row = DATA_START + i
         full = r['name']
@@ -257,18 +231,12 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
         r = tag_start
         while stat.cell(r, 1).value: labels.append(stat.cell(r, 1).value); r += 1
     ws.cell(1, 10).value = '标签分布（图表数据源，勿手改）'
-    for (i, lab) in enumerate(labels):
-        ws.cell(AUX_TAG_HEAD + i, 9).value = lab
-        ws.cell(AUX_TAG_HEAD + i, 10).value = f'=COUNTIF($C${DATA_START}:$C${gh_rows},I{AUX_TAG_HEAD + i})'
+    for (i, lab) in enumerate(labels): ws.cell(AUX_TAG_HEAD + i, 9).value = lab; ws.cell(AUX_TAG_HEAD + i, 10).value = f'=COUNTIF($C${DATA_START}:$C${gh_rows},I{AUX_TAG_HEAD + i})'
     platforms = sorted({r.get('platform') or '' for r in repos})
     ws.cell(18, 10).value = '平台分布（图表数据源，勿手改）'
-    for (i, p) in enumerate(platforms):
-        ws.cell(AUX_PLAT_HEAD + i, 9).value = p
-        ws.cell(AUX_PLAT_HEAD + i, 10).value = f'=COUNTIF($B${DATA_START}:$B${gh_rows},I{AUX_PLAT_HEAD + i})'
+    for (i, p) in enumerate(platforms): ws.cell(AUX_PLAT_HEAD + i, 9).value = p; ws.cell(AUX_PLAT_HEAD + i, 10).value = f'=COUNTIF($B${DATA_START}:$B${gh_rows},I{AUX_PLAT_HEAD + i})'
     ws.cell(25, 10).value = '仓库属性（图表数据源，勿手改）'
-    for (i, v) in enumerate(('public', 'private')):
-        ws.cell(AUX_VIS_ROW + i, 9).value = v
-        ws.cell(AUX_VIS_ROW + i, 10).value = f'=COUNTIF($D${DATA_START}:$D${gh_rows},I{AUX_VIS_ROW + i})'
+    for (i, v) in enumerate(('public', 'private')): ws.cell(AUX_VIS_ROW + i, 9).value = v; ws.cell(AUX_VIS_ROW + i, 10).value = f'=COUNTIF($D${DATA_START}:$D${gh_rows},I{AUX_VIS_ROW + i})'
     _add_charts(ws, len(labels), len(platforms))
     _auto_width(ws)
 def _add_charts(ws, n_labels: int, n_plats: int) -> None:
@@ -293,9 +261,7 @@ def _add_charts(ws, n_labels: int, n_plats: int) -> None:
 def _auto_width(ws) -> None:
     for col in range(1, len(HEADERS) + 1):
         best = 0
-        for r in (1, 2):
-            v = ws.cell(r, col).value or ''
-            best = max(best, sum((2 if ord(ch) > 11903 else 1 for ch in str(v))))
+        for r in (1, 2): v = ws.cell(r, col).value or ''; best = max(best, sum((2 if ord(ch) > 11903 else 1 for ch in str(v))))
         ws.column_dimensions[openpyxl.utils.get_column_letter(col)].width = min(best + 2, 30)
 # generate 3 native charts（bar/pie/line）至动态统计 sheet
 def stats_main(argv=None) -> int:
@@ -348,19 +314,13 @@ def publish(root, image, repo_dir, origin, head=None, encrypted=False, extra_rep
     name = pure[:-4] if pure.endswith('.git') else pure
     group = image.rsplit(':', 1)[1]
     layer1 = io.BytesIO()
-    with tarfile.open(fileobj=layer1, mode='w') as tf:
-        info = tarfile.TarInfo('pools/%s/%s.tar' % (group, name))
-        info.size = len(inner_bytes)
-        tf.addfile(info, io.BytesIO(inner_bytes))
+    with tarfile.open(fileobj=layer1, mode='w') as tf: info = tarfile.TarInfo('pools/%s/%s.tar' % (group, name)); info.size = len(inner_bytes); tf.addfile(info, io.BytesIO(inner_bytes))
     repos = [{'name': name, 'origin': origin, 'path': 'pools/%s/%s.tar' % (group, name), 'sha256': hashlib.sha256(inner_bytes).hexdigest(), 'head': head, 'image': group, 'encrypted': bool(encrypted)}]
     repos += list(extra_repos or [])
     for _r in repos: _r.setdefault('layer_index', 0)
     man_bytes = json.dumps({'group': group, 'image': group, 'repos': repos}, ensure_ascii=False).encode('utf-8')
     layer2 = io.BytesIO()
-    with tarfile.open(fileobj=layer2, mode='w') as tf:
-        info = tarfile.TarInfo('pools-manifest.json')
-        info.size = len(man_bytes)
-        tf.addfile(info, io.BytesIO(man_bytes))
+    with tarfile.open(fileobj=layer2, mode='w') as tf: info = tarfile.TarInfo('pools-manifest.json'); info.size = len(man_bytes); tf.addfile(info, io.BytesIO(man_bytes))
     layers = [_layer_blob(root, repo_path, layer1.getvalue()), _layer_blob(root, repo_path, layer2.getvalue())]
     man = {'schemaVersion': 2, 'mediaType': 'application/vnd.oci.image.manifest.v1+json', 'config': {'mediaType': 'application/vnd.oci.image.config.v1+json', 'digest': _sha256(b'{}'), 'size': 2}, 'layers': layers}
     raw = json.dumps(man).encode('utf-8')
@@ -383,15 +343,11 @@ class _Handler(BaseHTTPRequestHandler):
         path = self.path.split('?', 1)[0]
         if '/blobs/' in path:
             STATS['blobs'] += 1
-            try:
-                (_rp, _dg) = path[len('/v2/'):].split('/blobs/', 1)
-                _f = Path(self.root) / _rp / 'blobs' / _dg.replace(':', '_')
-                STATS['blob_sizes'].append(_f.stat().st_size)
+            try: (_rp, _dg) = path[len('/v2/'):].split('/blobs/', 1); _f = Path(self.root) / _rp / 'blobs' / _dg.replace(':', '_'); STATS['blob_sizes'].append(_f.stat().st_size)
             except (OSError, ValueError): STATS['blob_sizes'].append(-1)
         if '/manifests/' in path: STATS['manifests'] += 1
         root = Path(self.root)
-        if path == '/token':
-            return self._send(200, json.dumps({'token': 'fake'}).encode(), {'Content-Type': 'application/json'})
+        if path == '/token': return self._send(200, json.dumps({'token': 'fake'}).encode(), {'Content-Type': 'application/json'})
         if path in ('/v2', '/v2/'): return self._send(200, b'{}', {'Content-Type': 'application/json'})
         if not path.startswith('/v2/'): return self._send(404, b'{"errors":[{"code":"NOT_FOUND"}]}')
         rest = path[len('/v2/'):]
@@ -443,10 +399,7 @@ def fake_registry_main(argv=None):
     s.add_argument('--root', required=True)
     s.add_argument('--port', type=int, default=0)
     args = ap.parse_args(argv)
-    if args.cmd == 'publish':
-        (img, digest) = publish(args.root, args.repo, args.repo_dir, args.origin, args.head)
-        print('PUBLISHED %s %s' % (img, digest))
-        return 0
+    if args.cmd == 'publish': (img, digest) = publish(args.root, args.repo, args.repo_dir, args.origin, args.head); print('PUBLISHED %s %s' % (img, digest)); return 0
     (srv, _th, base) = serve(args.root, args.port)
     print('FAKE_REGISTRY %s' % base, flush=True)
     try: threading.Event().wait()
@@ -458,9 +411,7 @@ def _repo_path(image):
     if '/' in head: return head.split('/', 1)[1]
     import pool_config as _pc
     return '%s/%s' % (_pc.OWNER, head)
-def _gate(name, ok, detail=''):
-    print('%s %s%s' % ('PASS' if ok else 'FAIL', name, '：' + detail if detail else ''), file=sys.stdout if ok else sys.stderr)
-    return {'gate': name, 'ok': bool(ok), 'detail': detail}
+def _gate(name, ok, detail=''): print('%s %s%s' % ('PASS' if ok else 'FAIL', name, '：' + detail if detail else ''), file=sys.stdout if ok else sys.stderr); return {'gate': name, 'ok': bool(ok), 'detail': detail}
 def _repo_available(): return shutil.which('repo') is not None
 def _last_line(rc): text = (rc.stderr or rc.stdout or '').strip(); return text.splitlines()[-1] if text else ''
 def _norm_repo(raw):
@@ -517,14 +468,9 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url='
         work = landing / '.accept-work'
         work.mkdir(parents=True, exist_ok=True)
         (rp, _pm, entry, tar_p) = _pr.fetch_repo_tar(image, meta, repo_key, key=key, decoder=decoder, work=str(work), out_dir=str(landing))
-        if tar_p is None:
-            incr = (landing / _pr._proj_rel(entry)).exists()
-            gates.append(_gate('G1 层拉取与落位', incr, 'SKIP_RESTORE 命中（增量跳过：本地 HEAD 与池清单一致）' if incr else '首跑不应 SKIP_RESTORE（落位目录应为空）'))
-            return gates
+        if tar_p is None: incr = (landing / _pr._proj_rel(entry)).exists(); gates.append(_gate('G1 层拉取与落位', incr, 'SKIP_RESTORE 命中（增量跳过：本地 HEAD 与池清单一致）' if incr else '首跑不应 SKIP_RESTORE（落位目录应为空）')); return gates
         keep = landing / str(entry.get('path') or '')
-        if keep.parent and (not keep.exists()):
-            keep.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(tar_p, keep)
+        if keep.parent and (not keep.exists()): keep.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(tar_p, keep)
         dest = landing / _pr._proj_rel(entry)
         proj_root.mkdir(parents=True, exist_ok=True)
         dest.parent.mkdir(parents=True, exist_ok=True)
