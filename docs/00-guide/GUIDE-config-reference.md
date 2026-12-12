@@ -87,7 +87,7 @@
 
 ### kit.files — 工具集分发清单
 
-唯一权威源，构建工作流据此生成拷贝/校验/打包列表。含 `pool_restore.py` / `pool_mirror.py` / `pool_installer.py` / `pool-installer.sh` / `pool_orchestrator.py`（编排三段）/ `kit_pull.py` / `pool_config.py` 等，以及快照 JSON 与 `by-owner` XML。
+唯一权威源，构建工作流据此生成拷贝/校验/打包列表。含 `pool_restore.py` / `pool_mirror.py` / `pool_installer.py` / `pool-installer.sh` / `pool_orchestrator.py`（编排三段）/ `kit_pull.py` / `pool_config.py` 等，以及快照 JSON。
 
 ## 2. 密钥与公钥路径约定
 

@@ -541,22 +541,19 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
     plan: Dict[str, str] = {}
     by_platform: Dict[str, List[Dict]] = defaultdict(list)
     by_topic: Dict[str, List[Dict]] = defaultdict(list)
-    by_owner: Dict[str, List[Dict]] = defaultdict(list)
     by_group: Dict[str, List[Dict]] = defaultdict(list)  # B0.6/D12：选择单位=组
 
     for repo in config.get("repositories", []):
         project = build_project_entry(config, repo)
         owner = get_owner(repo["name"])
         # N7（用户裁定）：自有仓不进 by-topic/by-platform 主题分片——其余组不得包含
-        # 我的仓库；自有仓只出现在 by-owner 与 by-group（public/private）分片。
+        # 我的仓库（F-97：owner 维度分片已删除，自有仓仅经组分片分发）。
         is_own = owner == _CFG_OWNER
         if repo["platform"] and not is_own:
             by_platform[repo["platform"]].append(project)
         topic_slug = slugify(repo["topic"])
         if topic_slug and not is_own:
             by_topic[topic_slug].append(project)
-        if owner in config.get("owners", {}):
-            by_owner[owner].append(project)
         # D6/D12：组是选择单位，每个组一个 include 分片（default.xml 按所选组拼装）。
         # 用户裁定（feat/ci-seven-things）：mirror/docker 打包时每仓只能归一个组分片，
         # 否则同一 path 在 default.xml 重复 → repo init fatal duplicate path。
@@ -581,8 +578,6 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
         plan[f"manifests/generated/by-platform/{platform}.xml"] = render_xml_manifest(projects)
     for topic, projects in sorted(by_topic.items()):
         plan[f"manifests/generated/by-topic/{topic}.xml"] = render_xml_manifest(projects)
-    for owner, projects in sorted(by_owner.items()):
-        plan[f"manifests/generated/by-owner/{owner}.xml"] = render_xml_manifest(projects)
 
     for path, example in _quickstart_examples(config).items():
         try:

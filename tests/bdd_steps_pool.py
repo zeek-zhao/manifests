@@ -2097,44 +2097,69 @@ def then_installer_no_docker_fallback(ctx):
     assert r.returncode == 0, r.stderr
 
 
-# ---------- M37：owner by-owner XML 权威清单（Q1/T5）+ 交互收敛（Q2/T4） ----------
-@step("given", r"by-owner XML 夹具含项目 zeek-zhao/DBoS-Desktop.git 与 zeek-zhao/manifests.git")
-def given_owner_xml_fixture(ctx):
-    ctx["_owner_xml"] = (
-        '<?xml version="1.0"?><manifest>'
-        '<project path="p1" name="zeek-zhao/DBoS-Desktop.git" groups="qt,github"/>'
-        '<project path="p2" name="zeek-zhao/manifests.git" groups="tools,github"/>'
-        '</manifest>'
-    )
+# ---------- F-97：manifests 本地镜像 + 组选净化（TSV 兼容）+ by-owner 全链清除 ----------
+@step("then", r"by-owner 全链清除：生成分片/kit 分发/白名单函数/打包清单均无残留")
+def then_by_owner_purged(ctx):
+    gen = (_ROOT / "tools" / "generate" / "generate_manifests.py").read_text(encoding="utf-8")
+    assert "by_owner" not in gen and "by-owner" not in gen, "生成分片残留"
+    cfg = (_ROOT / "config" / "config.yaml").read_text(encoding="utf-8")
+    assert "owner_xml" not in cfg and "by-owner" not in cfg, "config 残留"
+    wf = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+    assert "by-owner" not in wf, "consumer-kit 残留"
+    pi = (_ROOT / "tools" / "common" / "pool_installer.py").read_text(encoding="utf-8")
+    assert "parse_owner_xml" not in pi, "白名单函数残留"
+    # tools/pool-tools 是 kit 抽取工作目录（gitignore 第 9 行，BDD 还原用例会重建），
+    # 只要求仓库不追踪其内容（git ls-files 为空即无历史副本入版本库）。
+    import subprocess as _sp
+    _tracked = _sp.run(["git", "ls-files", "tools/pool-tools"], cwd=_ROOT,
+                       capture_output=True, text=True).stdout.strip()
+    assert not _tracked, "tools/pool-tools 历史副本被版本库追踪: %s" % _tracked[:200]
 
 
-@step("when", r"解析 owner XML 白名单")
-def when_parse_owner_xml(ctx):
-    from pool_installer import parse_owner_xml
-    ctx["_owner_names"] = parse_owner_xml(ctx["_owner_xml"])
+
+@step("given", r"MENU_TSV 夹具含 embedded 与 linux 两个 TSV 行")
+def given_menu_tsv_fixture(ctx):
+    ctx["_menu_tsv"] = [
+        "embedded\t12\t49.6\t0\tghcr.io/zeek-zhao/manifests:embedded\tpublic",
+        "linux\t5\t589.2\t0\tghcr.io/zeek-zhao/manifests:linux\tpublic",
+    ]
 
 
-@step("then", r"owner 白名单含 DBoS-Desktop 与 manifests 且不含 owner 前缀")
-def then_owner_names(ctx):
-    names = ctx["_owner_names"]
-    assert "DBoS-Desktop" in names and "manifests" in names, names
-    assert all("/" not in n and not n.endswith(".git") for n in names), names
+@step("when", r'按编号 "([^"]*)" 解析组选择')
+def when_parse_group_selection(ctx, spec):
+    from pool_installer import parse_group_selection
+    ctx["_sel"], ctx["_sel_err"] = parse_group_selection(spec, ctx["_menu_tsv"])
 
 
-@step("when", r"审视安装器脚本与 kit 分发配置")
-def when_review_owner_flow(ctx):
-    ctx["_owner_sh"] = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
-    ctx["_owner_cfg"] = (_ROOT / "config" / "config.yaml").read_text(encoding="utf-8")
-    ctx["_owner_wf"] = (_ROOT / ".github" / "workflows" / "consumer-kit.yml").read_text(encoding="utf-8")
+@step("then", r'选中组名为 "([^"]*)" 且不含 TSV 附加列')
+def then_group_selection(ctx, expected):
+    assert ctx["_sel"] == expected.split(","), ctx["_sel"]
+    assert all("\t" not in g and g and not g.isdigit() for g in ctx["_sel"]), ctx["_sel"]
 
 
-@step("then", r"owner 读 by-owner XML 且交互不做逐仓勾选且不强制问 PAT")
-def then_owner_converged(ctx):
-    sh = ctx["_owner_sh"]  # B14/P1-2：cfg/wf 未用（owner 特项已删），不再解包成未用变量
-    # B10/D-L2：owner 特项彻底删除；by-owner XML 仅作生成物保留，不进交互/config/wf 分发。
-    assert "parse_owner_xml" not in sh and "OWNER_MODE" not in sh, "B10：owner 交互残留"
-    assert "请输入 GitHub PAT" not in sh, "T4：仍强制问 PAT"
-    assert "pool_manifest_repo.py" in sh, "B10：清单仓自动生成未接线"
+@step("when", r"审视安装器脚本与生成的 checkout.sh")
+def when_review_f97_scripts(ctx):
+    sh = (_ROOT / "tools" / "consume" / "pool-installer.sh").read_text(encoding="utf-8")
+    m = re.search(r"cat > \"\$MIRROR_ROOT_ABS/checkout.sh\" <<CKEOF\n(.*?)\nCKEOF", sh, re.S)
+    assert m, "checkout.sh heredoc 未找到"
+    ctx["_f97_sh"], ctx["_f97_ck"] = sh, m.group(1)
+
+
+@step("then", r"manifests.git 镜像种子自 bundle 且尽力 fetch 更新且 checkout 清单源本地优先缺失回退 https 且组名净化跳过纯数字条目")
+def then_f97_wired(ctx):
+    sh, ck = ctx["_f97_sh"], ctx["_f97_ck"]
+    # 镜像：bundle 种子 + fetch 更新 + 失败不阻断
+    assert 'manifests.bundle' in sh and 'git clone -q --mirror https://github.com/zeek-zhao/manifests.git' in sh, "镜像种子缺失"
+    assert "fetch -q --prune https://github.com/zeek-zhao/manifests.git" in sh, "镜像更新缺失"
+    # checkout：清单源本地优先 + https 回退
+    assert 'MURL="\\$MIRROR_ROOT/manifests.git"' in ck, "checkout 未优先本地 manifests.git"
+    assert 'MURL="https://github.com/zeek-zhao/manifests.git"' in ck, "https 回退缺失"
+    # 组名净化：cut -f1 + 非法字符跳过 + 跳过时告警
+    assert "cut -f1" in ck, "组名净化 cut -f1 缺失"
+    assert "跳过无效组条目" in ck, "净化告警缺失"
+    # -g 传的是净化后的 GROUP_ARG（不得把整行 TSV 直接喂给 repo）
+    assert '-g "\\$GROUP_ARG"' in ck, "-g 未走净化后列表"
+
 
 
 # ---------- O6：镜像发布门禁（每组有镜像或显式 unpublished）----------

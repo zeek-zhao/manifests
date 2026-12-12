@@ -311,16 +311,21 @@
     当 审视 ctd-decoder fd3 注入与 decode 串行化锁的相对位置
     那么 dup2 到 fd3 必须在 _DECODE_LOCK 锁内执行
 
-  @SC-M37-01
-  场景: owner 仓名白名单从 by-owner XML 解析
-    假如 by-owner XML 夹具含项目 zeek-zhao/DBoS-Desktop.git 与 zeek-zhao/manifests.git
-    当 解析 owner XML 白名单
-    那么 owner 白名单含 DBoS-Desktop 与 manifests 且不含 owner 前缀
+  @SC-F97-01
+  场景: F-97 组选解析兼容 TSV 菜单行（cut 首列，纯组名落清单）
+    假如 MENU_TSV 夹具含 embedded 与 linux 两个 TSV 行
+    当 按编号 "1 2" 解析组选择
+    那么 选中组名为 "embedded,linux" 且不含 TSV 附加列
 
-  @SC-M37-02
-  场景: owner 流程按 Q1 Q2 T4 收敛
-    当 审视安装器脚本与 kit 分发配置
-    那么 owner 读 by-owner XML 且交互不做逐仓勾选且不强制问 PAT
+  @SC-F97-02
+  场景: F-97 manifests 本地镜像与组名净化接线
+    当 审视安装器脚本与生成的 checkout.sh
+    那么 manifests.git 镜像种子自 bundle 且尽力 fetch 更新且 checkout 清单源本地优先缺失回退 https 且组名净化跳过纯数字条目
+
+  @SC-F97-03
+  场景: by-owner 全链清除（生成分片/kit 分发/白名单函数/历史抽取目录）
+    当 审视安装器脚本与生成的 checkout.sh
+    那么 by-owner 全链清除：生成分片/kit 分发/白名单函数/打包清单均无残留
 
   @SC-M38-01
   场景: 从本地快照派生组清单格式兼容

@@ -1044,6 +1044,26 @@ pool_groups_merge() {  # $1=文件路径  $2=逗号分隔组列表
   printf '%s\n' "$_union" | tr ',' '\n' > "$_f"
 }
 pool_groups_merge "$MIRROR_ROOT_ABS/pool-groups.txt" "$GROUP_CSV"
+# F-97：manifests 真仓本地镜像——repo init 清单源本地优先（GitHub 直连不稳定兜底）。
+# 种子：kit 内 manifests.bundle（离线秒建）；随后尽力 fetch GitHub 更新（失败不阻断安装）。
+MREF="$MIRROR_ROOT_ABS/manifests.git"
+_BUNDLE="$TOOLS_DIR/manifests.bundle"
+if [ ! -d "$MREF" ]; then
+  if [ -f "$_BUNDLE" ]; then
+    git init -q --bare "$MREF" &&
+      git -C "$MREF" fetch -q "$_BUNDLE" 'refs/heads/*:refs/heads/*' 2>/dev/null || true
+  fi
+  [ -d "$MREF" ] ||
+    git clone -q --mirror https://github.com/zeek-zhao/manifests.git "$MREF" 2>/dev/null || true
+fi
+if [ -d "$MREF" ] &&
+   git -C "$MREF" fetch -q --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' 2>/dev/null; then
+  echo "manifests 本地镜像已就绪并更新: $MREF"
+elif [ -d "$MREF" ]; then
+  echo "manifests 本地镜像就绪（GitHub 暂不可达，沿用本地数据）: $MREF"
+else
+  echo "警告: manifests 本地镜像不可用，checkout.sh 将回退 https 直连真仓"
+fi
 echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"
 echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"
 echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"
@@ -1121,21 +1141,37 @@ GROUP_CSV="$GROUP_CSV"
 DEST="\${1:-./workspace}"
 source "\$MIRROR_ROOT/repo-env.sh"
 mkdir -p "\$DEST" && cd "\$DEST"
+# F-97 组名净化：pool-groups.txt 逐行取首个字段（cut -f1，兼容历史 TSV 行），
+# 只保留合法组名（字母开头，字母/数字/点/横线/下划线），纯数字序号等垃圾条目
+# 跳过并告警——合法组仍只增不减，坏条目不再流进 repo -g。
 GROUPS=()
 GF="\$MIRROR_ROOT/pool-groups.txt"
 if [ -f "\$GF" ]; then
-  while IFS= read -r _g; do
-    _g="\$(printf '%s' "\$_g" | tr -d '[:space:]')"
-    [ -n "\$_g" ] && GROUPS+=("\$_g")
+  while IFS= read -r _raw; do
+    _g="\$(printf '%s' "\$_raw" | cut -f1 | tr -d '[:space:]')"
+    [ -n "\$_g" ] || continue
+    case "\$_g" in
+      *[!A-Za-z0-9._-]*)
+        echo "跳过无效组条目（F-97 净化）: \$_raw" >&2; continue ;;
+    esac
+    GROUPS+=("\$_g")
   done < "\$GF"
 fi
 [ \${#GROUPS[@]} -eq 0 ] && IFS=',' read -ra GROUPS <<< "\$GROUP_CSV"
 GROUP_ARG="\$(IFS=,; echo "\${GROUPS[*]}")"
+# F-97 清单源：本地 manifests.git 镜像优先（离线/直连不稳定可用），缺失回退 https 真仓
+MURL="https://github.com/zeek-zhao/manifests.git"
+if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
+  MURL="\$MIRROR_ROOT/manifests.git"
+  echo "清单源: 本地镜像 manifests.git（F-97；GitHub 直连不稳定兜底）"
+else
+  echo "清单源: https 真仓（本地镜像缺失，回退直连）"
+fi
 echo "同步分组: \$GROUP_ARG（组清单: \$GF，累积并集只增不减）"
-repo init -u "https://github.com/zeek-zhao/manifests.git" -b "\$BRANCH" \
+repo init -u "\$MURL" -b "\$BRANCH" \
   -m "manifests/default.xml" -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle
 repo sync -j4
-echo "检出完成: \$DEST（-g 分组同步；对象本地 mirror 优先，镜像缺仓自动回退 https）"
+echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https）"
 CKEOF
 chmod +x "$MIRROR_ROOT_ABS/checkout.sh"
 echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"
@@ -1146,4 +1182,4 @@ if [ -n "${REPO_URL:-}" ]; then
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: manifest 直指真仓 zeek-zhao/manifests（https）；--reference 走本地 mirror 对象优先，缺仓自动回退网络"
+echo "提示: manifest 清单源=本地 manifests.git 镜像优先（F-97），缺失回退 https 真仓；--reference 走本地 mirror 对象优先，缺仓自动回退网络"

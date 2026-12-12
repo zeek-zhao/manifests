@@ -49,7 +49,6 @@ git config --global user.email "your-email@example.com"
 | 维度 | 清单文件 | 适用场景 |
 |---|---|---|
 | 默认（全量 include） | `manifests/default.xml` | 拉全部分组 |
-| 自有仓 | `manifests/generated/by-owner/zeek-zhao.xml` | 只下 `zeek-zhao/` 前缀的自有代码 |
 | 按平台 | `manifests/generated/by-platform/*.xml` | 只拉某平台仓 |
 | 最小示例 | `manifests/examples/quickstart-*.xml` | 单仓首次体验 |
 
@@ -141,7 +140,6 @@ repo forall -c 'git status'             # 对所有仓执行命令
 ```
 
 - **认证错误**：HTTPS 模式确认 `~/.netrc` token 有效、权限 600；清理旧凭证 `git credential-cache exit && rm -f ~/.git-credentials` 后重试。
-- **只想下自己的代码**：用 `manifests/generated/by-owner/zeek-zhao.xml`，不必拉全量。
 - **某仓拉取失败**：先 `repo sync -c --force-sync <project>`；仍失败查该仓 platform/权限。
 - **离线/受限网络**：标准流程走不通时改用镜像池加密分发——由 `pool_restore.py` 还原、`pool_mirror.py` 落位（见 [一键还原使用指南](GUIDE-restore-oneclick.md)），落位后仍回到 `repo` 工作流。
 - **大仓与超大仓**：构建侧按体积分桶，超过阈值摘出最大仓独立成分发包，不使用浅克隆。
@@ -160,7 +158,6 @@ repo forall -c 'git status'             # 对所有仓执行命令
 | 版本 | 日期 | 变更说明 | 编制 |
 |---|---|---|---|
 | v1.0 | 2026-12-08 | 初始基线化：补 ISO 文档头与变更记录；口径对齐现行配置与活跃分支约定（B23 清理批次） | AI Agent (zeek.zhao) |
-
 
 ## 变更记录
 

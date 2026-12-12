@@ -97,7 +97,6 @@ jobs:
       - name: 组装 kit 并校验
         run: |
           set -euxo pipefail
-          mkdir -p kit/by-owner
           # P1：打包清单唯一权威源 = config.yaml kit.files；workflow 从它派生 cp，
           # 不再手写枚举。ctd-decoder/README.txt/checksums.txt 为构建期产物，跳过源 cp。
           python3 - <<'PY'
@@ -153,9 +152,6 @@ jobs:
               subprocess.run(["git", "-C", "/tmp/manifests-dock", "bundle", "create",
                               str(Path("kit/manifests.bundle").resolve()), "main", "HEAD"], check=True)
           PY
-          # Q1/T5：owner 仓名权威清单（by-owner XML）随 kit 分发（源路径从 config.yaml owner_xml 派生）
-          OWNER_XML_SRC=$(python3 -c 'import sys; from pathlib import Path; sys.path[:0]=[str(Path("tools")),*map(str,Path("tools").iterdir())]; import pool_config; print(pool_config._g("kit","owner_xml","manifests/generated/by-owner/{owner}.xml").format(owner=__import__("os").environ["POOL_OWNER"]))')
-          test -f "$OWNER_XML_SRC" && cp "$OWNER_XML_SRC" "kit/by-owner/${POOL_OWNER}.xml" || echo "警告: 未找到 by-owner/${POOL_OWNER}.xml，owner 模式将回退线上清单"
       - name: 生成 README（可用镜像清单 = ghcr 实时查询）
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
@@ -209,12 +205,11 @@ jobs:
                   summary[g] = {"repos": -1, "private": 0, "note": str(exc)[:60]}
           open("kit/README.txt", "w", encoding="utf-8").write(render_readme(summary))
           PY
-          # P1：checksums 从 kit 实际内容派生（config.yaml kit.files 中的非生成文件 + by-owner XML + README.txt）
+          # P1：checksums 从 kit 实际内容派生（config.yaml kit.files 中的非生成文件 + README.txt）
           (cd kit && python3 - <<'PY'
           import hashlib
           from pathlib import Path
           files = sorted(p for p in Path(".").iterdir() if p.is_file() and p.name != "checksums.txt")
-          files += sorted(Path("by-owner").glob("*.xml"))
           lines = ["%s  %s" % (hashlib.sha256(p.read_bytes()).hexdigest(),
                                p.as_posix()) for p in files]
           Path("checksums.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -231,7 +226,6 @@ jobs:
           {
             echo 'FROM scratch'
             echo "COPY $COPY_LIST /kit/"
-            echo 'COPY by-owner /kit/by-owner'
           } > kit/Dockerfile
           REG_HOST="${GHCR_BASE#https://}"
           KIT_REF="$REG_HOST/$POOL_OWNER/$IMAGE_NAME"
