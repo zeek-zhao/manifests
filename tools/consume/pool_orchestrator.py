@@ -129,8 +129,15 @@ def run(groups: Iterable[str], snapshot_path: str, executor: Callable[[str, List
     return {'plan': plan_data, 'apply': applied, 'verify': vp, 'local_manifest': local_manifest, 'tag': str(tag or ''), 'ok': vp['ok'] and (not vp.get('missing', []))}
 def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', decoder: str='', jobs: int=4, repositories: Optional[List[Dict]]=None, tag: str='') -> Callable[[str, List[str], bool], None]:
     import subprocess; from pool_config import image_encryption_map; py = sys.executable; tools_abs = str(Path(tools_dir).resolve()); mirror_py = str(Path(tools_abs) / 'pool_mirror.py'); landing_abs = str(Path(landing_root).resolve()); enc_map = image_encryption_map(repositories or [])
+    # F-99c：落位写死 origin——快照派生 origin→真源 URL 映射，随 --origin-urls 传给 pool_mirror（gitee 双源仓取 gitee URL）
+    origin_urls = {}
+    try:
+        from pool_mirror import origin_urls_of; origin_urls = origin_urls_of(repositories)
+        (Path(landing_abs) / '.origin-urls.json').write_text(json.dumps(origin_urls, ensure_ascii=False, sort_keys=True), encoding='utf-8')
+    except Exception as _e: print('warn: origin URL 映射生成失败（落位仓本轮不注入 origin）：%s' % _e, file=sys.stderr)
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
         suffix = '-' + str(tag).strip() if str(tag or '').strip() else ''; ref = 'manifests:' + image + suffix; meta_ref = 'manifests:' + image + '-meta' + suffix; cmd = [py, mirror_py, '--image', ref, '--mirror-root', landing_abs, '--jobs', str(max(1, int(jobs or 4)))]; meta_required = bool(enc_map.get(image, False))
+        if origin_urls: cmd += ['--origin-urls', str(Path(landing_abs) / '.origin-urls.json')]
         if meta_required:
             cmd += ["--meta", meta_ref]
             if need_key and key_file: cmd += ['--key', key_file]

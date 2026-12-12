@@ -45,3 +45,4 @@
 |---|---|---|
 | v1.0 | 2026-12-12 | 首版，用户确认后生效 |
 | v1.1 | 2026-12-12 | F-99b：SKIP 改 XML 映射兜底 + FAIL 附 GIT_URL_PREFIX hint + GUIDE §6.1/README 更新姿势与排障（见 LOG-20261212-006） |
+| v1.2 | 2026-12-13 | F-99c：落位写死 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写；mirror-sync 不改（见 LOG-20261213-001） |

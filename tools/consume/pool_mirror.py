@@ -99,6 +99,29 @@ def disk_precheck(path, min_free_mb, what):
     if free_kb is None: return
     need_kb = min_free_mb << 10
     if free_kb < need_kb: raise DiskError('MIRROR_ENOSPC_PRE %s：磁盘可用 %.1fGB，低于水位 %.1fGB（落位解压峰值约为 池体积 2 倍）。处置：换 --mirror-root 到大盘，或清理空间后重跑（已落位仓 PoolState 命中自动续做）。退出码 rc=9。' % (what, free_kb / (1 << 20), min_free_mb / 1024.0))
+# ---- F-99c：落位写死 origin（真源 URL），幂等：已有 origin 不动 ----
+def _ensure_origin(dest, url):
+    import subprocess
+    gp = Path(dest)
+    if not url or not (gp / 'HEAD').is_file(): return
+    r = subprocess.run(['git', '-C', str(gp), 'config', '--get', 'remote.origin.url'], capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip(): return
+    subprocess.run(['git', '-C', str(gp), 'remote', 'add', 'origin', str(url)], capture_output=True, text=True)
+def origin_urls_of(repositories):
+    """快照 repositories → {origin: 真源 https URL}（与 pool_build.repo_url 同口径）。"""
+    out = {}
+    try: from pool_build import repo_url
+    except Exception:
+        def repo_url(entry):
+            host = {'github': 'github.com', 'gitee': 'gitee.com', 'gitlab': 'gitlab.com', 'yoctoproject': 'yoctoproject.org/git', 'github_https': 'github.com'}.get(str(entry.get('platform') or 'github').lower(), 'github.com')
+            raw = str(entry.get('origin') or entry.get('name') or '').strip('/')
+            if '/' not in raw: raw = '%s/%s' % (__import__('pool_config').OWNER, raw)
+            if not raw.endswith('.git'): raw += '.git'
+            return ('https://%s/%s' % (host, raw), raw)
+    for r in repositories or []:
+        try: (u, _raw) = repo_url(r); out[str(r.get('origin') or r.get('name') or '').strip()] = u
+        except Exception: continue
+    return out
 def bucket_name_of(ref):
     ref = str(ref or '').strip()
     if not ref: return 'pool'
@@ -118,6 +141,7 @@ def main(argv=None):
     p.add_argument('--fresh', action='store_true', help='强制重建（忽略 PoolState/HEAD 命中）')
     p.add_argument('--jobs', type=int, default=MIRROR_JOBS, help='并行落位线程数（默认 %d，config.yaml）' % MIRROR_JOBS)
     p.add_argument('--min-free-mb', type=int, default=2048, help='B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）')
+    p.add_argument('--origin-urls', default=None, help='F-99c：origin→真源 URL JSON 文件（落位后 git remote add origin 写死真源；幂等，已有 origin 不动）')
     args = p.parse_args(argv)
     if not args.image and (not args.from_restore): raise SystemExit('error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）')
     root = Path(args.mirror_root).resolve(); root.mkdir(parents=True, exist_ok=True); fetch_base = args.fetch_base or 'file://%s' % Path(root).resolve(); pools_man_list = []
@@ -146,6 +170,10 @@ def main(argv=None):
     finally:
         os.umask(old_umask)
     _min_free = int(getattr(args, 'min_free_mb', 2048) or 0); disk_precheck(root, _min_free, '落位前最低可用空间'); work = tempfile.mkdtemp(prefix='pool-mirror-work-'); (done, reused, failed) = ([], [], [])
+    url_map = {}
+    if getattr(args, 'origin_urls', None):
+        try: url_map = json.loads(Path(args.origin_urls).read_text(encoding='utf-8'))
+        except (OSError, ValueError) as _e: print('WARN: --origin-urls 读取失败（本轮跳过 origin 注入）：%s' % _e, file=sys.stderr)
     def _place_one(origin, entry):
         dest = Path(project_objects_path(root, origin)); head = entry.get('head', ''); digest = entry.get('digest') or head or 'unknown'; image = str(entry.get('image') or route.get(origin) or 'other')
         if not args.fresh and state.is_landed(image, digest, origin) and dest.exists() and (not head or _git_head(dest) == head): return ('reused', {'origin': origin, 'head': head}, 'SKIP_MIRROR %s（PoolState 命中/B7-4）' % origin)
@@ -193,6 +221,9 @@ def main(argv=None):
                 done.append(_row)
                 if _row: state.mark_landed(route.get(_row['origin'], 'other'), _row.get('head') or 'unknown', _row['origin'], datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ'))
             if _kind == 'reused': reused.append(_row)
+            if _kind in ('done', 'reused') and _row and url_map:
+                _dest = _row.get('dest') or str(project_objects_path(root, _row['origin']))
+                _ensure_origin(_dest, url_map.get(_row['origin']))
         failed = [o for o in origins if o not in {r['origin'] for r in done + reused if r}]
         if not done and (not reused): raise PoolError('没有仓库被落位' + ('（失败：%s）' % ', '.join(failed) if failed else ''))
         old_umask = os.umask(63)

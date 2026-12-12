@@ -18,7 +18,7 @@ import unittest
 
 import bdd_runner
 
-_STEPS = ("bdd_steps_pool", "bdd_steps_f99")
+_STEPS = ("bdd_steps_pool", "bdd_steps_f99", "bdd_steps_f99c")
 
 for _mod in _STEPS:
     try:
