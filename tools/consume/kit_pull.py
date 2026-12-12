@@ -1,12 +1,3 @@
-"""kit_pull —— 消费侧经 registry API 拉取 kit 镜像并解包（唯一解包路径）。
-
-kit 镜像构建自 consumer-kit.yml：`FROM scratch` + `COPY ... /kit/`（单层，层内路径 `kit/<file>`）。
-本工具复用 pool_restore 的 token/manifest/blob 网络函数，把 /kit/ 内容解到目标目录。
-
-用法：
-    python3 kit_pull.py <image-ref> <dest-dir>
-    # image-ref 如 ghcr.io/zeek-zhao/manifests:kit
-"""
 from __future__ import annotations
 
 import hashlib
@@ -31,13 +22,10 @@ from pool_restore import GHCR_BASE, ghcr_token, http_json, http_blob  # noqa: E4
 _ACCEPT = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
            "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
 
-
 def _manifest(repo_path, ref, tok):
     return http_json(GHCR_BASE + "/v2/%s/manifests/%s" % (repo_path, ref), tok, accept=_ACCEPT)
 
-
 def _resolve_manifest(image_ref):
-    """解析 kit 引用 → (repo_path, ref, tok, manifest)；索引清单取唯一非 unknown 平台层。"""
     if "/" not in image_ref.rsplit(":", 1)[0]:
         _owner_repo = IMAGE_REPO.rsplit("/", 1)[0]  # ghcr.io/<owner>
         image_ref = _owner_repo + "/" + image_ref
@@ -53,24 +41,12 @@ def _resolve_manifest(image_ref):
         man = _manifest(repo_path, cand[0]["digest"], tok)
     return repo_path, ref, tok, man
 
-
 def kit_digest(image_ref: str) -> str:
-    """B9-4/P0-8：远程 kit 内容的稳定 digest（层 digest 列表的 sha256）。
-
-    installer 复用本地缓存前用它比对 .kit-digest，不一致即重取——
-    杜绝老 pool-tools 被静默复用（kit 缓存只查文件存在 + checksums 仅警告）。
-    """
     _repo, _ref, _tok, man = _resolve_manifest(image_ref)
     layer_digests = "|".join(str(l.get("digest", "")) for l in man.get("layers", []))
     return hashlib.sha256(layer_digests.encode("utf-8")).hexdigest()
 
-
 def _extract_layer(blob, dest) -> list[str]:
-    """解 kit 层 tar：剥 kit/ 或 ./ 首段目录；按成员 mode 恢复权限位（B16/T-035-02）。
-
-    权限位是消费侧硬依赖：ctd-decoder 无执行位 → installer `test -x` 失败（consumer-kit
-    回拉验证 CI 全红根因之一）。手写 write_bytes 默认 644，必须显式 chmod。
-    """
     out: list[str] = []
     with tarfile.open(blob) as tf:
         for m in tf.getmembers():
@@ -90,9 +66,7 @@ def _extract_layer(blob, dest) -> list[str]:
             out.append(str(rel))
     return out
 
-
 def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
-    """从 kit 镜像解包 /kit/ 内容到 dest，返回解出的文件名列表。"""
     if "/" not in image_ref.rsplit(":", 1)[0]:
         # D4：短名补全走 IMAGE_REPO 的 owner 前缀，不再写死 ghcr.io/zeek-zhao/
         _owner_repo = IMAGE_REPO.rsplit("/", 1)[0]  # ghcr.io/<owner>
@@ -150,7 +124,6 @@ def pull_kit(image_ref: str, dest: str | Path) -> list[str]:
             "请核对 manifests:kit 应由 consumer-kit.yml（FROM scratch）产出")
     return out
 
-
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     # B9-4/P0-8：`--digest <ref>` 仅打印远程 kit digest（供 installer 比对缓存版本）。
@@ -171,7 +144,6 @@ def main(argv=None):
         return 1
     print("KIT_PULL_OK: 解出 %d 文件 -> %s" % (len(files), argv[1]))
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

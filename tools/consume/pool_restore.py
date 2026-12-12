@@ -1,20 +1,5 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pool_restore.py — 消费侧组镜像还原（manifests 适配，DSN-20261128-017-v1.0）。
-
-用法（消费侧仅需：python3 + ctd-decoder 二进制 + JWE 私钥）：
-  python3 tools/pool_restore.py \
-    --image ghcr.io/zeek-zhao/manifests:<组> \
-    --meta  ghcr.io/zeek-zhao/manifests:<组>-meta \
-    --key ~/.secrets/jwe.key --out restore/
-  # B7-5：整组还原（选择单位上移到 orchestrator plan；无 --repo/--repos 子集参数）
-
-流程：token 交换（匿名优先；401/403 回退 GH_PAT 仅兜底）→ 主镜像 manifest → 尾层 pools-manifest.json
-  → -meta 镜像取 payload.bin（F-19：ctd-decoder 需 fd3 payload）→ 拉加密层 blob
-  → ctd-decoder 解密 → tar 解包 → sha256 对账 manifest（RESTORE_OK / RESTORE_FAIL）。
-凭证口径（R5）：镜像包匿名可拉，拉取/还原默认**不需要任何 PAT**；private 仓内容已加密，
-只需 JWE 私钥解加密层。GH_PAT 回退仅用于包仍 private 的兜底场景（正常公开包匿名拉取不触发）。
-"""
+"""pool_restore.py — 消费侧组镜像还原（manifests 适配，DSN-20261128-017-v1.0）。"""
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
@@ -53,7 +38,6 @@ from pool_config import (GHCR_BASE, OWNER, TIMEOUT_TOKEN, TIMEOUT_JSON, TIMEOUT_
 # 全局 socket 超时让 read idle 120s 抛 timeout，交由 _restore_one 指数退避重试链接住
 socket.setdefaulttimeout(120)
 
-
 def http_json(url, token=None, accept=(
         "application/vnd.oci.image.index.v1+json, "
         "application/vnd.oci.image.manifest.v1+json, "
@@ -66,9 +50,7 @@ def http_json(url, token=None, accept=(
     with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp:
         return json.load(resp)
 
-
 def _registry_token(token_url):
-    """标准 registry token 交换：401 时按 WWW-Authenticate realm 重试（M23 mirror 通道）。"""
     try:
         with urllib.request.urlopen(token_url, timeout=TIMEOUT_TOKEN) as resp:
             data = json.load(resp)
@@ -94,11 +76,7 @@ def _registry_token(token_url):
                 continue
         raise
 
-
 def ghcr_token(image_repo):
-    """匿名 token 优先（ghcr 直连或 mirror=GHCR_BASE）；mirror realm 发现。
-    GH_PAT 回退仅兜底：正常公开包匿名拉取不触发；仅当 401/403（包仍 private）且
-    注入了 GH_PAT 时才走 PAT。还原流程默认不要求 PAT（R5）。"""
     url = GHCR_BASE + "/token?service=ghcr.io&scope=repository:%s:pull" % image_repo
     try:
         return _registry_token(url)
@@ -111,12 +89,7 @@ def ghcr_token(image_repo):
                 return json.load(resp)["token"], "pat"
         raise RuntimeError("token 交换失败（HTTP %d）：镜像未公开且未提供 GH_PAT？" % e.code)
 
-
-
-
 def _ghcr_pat_token(repo_path):
-    """F-75：PAT（GH_PAT env）Basic 交换 ghcr pull token；无 PAT 返回 (None, "none")。
-    私有 package 的 manifest/blob 匿名 token 无拉取权，必须 PAT 优先。"""
     pat = (os.environ.get("GH_PAT") or "").strip()
     if not pat:
         return None, "none"
@@ -128,29 +101,13 @@ def _ghcr_pat_token(repo_path):
     with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp:
         return json.load(resp).get("token", ""), "pat"
 
-
 def _pull_token(repo_path):
-    """F-75 统一入口：PAT 优先（私有桶），匿名兜底（纯公开桶离线场景）。"""
     tok, mode = _ghcr_pat_token(repo_path)
     if tok:
         return tok, mode
     return ghcr_token(repo_path)
 
 def http_blob(url, token, dest, resume=True, _retry=3, label=""):
-    """blob 下载（M32 断点续传）：dest.part 存在 → Range: bytes=<size>- 续传（206 追加）；
-    服务端不支持 Range（200 全量）→ 回退重头写；完成后原子 rename 到 dest。
-    下载中断留下的 .part 是续传起点；解密/对账失败说明 part 内容可疑，重试前应清 part。
-
-    B10-1/P0：part.replace() 在并发/外部清理下可能抛 FileNotFoundError（另一线程已
-    rename 或 part 被清）——兜底重下一次，绝不把该异常直接抛成 traceback。
-
-    B17/P1-2：下载进度到 stderr（每 64MiB 或收到 Content-Length 时按 25% 步进），
-    label=仓库名（进度行可读）；续传时 offset 计入百分比。
-
-    B17/F-80k：网络类异常（URLError/DNS/SSL/Errno 9/超时）指数退避重试（默认 3 次），
-    .part 保留作续传起点（ghcr 支持 Range，M32 实测）；part 若因异常中断损坏，
-    解密层魔数校验兜底清 part 重下（_restore_one except 分支）。
-    """
     dest = Path(dest)
     part = dest.with_suffix(dest.suffix + ".part")
     # B13/P0：实测 ghcr 对「不带 Accept 头」的 blob GET 走 CDN 慢路径稳定读超时
@@ -238,7 +195,6 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=""):
         else:
             raise RuntimeError("blob 落盘失败（rename 重试后仍缺）: %s" % dest)
 
-
 _DECODE_LOCK = threading.Lock()  # F-81c：decode 串行化（dup2 到 fd3 的竞态窗口）
 # F-81e：fd3 进程级常驻——进程启动即占住 fd3（/dev/null），decode 用 dup2 覆盖、用毕恢复，
 # 永不 close(3)。close(3) 会让 fd 编号复用误伤并发线程刚 open 的 fd（runner 实锤
@@ -248,12 +204,7 @@ if _DEVNULL3 != 3:
     os.dup2(_DEVNULL3, 3)
     os.close(_DEVNULL3)
 
-
 def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
-    """ctd-decoder：密文走 stdin，payload 走 fd3（imgcrypt main_unix.go payloadFD=3）。
-
-    B3.6：解密目录 umask 0700（私钥副本不允许 group/other 可读）；缺 key 与错 key 分别报错。
-    """
     # B3.6：缺 key（文件不存在）与错 key（解密失败）分开报，便于用户区分处理。
     if not key_file or not Path(key_file).is_file():
         raise FileNotFoundError("JWE 私钥文件不存在：%s（缺 key）" % key_file)
@@ -313,9 +264,7 @@ def decode_layer(decoder, key_file, enc_blob, payload_bin, out_tar, work):
         finally:
             os.dup2(_DEVNULL3, 3)  # F-81e：恢复常驻 fd3，不 close（编号复用误伤并发 fd）
 
-
 def _verify_tar(path, what):
-    """tar 产物最小校验：大小 >=1KB 且 offset 257 处为 ustar 魔数。"""
     p = Path(path)
     size = p.stat().st_size if p.exists() else -1
     if size < 1024:
@@ -328,27 +277,15 @@ def _verify_tar(path, what):
         raise RuntimeError("%s tar 魔数缺失（offset257=%r）——JWE key 不匹配或解密失败"
                            % (what, magic))
 
-
-
 _MI_LOCK = threading.Lock()  # mirror-info.txt 多线程追加互斥（M22 并行还原）
 
-
 def _proj_rel(entry):
-    """PLN-20261210-001：entry → repo mirror 顶层相对路径（origin=owner/repo.git 优先，退仓名.git）；
-    repo --mirror 原生落位=顶层 <owner>/<repo>.git（--reference 仅匹配该布局，projects/ 前缀已废弃）。"""
     o = entry.get("origin") or ""
     if o:
         return o
     return (entry.get("name") or "repo") + ".git"
 
-
 def _match_entry(pools_man, repo, path=None):
-    """P2-5：清单内仓条目匹配（(name, path) 双键口径）。
-
-    path 给定 → (name, sem_path) 精确匹配；省略 → name 单键。
-    name 命中多行（同仓名多检出目录/双分支行，如 obsidian@main 与 obsidian@markdown）
-    时提示并取首行——restore/mirror/scan 三处口径统一为「首行+警告」。
-    """
     hits = [m for m in pools_man["repos"] if m.get("name") == repo]
     if path is not None:
         hits = [m for m in hits if (m.get("sem_path") or m.get("path")) == path]
@@ -362,9 +299,7 @@ def _match_entry(pools_man, repo, path=None):
               file=sys.stderr)
     return hits[0]
 
-
 def _git_head(proj_dir):
-    """读本地 bare 仓 HEAD commit；失败返回 None。"""
     try:
         r = subprocess.run(["git", "-C", str(proj_dir), "rev-parse", "HEAD"],
                            capture_output=True, text=True, timeout=30)
@@ -372,32 +307,18 @@ def _git_head(proj_dir):
     except Exception:
         return None
 
-
 def _layers_backward(man):
-    """P0 修复：镜像层从后往前迭代。
-
-    线上镜像 P1-6 在 pools-manifest.json 层之后又 COPY 了 locked.xml（成为新尾层），
-    读取端不能再假设 layers[-1]=清单层——从后往前找含 pools-manifest.json 的层，
-    首个命中即清单层。合成镜像 BDD 夹具尾层仍是清单时同样成立（向后兼容）。
-    """
     for layer in reversed(man.get("layers", [])):
         yield layer
 
-
 def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None, quiet=False,
                    out_dir=None, fresh=False):
-    """拉取某仓库在组镜像中的层 tar（加密层解密/明文直拉）并完成 sha256 对账。
-
-    返回 (repo_path, pools_man, entry, tar_path)；work 为 None 时自建临时目录并自清。
-    """
     if meta is None:
         meta = image.rsplit(":", 1)[0] + "-meta" + (":" + image.rsplit(":", 1)[1] if ":" in image else "")
     if ":" not in image.rsplit("/", 1)[-1] or ":" not in meta.rsplit("/", 1)[-1]:
         raise RuntimeError("镜像引用必须带 tag")
 
     def _full(img):
-        """B7-5 短名归一：`robot` → `manifests:robot` → `ghcr.io/<owner>/manifests:robot`；
-        `manifests:robot` → `ghcr.io/<owner>/manifests:robot`。不得 IndexError 崩溃。"""
         head = img.rsplit(":", 1)[0]
         if "/" not in head:
             if ":" not in img:  # 纯短名（topic/组名）先补默认仓库 manifests 与 tag
@@ -543,20 +464,15 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder="ctd-decoder", work=None
         if own_work:
             shutil.rmtree(work, ignore_errors=True)
 
-
 class EncryptedKeyRequired(RuntimeError):
-    """M23：加密层还原缺 JWE 私钥（全组模式捕获→跳过并汇总提示）。"""
-
+    pass
 
 class RepoNotInManifest(RuntimeError):
-    """P1-1：仓库不在 pools-manifest 清单——确定性失败，不进退避重试。"""
-
+    pass
 
 def _fail(msg):
-    """stderr 错误输出（M23：--list-groups 等无 image 模式的参数校验）。"""
     import sys as _sys
     print("error: %s" % msg, file=_sys.stderr)
-
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -661,9 +577,7 @@ def main(argv=None):
         print("已跳过 %d 个仓（缺 key / 不在清单）： %s" % (len(skipped), ", ".join(skipped)))
         print("密钥来源：管理者的备份仓库（获取 jwe.key 后带 --key 重跑即可还原以上仓）")
 
-
 def _disk_free_kb(path):
-    """B17/P1-3：df -Pk 可用 KB（失败返回 None，预检降级跳过）。"""
     try:
         out = subprocess.run(["df", "-Pk", str(path)], capture_output=True,
                              text=True, timeout=10).stdout
@@ -675,9 +589,7 @@ def _disk_free_kb(path):
         pass
     return None
 
-
 def _restore_one(args, repo):
-    """单仓还原 + 落盘 + 对账打印（多仓并行时每线程独立调用）。"""
     # B17/P1-2：RESTORE_START 逐仓行——长跑时用户可见哪些仓在进行中
     print("RESTORE_START %s" % repo, file=sys.stderr, flush=True)
     work = tempfile.mkdtemp(prefix="pool-restore-main-")  # F-26：共享 work，防悬挂引用
@@ -783,10 +695,7 @@ def _restore_one(args, repo):
     man_out.write_text(json.dumps(pools_man, ensure_ascii=False, indent=2), encoding="utf-8")
     print("manifest -> %s" % man_out)
 
-
-
 def _meta_entries(image, meta_image, token):
-    """全组还原（M23）：拉 meta 镜像尾层 pools-manifest.json 返回 repos 条目（不下载数据层）。"""
     import gzip as _gzip
     import io as _io
     import tarfile as _tarfile
@@ -822,9 +731,7 @@ def _meta_entries(image, meta_image, token):
                     return json.load(tf.extractfile(n)).get("repos", [])
     return []
 
-
 def list_groups():
-    """tags/list 经 GHCR_BASE（realm 通道）解析组名全集（M23：installer 动态组菜单）。"""
     repo_path = OWNER + "/manifests"
     tok, _mode = ghcr_token(repo_path)
     data = http_json(GHCR_BASE + "/v2/%s/tags/list" % repo_path, tok)
@@ -840,9 +747,7 @@ def list_groups():
         groups.add(g)
     return sorted(groups)
 
-
 def _list_manifest(image, owner=None):
-    """--list：拉组镜像尾层 pools-manifest.json 打印组/仓/用途（不还原）。"""
     import json as _json
     import urllib.request as _rq
     full = image if "/" in image.rsplit(":", 1)[0] else "ghcr.io/" + OWNER + "/" + image
@@ -891,7 +796,6 @@ def _list_manifest(image, owner=None):
     for r in repos:
         print("  - %s / %s / %s" % (r["name"], r.get("purpose") or "（用途未登记）",
                                     "加密" if r.get("encrypted") else "明文"))
-
 
 if __name__ == "__main__":
     # K-2：check-key 的退出码（0=通过/跳过、2=密钥错误、3=缺 key 降级）必须对 shell 可见。

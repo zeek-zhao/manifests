@@ -1,16 +1,4 @@
-#!/usr/bin/env python3
-"""pool_cleanup.py — ghcr 历史版本与构建后清理 CLI（TSK-034 N4：workflow 内联 python 下沉）。
-
-子命令：
-  history      packages API 历史版本清理（TSK-032 cleanup_history）；
-               缺省 dry-run 只打印计划，--execute 才真删（kit 稳定 tag 保护、组日期 keep=N、stray 全删）
-  after-build  单组构建后清理（TSK-032 cleanup_after_build）：组过期日期 tag prune + ghcr stray extra tag prune
-
-示例：
-  python3 tools/pool_cleanup.py history --keep 3            # dry-run
-  python3 tools/pool_cleanup.py history --keep 3 --execute  # 真删
-  python3 tools/pool_cleanup.py after-build --group smoke
-"""
+"""pool_cleanup.py — ghcr 历史版本与构建后清理 CLI（TSK-034 N4：workflow 内联 python 下沉）。"""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -29,15 +17,7 @@ import sys
 from pool_build import cleanup_after_build, cleanup_history
 from pool_config import KEEP_VERSIONS, cred_ghcr_token  # C1：保留版本数唯一来源
 
-
 def cleanup_ci_tags(keep=2, dry_run=True, token=None):
-    """B13/§11.1-cleanup：只清理 e2e 临时 ci tag（^ci[0-9]{6}-\\d{8}$），保留最新 2 个。
-
-    - 只匹配 ci 前缀 tag，主/meta/日期/meta-日期四类一起算同一「轮次」；
-    - 每轮次取 ciXXXXXX 编号降序，保留最新 keep 个轮次的全部版本，其余删除；
-    - 不碰 stable / 普通日期 tag / kit；
-    - 缺省 dry-run，--execute 才真删；失败只 warning 不抛（不阻塞 e2e 结论）。
-    """
     import re
     import urllib.error
     import urllib.request
@@ -91,13 +71,7 @@ def cleanup_ci_tags(keep=2, dry_run=True, token=None):
     print("ci-tags 已删除 %d / %d" % (deleted, len(plan)))
     return plan
 
-
 def cleanup_retired(dry_run=True, token=None, retired=None):
-    """B14/P0-2：清理退役镜像的遗留 tag（默认 smoke 及其 meta/日期变体）。
-
-    只删除 tag 名命中退役名单前缀的版本，绝不碰 当前桶矩阵内镜像/kit/stable。
-    缺省 dry-run，--execute 才真删；失败只 warning。retired 名单从 config.yaml 派生。
-    """
     import urllib.request
     from pool_config import retired_images
     names = list(retired if retired is not None else retired_images())
@@ -146,7 +120,6 @@ def cleanup_retired(dry_run=True, token=None, retired=None):
     print("retired 已删除 %d / %d" % (deleted, len(plan)))
     return plan
 
-
 def main(argv=None):
     p = argparse.ArgumentParser(description="ghcr 清理 CLI（TSK-034 N4）")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -182,7 +155,6 @@ def main(argv=None):
             p.error("after-build 必须指定 --image（或 --group）")
         cleanup_after_build(args.group, keep=args.keep)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -1,10 +1,4 @@
-#!/usr/bin/env python3
-"""P2-7：CI 组矩阵与 tag 生成（group-pool.yml plan 步原内联 python 下沉）。
-
-用法：GROUPS=<组列表|空> TAG_IN=<tag|空> python3 tools/ci_matrix.py plan
-输出 GitHub Actions output 行：matrix={"group":[...]} / tag=YYYYMMDD
-组清单唯一出处：dispatch inputs GROUPS > config/config.yaml(lists.groups) > app
-"""
+"""P2-7：CI 组矩阵与 tag 生成（group-pool.yml plan 步原内联 python 下沉）。"""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -25,16 +19,13 @@ from pathlib import Path
 
 ROOT = _ROOT
 
-
 def _yaml_groups():
-    """config.yaml(lists.groups) 为选择单位清单（verify-groups 仍用）。"""
     try:
         sys.path.insert(0, str(ROOT / "tools"))
         from pool_config import groups
         return groups()
     except Exception:
         return []
-
 
 def _snapshot_repos(snapshot_path=None):
     snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
@@ -43,16 +34,12 @@ def _snapshot_repos(snapshot_path=None):
     except Exception:
         return []
 
-
 def _snapshot_images(snapshot_path=None):
-    """B2/D6：CI 矩阵改为 image 维度——image 集合由快照派生（D4：topic+other+private）。"""
     imgs = sorted({str(r.get("image") or "").strip() for r in _snapshot_repos(snapshot_path)
                    if str(r.get("image") or "").strip()})
     return imgs
 
-
 def _snapshot_image_enc(snapshot_path=None):
-    """B12/P0-2：{image: has_encrypted}，meta tag 仅加密桶必须（与 pool_config 同口径）。"""
     out = {}
     for r in _snapshot_repos(snapshot_path):
         im = str(r.get("image") or "").strip()
@@ -60,9 +47,7 @@ def _snapshot_image_enc(snapshot_path=None):
             out[im] = out.get(im, False) or str(r.get("仓库属性", "")).strip() == "private"
     return out
 
-
 def parse_groups(text):
-    """组文本解析：按行、按逗号，# 注释段忽略，空段丢弃。"""
     return [
         g.strip()
         for line in text.splitlines()
@@ -70,12 +55,7 @@ def parse_groups(text):
         if g.strip()
     ]
 
-
 def plan(groups_env, tag_env):
-    """B2：输出 image 维度矩阵（D6 组与镜像解耦）。env IMAGES 可覆写，否则快照派生。
-
-    兼容：groups_env 参数保留签名（workflow 改传 images），非空时作为 image 覆写值。
-    """
     env_images = (groups_env or "").strip()
     if env_images:
         images = env_images
@@ -85,13 +65,7 @@ def plan(groups_env, tag_env):
     tag = (tag_env or "").strip() or datetime.now(timezone.utc).strftime("%Y%m%d")
     return {"image": parse_groups(images)}, tag
 
-
 def verify_groups(snapshot_path=None):
-    """D3 校验兜底：config.yaml lists.groups 每组在快照中须登记 ≥1 仓。
-
-    防止「组在 CI 矩阵里、却因快照零仓从未产出」静默发生（esp/log/openharmony/
-    raspberrypi/rk 历史问题）。返回 (每组建数 dict, 空组列表)。
-    """
     groups = _yaml_groups()
     snap = Path(snapshot_path) if snapshot_path else (ROOT / "config" / "data" / "manifests-excel-snapshot.json")
     data = json.loads(Path(snap).read_text(encoding="utf-8"))
@@ -114,14 +88,7 @@ def verify_groups(snapshot_path=None):
     empty = [g for g, n in counts.items() if n == 0]
     return counts, empty
 
-
 def _tag_to_image(tag):
-    """把 ghcr tag 归一到 image 名；非本池 tag（kit/日期孤立/meta）返回 image 或 ''。
-
-    <image> / <image>-YYYYMMDD / <image>-meta / <image>-meta-YYYYMMDD → <image>。
-    <image>-ci<sha7>-<runid>（B16/红线 7 验证产物，F-68）→ <image>。
-    裸 image 名（BDD 传入）原样返回。
-    """
     import re
     t = str(tag or "").strip()
     if not t:
@@ -134,9 +101,7 @@ def _tag_to_image(tag):
     t = re.sub(r"-meta$", "", t)
     return t.strip("-")
 
-
 def _retired_set(extra=None):
-    """B14/P0-2：退役镜像集合 = config.yaml(retired_images) + 调用方额外传入。"""
     try:
         sys.path.insert(0, str(ROOT / "tools"))
         from pool_config import retired_images
@@ -145,20 +110,7 @@ def _retired_set(extra=None):
         base = ["smoke"]
     return set(str(x) for x in base) | set(str(x) for x in (extra or []) if str(x).strip())
 
-
 def _classify_images(published_csv, allow_retired=None):
-    """B13/P0-3 + B14/P0-2：区分「首次引导 PENDING」与「发布漂移 DRIFT」。
-
-    输入 register tags/list 原始 tag 全集（也兼容裸 image 名逗号串）。
-    返回 (published, pending, drift)：
-    - published：矩阵内主 tag（<image> 或 <image>-YYYYMMDD）已存在；
-    - pending ：矩阵内一个 tag 都没有（从未发布，本次要发，放行）；
-    - drift   ：矩阵外镜像名，或矩阵内有 tag 但主 tag 缺失（只剩 meta / 格式异常）。
-
-    B14/P0-2：退役镜像（smoke 等）的遗留 tag 不再计入 drift——它们是历史下线桶，
-    不是本次要构建的桶，被判"矩阵外漂移"会让 O6 永远红，other/private 永不发布。
-    retired 名单从 config.yaml 派生，allow_retired 供 CLI/测试追加。
-    """
     matrix = set(_snapshot_images())
     retired = _retired_set(allow_retired)
     # B16/F-63：非桶镜像白名单——合法存在但不参与桶矩阵发布校验的镜像 tag。
@@ -195,16 +147,8 @@ def _classify_images(published_csv, allow_retired=None):
     drift = sorted(set(drift) | set(outside))
     return published, pending, drift
 
-
 def verify_images(published_csv=None, allow_retired=None):
-    """B13/P0-3 + B14/P0-2：bootstrap 语义——零 tag=PENDING 放行，异常=DRIFT 拦截。
-
-    兼容旧三元组返回签名：(published, pending, drift)。
-    drift 非空才表示真正的发布漂移（调用方据此 rc≠0）。
-    retired（退役桶）的遗留 tag 从 drift 中排除。
-    """
     return _classify_images(published_csv, allow_retired=allow_retired)
-
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "plan"
@@ -286,7 +230,6 @@ def main() -> int:
         return 0
     print("用法: ci_matrix.py plan | verify-groups | verify-images | verify-postpush", file=sys.stderr)
     return 2
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

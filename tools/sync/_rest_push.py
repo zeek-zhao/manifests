@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""REST 降级直传（push_fast.sh 调用）：Trees API 全量上传 HEAD → tree → commit → PATCH ref。
-
-规避国内 git 协议 502：只用 POST blobs/tree/commit + PATCH ref + GET ref。
-token 只经环境变量传递，绝不打印。blob 已存在时 API 返回 422/409 视为成功（内容一致）。
-"""
+"""REST 降级直传（push_fast.sh 调用）：Trees API 全量上传 HEAD → tree → commit → PATCH ref。"""
 import base64
 import json
 import os
@@ -23,10 +19,8 @@ NAME = os.environ.get("GIT_NAME", "zeek.zhao")
 EMAIL = os.environ.get("GIT_EMAIL", "zeek.zhao@foxmail.com")
 MSG = subprocess.check_output(["git", "log", "-1", "--format=%B"], cwd=CWD, text=True).strip()
 
-
 def log(m):
     print(m, flush=True)
-
 
 def api(method, path, body=None, retries=60, timeout=25):
     url = API + path
@@ -54,7 +48,6 @@ def api(method, path, body=None, retries=60, timeout=25):
         time.sleep(min(1 + i * 0.4, 6))
     raise RuntimeError("api %s %s failed after %d: %s" % (method, path, retries, last))
 
-
 def tree_entries(ref):
     raw = subprocess.check_output(["git", "ls-tree", "-r", ref], cwd=CWD, text=True)
     out = {}
@@ -64,14 +57,12 @@ def tree_entries(ref):
         out[path] = (mode, typ, sha)
     return out
 
-
 log("REST 降级：GET /git/ref/heads/%s" % BRANCH)
 ref = api("GET", "/repos/%s/%s/git/ref/heads/%s" % (OWNER, REPO, BRANCH))
 parent_sha = ref["object"]["sha"]
 head = tree_entries("HEAD")
 blobs = {p: v[2] for p, v in head.items() if v[1] == "blob"}
 log("HEAD entries=%d blobs=%d parent=%s" % (len(head), len(blobs), parent_sha[:12]))
-
 
 def upload(item):
     path, sha = item
@@ -81,7 +72,6 @@ def upload(item):
     if "_exists" not in r and "sha" not in r:
         return ("FAIL", path, r)
     return ("OK", path, sha)
-
 
 ok, fails = 0, []
 with ThreadPoolExecutor(max_workers=8) as ex:

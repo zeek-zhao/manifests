@@ -1,23 +1,4 @@
-#!/usr/bin/env python3
-"""Sync self-owned repositories (name prefix == config.self_owner) into the
-Excel workbook. Implements DSN-20261128-001 §8.
-
-Per-run behavior (first table row per repo name only; extra rows such as the
-obsidian multi-branch checkout are never touched):
-  1. branch        <- GitHub default_branch
-  2. platform      <- github (rows already on another platform are skipped, K5)
-  3. description   <- GitHub API description
-  4. 仓库属性    <- GitHub API visibility 原值（public/private，TSK-009 起英文值域）
-  5. (protocol column removed in TSK-015; all remotes are https-only)
-  6. path          <- project/<repo> when empty
-  # B20/R15：仓库大小(MB) 列已从 Excel 退役（构建期 pool_build._du_mb 实测，R08）。
-  + repos that disappeared upstream get their row DELETED (TSK-011: the
-    authenticated /user/repos listing is the single source of truth; gitee/
-    gitlab/yoctoproject rows are outside this comparison), new upstream
-    repos are appended as rows with empty knowledge columns.
-Knowledge columns (purpose/标签分类/note/groups_manual/linkfiles)
-are never overwritten (B20/R15 现行 13 列口径). Requires GH_TOKEN or GITHUB_TOKEN.
-"""
+"""Sync self-owned repositories (name prefix == config.self_owner) into the"""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -50,7 +31,6 @@ from pool_config import cred_api_token, cred_api_env_name, WORKBOOK  # noqa: E40
 DEFAULT_XLSX = Path(WORKBOOK)  # B21/R14：路径以 config.yaml 为权威源（原 catalogs/ 硬编码致 Issue #19 连败）
 API = "https://api.github.com"
 
-
 def gh_get(url: str, token: str) -> dict:
     request = urllib.request.Request(
         url,
@@ -64,11 +44,7 @@ def gh_get(url: str, token: str) -> dict:
     with urllib.request.urlopen(request, timeout=30) as resp:
         return json.loads(resp.read().decode())
 
-
 def fetch_self_repos(owner: str, token: str) -> dict:
-    """Authenticated /user/repos returns public AND private repos of the token
-    owner; the public-only /users/{owner}/repos would falsely mark private
-    repos as deleted upstream."""
     repos = {}
     page = 1
     while True:
@@ -85,7 +61,6 @@ def fetch_self_repos(owner: str, token: str) -> dict:
             break
         page += 1
     return repos
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -219,7 +194,6 @@ def main() -> int:
     for action in actions:
         print("  " + action)
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

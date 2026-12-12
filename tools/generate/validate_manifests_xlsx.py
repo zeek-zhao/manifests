@@ -1,14 +1,4 @@
-#!/usr/bin/env python3
-"""Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11).
-
-Modes:
-  default        validate structure and rules only (CI safe, no writes)
-  --normalize    rewrite formatting: three-row layout (header / column docs /
-                 data, TSK-009), dark low-saturation theme with tight column
-                 widths and wrap_text, stats sheet rebuild (live formulas),
-                 and refresh enum dropdowns (inline list + named range)
-  --export-json  additionally export a JSON snapshot of the workbook
-"""
+"""Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11)."""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -102,10 +92,7 @@ TITLE_FILL = PatternFill("solid", fgColor="263238")    # 标题行
 WRAP_COLUMNS = {"name", "path", "groups_manual", "linkfiles",
                 "description", "purpose", "note"}
 
-
 def _style_sheet(ws, header: list, band: bool = False) -> None:
-    """两行结构样式（B20/R15）：1 表头 / 2+ 数据（双色条纹）。
-    列说明已迁到独立的「字段说明」sheet，本函数不再写说明行。"""
     ws.freeze_panes = f"A{DATA_START_ROW}"
     for cell in ws[1]:
         cell.fill = HEADER_FILL
@@ -119,14 +106,10 @@ def _style_sheet(ws, header: list, band: bool = False) -> None:
                 if str(header[cell.column - 1] if cell.column - 1 < len(header) else "") in WRAP_COLUMNS:
                     cell.alignment = Alignment(wrap_text=True, vertical="top")
 
-
 NARROW_COLUMNS = {"branch", "platform", "仓库属性", "标签分类",
                   "suggested_action", "value", "key", "区块"}
 
-
 def _tight_widths(ws) -> None:
-    """紧凑列宽三级（TSK-015 #2）：长文本列 26 封顶（wrap）；普通列 18 封顶；
-    窄值列按内容+2、不设下限，整表尽量一页可视。不设固定行高（打开自动）。"""
     for column_cells in ws.columns:
         letter = get_column_letter(column_cells[0].column)
         header_name = str(ws.cell(1, column_cells[0].column).value or "")
@@ -145,9 +128,7 @@ def _tight_widths(ws) -> None:
             width = min(cjk_width + 2, MAX_PLAIN_WIDTH)
         ws.column_dimensions[letter].width = width
 
-
 def _rebuild_stats(wb, header: list, platform_values: list) -> tuple:
-    """Recreate the 统计 sheet with live formulas; return (tag_start, tag_end)."""
     if "统计" in wb.sheetnames:
         del wb["统计"]
     ws = wb.create_sheet("统计")
@@ -186,7 +167,6 @@ def _rebuild_stats(wb, header: list, platform_values: list) -> tuple:
     ws.column_dimensions["B"].width = 12
     return tag_start, tag_start + len(TAG_CATEGORIES) - 1
 
-
 README_ROWS = [
     ("A.流程|1", "修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。"),
     ("A.流程|2", "人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。"),
@@ -201,9 +181,7 @@ README_ROWS = [
     ("C.指引|2", "文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-repo-download-sync.md。"),
 ]
 
-
 def _refresh_readme(wb) -> None:
-    """重写 readme sheet 文案（TSK-011 R6）：与三行结构/英文值域/动态统计现状同步。"""
     ws = wb["readme"]
     if ws.max_row > 1:
         ws.delete_rows(2, ws.max_row - 1)
@@ -211,9 +189,7 @@ def _refresh_readme(wb) -> None:
         ws.cell(row=i, column=1).value = k
         ws.cell(row=i, column=2).value = v
 
-
 def _collect_values(ws) -> dict:
-    """逐列收集数据全集（自 DATA_START_ROW 起），去重排序去空（TSK-013）。"""
     header = [c.value for c in ws[1]]
     out = {}
     for idx, col_name in enumerate(header, start=1):
@@ -226,9 +202,7 @@ def _collect_values(ws) -> dict:
             out[col_name] = vals
     return out
 
-
 def _dropdown_source(wb, col_name: str, values: list, dd_state: dict) -> str:
-    """超长值域写入「下拉源」sheet 新列并注册 DD<n> 命名区域，返回区域名。"""
     if "下拉源" not in wb.sheetnames:
         wb.create_sheet("下拉源")
     ws = wb["下拉源"]
@@ -244,10 +218,7 @@ def _dropdown_source(wb, col_name: str, values: list, dd_state: dict) -> str:
     )
     return name
 
-
 def _apply_column_dv(ws, col_name: str, values: list, wb, dd_state: dict) -> None:
-    """单列 DV：值域内联 ≤255 字符，否则引用下拉源命名区域；sqref=第 3 行起（TSK-014：
-    第 1 行表头交互归 AutoFilter 筛选，DV 不再覆盖表头；第 2 行说明行始终排除）。"""
     header = [c.value for c in ws[1]]
     letter = get_column_letter(header.index(col_name) + 1)
     inline = '"' + ",".join(values) + '"'
@@ -261,10 +232,7 @@ def _apply_column_dv(ws, col_name: str, values: list, wb, dd_state: dict) -> Non
     dv.add(f"{letter}{DATA_START_ROW}:{letter}1000")
     ws.add_data_validation(dv)
 
-
 def _rebuild_total_row(ws) -> None:
-    """TSK-015 #3：repos 表末尾「合计」行（加粗标记；B20/R15 体积列已退役，无 SUM 区）。
-    先删旧合计行再重建，保证幂等；数据行数以最后一个非空 name 行为准。"""
     for r in range(DATA_START_ROW, ws.max_row + 1):
         if str(ws.cell(row=r, column=1).value or "").strip() == "合计":
             ws.delete_rows(r)
@@ -278,7 +246,6 @@ def _rebuild_total_row(ws) -> None:
     # B20/R15：体积列已退役，合计行只保留加粗标记（无 SUM 数据区）。
     for c in range(1, ws.max_column + 1):
         ws.cell(row=total_row, column=c).font = Font(bold=True)
-
 
 def _apply_formatting(path: Path, platform_values: list) -> None:
     wb = load_workbook(path)
@@ -366,10 +333,7 @@ def _apply_formatting(path: Path, platform_values: list) -> None:
     finally:
         wb.close()
 
-
 def _sanitize_dropdowns(path: Path) -> None:
-    """zip rewrite: strip showDropDown attributes and stale x14 dataValidation
-    extLst blocks (openpyxl round-trips keep them, producing ghost dropdowns)."""
     tmp = path.with_suffix(".tmp.xlsx")
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(
         tmp, "w", zipfile.ZIP_DEFLATED
@@ -391,11 +355,7 @@ def _sanitize_dropdowns(path: Path) -> None:
             zout.writestr(item, data)
     tmp.replace(path)
 
-
 def _verify_dropdowns(path: Path) -> None:
-    """Post-save assertions: no showDropDown attr; DV sqref never rows 1-2
-    (header interaction is AutoFilter since TSK-014); formula1 is a quoted inline
-    list (<=255 chars) or a DD<n> name; sheets 1-4 carry an A1-anchored autoFilter."""
     with zipfile.ZipFile(path) as z:
         autofilter_sheets = []
         for name in z.namelist():
@@ -465,7 +425,6 @@ def _verify_dropdowns(path: Path) -> None:
         if dvs == 0:
             raise ValueError("repos sheet: no list data validations found")
 
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--xlsx", type=Path, default=DEFAULT_XLSX)
@@ -494,7 +453,6 @@ def main() -> int:
         f"{len(merged['remotes'])} platforms, owners={sorted(merged['owners'])}"
     )
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

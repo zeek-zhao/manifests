@@ -1,16 +1,5 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pool_scan.py — 组镜像池门禁扫描（manifests 适配，DSN-20261128-017-v1.0）。
-
-三道检查（exit 0 通过 / exit 2 拦截）：
-  1. ctx 原子性审计：构建目录内不得残留裸 clone 目录（红线 3：明文即删）；
-  2. manifest 一致性：pools-manifest.json 条目字段齐全、encrypted 标记与快照一致口径
-     （private 仓必须 encrypted=true，否则拦截——与 pool_build push 红线自检互为冗余）；
-  3. 敏感文件名扫描：tar 内文件路径命中已知敏感模式（.env/id_rsa/*.pem/credentials…）即拦截。
-
-局限（诚实声明）：tar 内容为 git 对象（zlib 压缩二进制），文本级 token 扫描对 bare tar
-无效；深度内容审计依赖消费侧解密后对工作树扫描，属 pool_restore 的下游职责。
-"""
+"""pool_scan.py — 组镜像池门禁扫描（manifests 适配，DSN-20261128-017-v1.0）。"""
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
@@ -35,18 +24,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pool_registry import pure_name  # noqa: E402  （P2-6：命名口径单一事实源）
 
 def split_hits(entries):
-    """分层门禁判定（SC-M21-06/07）：entries=[(tar, encrypted, hit_name)]。
-    明文层命中=FAIL（公开可解包，无例外）；加密层命中=WARN（JWE 保护，记录不拦）。"""
     fails = ["%s :: %s" % (t, n) for t, enc, n in entries if not enc]
     warns = ["%s :: %s" % (t, n) for t, enc, n in entries if enc]
     return fails, warns
-
 
 SENSITIVE_NAME_RE = re.compile(
     r"(^|/)(\.env|\.env\.[^/]*|id_rsa|id_ed25519|id_ecdsa|.*\.pem$|.*\.key$|"
     r"credentials|credentials\.json|\.npmrc|\.netrc|\.git-credentials|"
     r".*secret[^/]*\.ya?ml$|secrets?\.(json|txt|ini))$", re.IGNORECASE)
-
 
 def scan(args):
     ctx = Path(args.ctx)
@@ -106,14 +91,12 @@ def scan(args):
     print("POOL_SCAN_OK（%d 仓 / %d tar / 审计通过）" % (len(man["repos"]), len(tars)))
     return 0
 
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--ctx", required=True, help="构建目录（out/pool/<group>）")
     p.add_argument("--snapshot", default="config/data/manifests-excel-snapshot.json")
     args = p.parse_args(argv)
     sys.exit(scan(args))
-
 
 if __name__ == "__main__":
     try:

@@ -1,11 +1,4 @@
-#!/usr/bin/env python3
-"""快照-工作簿一致性校验（TSK-033 MS-2，报告 P1-1 BAT3）。
-
-比对 config/data/manifests-excel-snapshot.json 与当前工作簿导出口径：
-条数一致且仓名集合相等；漂移时打印差集并返回非零码。
-用法：python3 tools/check_snapshot_sync.py [--snapshot <路径>]
-接入：.pre-commit-config.yaml（snapshot-sync-check 钩子）与 ci.yml。
-"""
+"""快照-工作簿一致性校验（TSK-033 MS-2，报告 P1-1 BAT3）。"""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -25,22 +18,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 def _names(data):
     return sorted(r["name"] for r in data["repositories"])
 
-
 def _digest(data):
-    """B0.5：快照 source_digest；旧快照无此字段时返回 None（回退仓名比对）。"""
     return data.get("source_digest")
 
-
-
-
 def retired_gate(snap):
-    """B18/P1-3（SC-B18-05）门禁：retired_images 名字不得作为可选组/分桶出现——
-    快照 repositories[].image 与 config.yaml lists.groups 两处对照 retired_images。
-    违规返回违规清单（list，B18/SC-B18-04 list 语义）；通过返回 []。"""
     try:
         from pool_config import retired_images as _retired
         retired = set(_retired())
@@ -99,7 +83,6 @@ def main(argv=None):
     if retired_gate(snap):
         return 5
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

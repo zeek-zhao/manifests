@@ -1,14 +1,4 @@
-#!/usr/bin/env python3
-"""Render config/data/manifests.xlsx into a Markdown document of tables.
-
-Single source of truth is the Excel workbook (see
-docs/DSN-20261128-001-excel-manifest-design.md). Two tables are rendered:
-- 自有仓库分类与建议动作: self rows carrying a category
-- 清单明细: every repository, grouped by platform then path
-
-Default writes docs/90-archive/catalog.md; pass --check to verify the generated file
-is up to date (exit non-zero when stale).
-"""
+"""Render config/data/manifests.xlsx into a Markdown document of tables."""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -40,7 +30,6 @@ HEADER = {
     "platform": "platform", "groups": "groups",
 }
 
-
 def load_catalogs():
     data = gm.load_from_excel(gm.DEFAULT_XLSX)
     config = data["config"]
@@ -58,7 +47,6 @@ def load_catalogs():
         display.append(row)
     return display, self_rows
 
-
 def render_table(rows, columns):
     lines = ["| " + " | ".join(HEADER[c] for c in columns) + " |",
              "| " + " | ".join(["---"] * len(columns)) + " |"]
@@ -66,7 +54,6 @@ def render_table(rows, columns):
         cells = [str(r.get(c, "")).replace("|", "\\|") or " " for c in columns]
         lines.append("| " + " | ".join(cells) + " |")
     return lines
-
 
 def render():
     repos, self_rows = load_catalogs()
@@ -91,7 +78,6 @@ def render():
     lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
 
-
 def main():
     ap = argparse.ArgumentParser(description="Render manifests.xlsx to Markdown tables")
     ap.add_argument("--check", action="store_true",
@@ -106,7 +92,6 @@ def main():
         return
     OUT.write_text(content, encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({content.count(chr(10))} lines)")
-
 
 if __name__ == "__main__":
     main()

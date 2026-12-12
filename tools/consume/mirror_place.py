@@ -1,17 +1,4 @@
-#!/usr/bin/env python3
-"""mirror_place.py - 七件事-⑦：mirror 日常使用与增量同步（幂等放置）
-
-子命令：
-  place                从还原产物（mirror-root）按子集放置到工作目录；
-                       目标目录已存在则不覆盖（幂等），不存在才放置
-  assert-no-overwrite  断言已存在目录未被后续放置改动（mtime 与基线一致）
-  sync-upstream        工作目录内 repo forall 拉上游最新（离线则保持现状，--online-optional）
-  refresh              mirror 本身增量刷新（对 restore 产物重新 pool_mirror）
-
-用法：
-  python3 tools/consume/mirror_place.py place --from RESTORE_DIR --to WORK --subset topic:demo
-  python3 tools/consume/mirror_place.py assert-no-overwrite --root WORK --baseline BASE.json
-"""
+"""mirror_place.py - 七件事-⑦：mirror 日常使用与增量同步（幂等放置）"""
 from __future__ import annotations
 
 # --- toolchain layering bootstrap（与池内其他工具一致）---
@@ -36,9 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 def _snapshot(root: Path) -> dict:
-    """目录/文件基线：相对路径 -> [size, mtime_ns]，用于覆盖检测。"""
     if root.is_file():
         st = root.stat()
         return {root.name: [st.st_size, st.st_mtime_ns]}
@@ -49,9 +34,7 @@ def _snapshot(root: Path) -> dict:
             out[str(p.relative_to(root))] = [st.st_size, st.st_mtime_ns]  # list：JSON 往返后仍可比
     return out
 
-
 def _match_subset(name: str, subset: str) -> bool:
-    """subset 形如 topic:demo / name:foo / all。这里按名称前缀匹配 topic 组目录。"""
     if subset in ("all", ""):
         return True
     kind, _, val = subset.partition(":")
@@ -60,7 +43,6 @@ def _match_subset(name: str, subset: str) -> bool:
     if kind == "topic":
         return name.startswith(val)
     return False
-
 
 def cmd_place(a: argparse.Namespace) -> int:
     src, dst = Path(a.frm).resolve(), Path(a.to).resolve()
@@ -96,7 +78,6 @@ def cmd_place(a: argparse.Namespace) -> int:
         json.dumps(baseline, ensure_ascii=False), encoding="utf-8")
     return 0
 
-
 def cmd_assert(a: argparse.Namespace) -> int:
     root = Path(a.root).resolve()
     baseline_path = root / ".mirror-place-baseline.json"
@@ -118,7 +99,6 @@ def cmd_assert(a: argparse.Namespace) -> int:
     print(f"PASS 幂等放置：{len(baseline)} 个目录均未被覆盖")
     return 0
 
-
 def cmd_sync_upstream(a: argparse.Namespace) -> int:
     root = Path(a.root).resolve()
     if not (root / ".repo").is_dir():
@@ -131,12 +111,10 @@ def cmd_sync_upstream(a: argparse.Namespace) -> int:
         return 0
     return subprocess.run(["repo", "sync", "-c", "-j4"], cwd=root).returncode
 
-
 def cmd_refresh(a: argparse.Namespace) -> int:
     print("refresh: 请使用 pool_mirror.py --mirror-dir %s --fresh 增量刷新 mirror 本体" % a.mirror_dir)
     return subprocess.run([sys.executable, str(_HERE / "pool_mirror.py"),
                            "--mirror-dir", a.mirror_dir, "--fresh"]).returncode
-
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -162,7 +140,6 @@ def main() -> int:
     a = ap.parse_args()
     return {"place": cmd_place, "assert-no-overwrite": cmd_assert,
             "sync-upstream": cmd_sync_upstream, "refresh": cmd_refresh}[a.cmd](a)
-
 
 if __name__ == "__main__":
     sys.exit(main())

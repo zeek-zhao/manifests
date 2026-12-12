@@ -1,8 +1,4 @@
-#!/usr/bin/env python3
-"""P2-1：Markdown 文档内链校验——扫描 README 与 docs/**/*.md 中引用的 docs/ 相对路径，验证文件存在。
-
-退出码：0=全部可达；1=存在断链（打印 `<md>:<行> -> <路径>`）。
-"""
+"""P2-1：Markdown 文档内链校验——扫描 README 与 docs/**/*.md 中引用的 docs/ 相对路径，验证文件存在。"""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -20,11 +16,9 @@ import re
 ROOT = _ROOT
 LINK_RE = re.compile(r"`?(docs/[A-Za-z0-9._/\-]+\.(?:md|xml|xlsx|json))`?")
 
-
 def iter_docs():
     yield ROOT / "README.md"
     yield from sorted((ROOT / "docs").rglob("*.md"))
-
 
 def main() -> int:
     broken = []
@@ -46,7 +40,6 @@ def main() -> int:
         return 1
     print("md 内链校验 OK（README + docs/**/*.md）")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

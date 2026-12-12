@@ -1,25 +1,5 @@
 #!/usr/bin/env python3
-"""B20/R13：L2 假 registry——离线 OCI/ghcr 最小实现（stdlib，无第三方依赖）。
-
-用途：CI 自验「池镜像 → 拉取 → 解密/落位 → 检出」全链，不依赖 ghcr 网络与生产密钥
-（红线 4：生产 jwe.key 不入 CI）。
-
-目录布局（root）：
-  <repo_path>/manifests/<tag>.json     清单（OCI manifest，含 layers[].digest/size）
-  <repo_path>/blobs/<sha256:hex>       层 blob 原始字节
-
-支持端点：
-  GET  /token                            → {"token": "fake"}
-  GET  /v2/                              → 200（ping）
-  GET  /v2/<repo_path>/tags/list         → {"tags": [...]}
-  GET  /v2/<repo_path>/manifests/<ref>   → 清单 + Docker-Content-Digest
-  HEAD 同上                              → 仅头
-  GET  /v2/<repo_path>/blobs/<digest>    → blob 字节（支持 Range 续传）
-
-CLI：
-  publish --root DIR --repo manifests:sample --repo-dir BARE --origin o/x.git [--head SHA]
-  serve   --root DIR [--port 0]        # 打印 FAKE_REGISTRY http://127.0.0.1:<port>
-"""
+"""B20/R13：L2 假 registry——离线 OCI/ghcr 最小实现（stdlib，无第三方依赖）。"""
 import argparse
 import hashlib
 import json
@@ -29,13 +9,10 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-
 def _sha256(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
-
 def _layer_blob(root, repo_path, payload):
-    """写入 blob 并返回 layer 描述（digest/size）。"""
     digest = _sha256(payload)
     bdir = Path(root) / repo_path / "blobs"
     bdir.mkdir(parents=True, exist_ok=True)
@@ -43,19 +20,14 @@ def _layer_blob(root, repo_path, payload):
     return {"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": digest,
             "size": len(payload)}
 
-
 STATS = {"blobs": 0, "manifests": 0, "blob_sizes": []}
 
-
 def reset_stats():
-    """B20/R11 幂等证据：清零请求计数，用于断言第二次还原零 blob 请求。"""
     STATS["blobs"] = 0
     STATS["manifests"] = 0
     STATS["blob_sizes"] = []
 
-
 def publish(root, image, repo_dir, origin, head=None, encrypted=False, extra_repos=None):
-    """把本地裸仓打成「池镜像」写入假 registry；返回 (image, digest)。"""
     root = Path(root)
     repo_path = image.replace("https://", "").split("/", 1)[-1].rsplit(":", 1)[0]
     tag = image.rsplit(":", 1)[1]
@@ -119,7 +91,6 @@ def publish(root, image, repo_dir, origin, head=None, encrypted=False, extra_rep
     (mdir / ("%s.json" % tag)).write_bytes(raw)
     (mdir / ("%s.digest" % tag)).write_text(_sha256(raw), encoding="utf-8")
     return image, _sha256(raw)
-
 
 class _Handler(BaseHTTPRequestHandler):
     root = None
@@ -197,15 +168,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(200, data, {"Content-Type": "application/octet-stream"})
         return self._send(404, b'{"errors":[{"code":"NOT_FOUND"}]}')
 
-
 def serve(root, port=0):
-    """启动假 registry，返回 (server, thread, base_url)。port=0 自动分配。"""
     handler = type("_H", (_Handler,), {"root": str(root)})
     srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     return srv, th, "http://127.0.0.1:%d" % srv.server_address[1]
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -231,7 +199,6 @@ def main(argv=None):
     except KeyboardInterrupt:
         srv.shutdown()
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""B20/R13：还原验收闸门 G0–G4（L2 假 registry / L3 真镜像通用）。
-
-闸门：
-  G0 清单可达      拉 image 与 image-meta 清单，打印 digest
-  G1 层拉取+落位    fetch_repo_tar → 解压到 <landing>/<origin>
-  G2 manifest 仓   repo init -m（需 repo 与网络；--skip-g2 可跳过）
-  G3 检出          repo sync --local-only（同上）
-  G4 幂等          重跑 fetch（同 out_dir）必须 SKIP_RESTORE，且 HEAD 不变
-
-用法：
-  GHCR_BASE=http://127.0.0.1:PORT python3 tools/sync/accept_restore.py \
-      --image manifests:sample --repo o/x.git --landing /tmp/acc [--skip-g2] [--json out.json]
-
-退出码：0 全通过；1 任一闸门失败（失败项进 stderr 与 --json）。
-"""
+"""B20/R13：还原验收闸门 G0–G4（L2 假 registry / L3 真镜像通用）。"""
 import argparse
 import json
 import shutil
@@ -30,39 +16,26 @@ for _d in [_TOOLS] + [p for p in _TOOLS.iterdir() if p.is_dir()]:
 
 import pool_restore as _pr  # noqa: E402  B20/R13：模块级引用，便于 L2 假 registry 注入 GHCR_BASE
 
-
 def _repo_path(image):
-    """镜像引用 → registry 内 repo_path（与 fetch_repo_tar 同口径，去掉 host 段）。
-
-    B21/R14：裸桶名（如 manifests:tools）按 pool_config.OWNER 补全为 owner/manifests，
-    否则 token scope=repository:manifests:pull 被 ghcr 拒 400（G0 全红）。
-    """
     head = image.rsplit(":", 1)[0].replace("https://", "")
     if "/" in head:
         return head.split("/", 1)[1]
     import pool_config as _pc
     return "%s/%s" % (_pc.OWNER, head)
 
-
 def _gate(name, ok, detail=""):
     print("%s %s%s" % ("PASS" if ok else "FAIL", name, ("：" + detail) if detail else ""),
           file=sys.stdout if ok else sys.stderr)
     return {"gate": name, "ok": bool(ok), "detail": detail}
 
-
-
 def _repo_available():
-    """repo 工具是否可用（CI/本机均应具备；缺失时 G2/G3 明确失败而非静默跳过）。"""
     return shutil.which("repo") is not None
-
 
 def _last_line(rc):
     text = (rc.stderr or rc.stdout or "").strip()
     return text.splitlines()[-1] if text else ""
 
-
 def _norm_repo(raw):
-    """把 repo 输出行归一成 manifest path（去 error:/Cannot checkout 前缀，取末段路径）。"""
     s = (raw or "").strip()
     if s.startswith("error:"):
         s = s[len("error:"):].strip()
@@ -77,9 +50,7 @@ def _norm_repo(raw):
     toks = [t for t in s.replace("(", " ").replace(")", " ").split() if "/" in t]
     return toks[-1] if toks else ""
 
-
 def _failing_repos(log):
-    """从 repo sync 输出解析失败仓路径（Failing repos 段 / error: 行），归一去重。"""
     out, in_fail = [], False
     for line in (log or "").splitlines():
         s = line.strip()
@@ -95,9 +66,7 @@ def _failing_repos(log):
             out.append(s)
     return sorted(set(x for x in (_norm_repo(r) for r in out) if x))
 
-
 def _landed_paths(landing):
-    """落位池内仓的 manifest path 集合（来自 mirror-manifest.txt 的 origin 首列）。"""
     man = Path(landing) / "mirror-manifest.txt"
     if not man.is_file():
         return set()
@@ -111,21 +80,16 @@ def _landed_paths(landing):
         names.add(origin[:-4] if origin.endswith(".git") else origin)
     return names
 
-
 def _pool_miss(failing, landed):
-    """池内失败仓 = 失败集合 ∩ 落位集合；池外降级仓（清单引用但未入池）不阻断验收（B21/R10）。"""
     return sorted(set(failing or []) & set(landed or []))
 
-
 def _network_line_count(log):
-    """R11 幂等证据：统计第二次 sync 的网络下载行（应为 0）。"""
     n = 0
     for line in (log or "").splitlines():
         s = line.strip()
         if s.startswith("Fetching:") or "Downloading" in s or "Receiving objects" in s:
             n += 1
     return n
-
 
 def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="", manifest_xml="default.xml",
         key=None, decoder="ctd-decoder"):
@@ -246,15 +210,12 @@ def run(image, meta, repo, landing, skip_g2=False, skip_g3=False, manifest_url="
         gates.append(_gate("G4 幂等重跑", False, str(exc)[:200]))
     return gates
 
-
 def _default_decoder():
-    """B21/C3：解密器就近解析——cwd/pool-tools 与仓库根 pool-tools（installer 同款布局）。"""
     for base in (Path.cwd(), Path(__file__).resolve().parents[2]):
         cand = base / "pool-tools" / "ctd-decoder"
         if cand.is_file():
             return str(cand)
     return "ctd-decoder"
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -291,7 +252,6 @@ def main(argv=None):
           % ("OK" if not failed else "FAIL", len(gates) - len(failed), len(gates),
              ("失败: " + ", ".join(failed)) if failed else ""))
     return 0 if not failed else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

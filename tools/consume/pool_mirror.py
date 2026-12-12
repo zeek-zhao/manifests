@@ -1,28 +1,5 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pool_mirror.py — 按 image 路由把 git-mirror tar 落位为本地 bare 仓库并生成本地清单（B7-4）。
-
-来源两模式（互斥，二选一）：
-  A) 在线落位：--image/--meta [--fresh] [--key ... --decoder ...]
-     逐仓先看 <mirror-root> 已落位裸仓 HEAD + PoolState 命中 → SKIP_MIRROR（不再下载）；
-     不一致或 --fresh → 重新拉取原子重建。
-  B) 离线复用：--from-restore <restore_out>
-     把 pool_restore 产物顶层 <origin>.git 直接 move 进 mirror-root——
-     零二次下载、零双份拷贝（D2）；缺仓 → MIRROR_SKIP 提示，不回源。
-
-B7-5：--repo/--repos 子集已彻底删除（选择单位上移到 orchestrator plan）；
-      --flat 已删除（真身固定落 <root>/<owner>/<repo>.git，PLN-20261210-001 顶层布局）。
-
-用法：
-  python3 tools/pool_mirror.py --image ghcr.io/zeek-zhao/manifests:<组> \
-    --meta ghcr.io/zeek-zhao/manifests:<组>-meta \
-    [--key ~/jwe.key --decoder ./ctd-decoder] --mirror-root ~/mirror [--fresh]
-
-  python3 tools/pool_mirror.py --from-restore restore/<组> --mirror-root ~/mirror
-
-产物：<mirror-root>/<owner>/<仓>.git（origin 唯一键，repo --mirror 原生布局）
-      + mirror-manifest.txt（F-96：本地 XML 清单已退役，落位记录仅文本清单）。
-"""
+"""pool_mirror.py — 按 image 路由把 git-mirror tar 落位为本地 bare 仓库并生成本地清单（B7-4）。"""
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
@@ -57,27 +34,16 @@ from pool_registry import PoolError, DiskError  # B20/R07 领域异常  # P2-8 �
 
 from pool_config import GHCR_BASE, OWNER, REPO_SYNC_J, MIRROR_JOBS, DECODER as DEFAULT_DECODER  # 下载/解密/对账唯一实现
 
-
 # ---------------------------------------------------------------- B3：消费层架构（D10/D11/B3.2/B3.3）
 PROJECT_OBJECTS = ""  # PLN-20261210-001：mirror 真身落 <root>/<owner>/<repo>.git（v1 的 .repo/project-objects 深路径已废弃）
 
-
 def project_objects_path(root, origin):
-    """PLN-20261210-001：mirror 真身落 <root>/<owner>/<repo>.git（repo --mirror 原生布局）。
-
-    origin=owner/repo.git（全链主键，B0）；禁止外层 <组>/<owner>/... 与 flat 平铺。
-    """
     origin = str(origin or "").strip().strip("/")
     if not origin.endswith(".git"):
         raise ValueError("origin 必须是 owner/repo.git：%s" % origin)
     return str(Path(root) / PROJECT_OBJECTS / origin)
 
-
 def route_by_image(image_to_repos):
-    """B3.2：按仓的 image 路由——输入 {image: [origin,...]}，输出 {origin: image}。
-
-    同 origin 出现在两个镜像 → 报错（private 优先规则 B0 已保证，出现即数据错误）。
-    """
     route = {}
     conflicts = []
     for image, origins in (image_to_repos or {}).items():
@@ -90,9 +56,7 @@ def route_by_image(image_to_repos):
         raise ValueError("同 origin 出现在多个镜像（数据错误）：%s" % conflicts)
     return route
 
-
 def merge_pools_manifests(manifests):
-    """B3.2：合并多份 pools-manifest.json 的 repos；同 origin 重复即报错。"""
     merged, seen = [], {}
     for man in manifests or []:
         for r in (man.get("repos") or []):
@@ -103,12 +67,7 @@ def merge_pools_manifests(manifests):
             merged.append(r)
     return merged
 
-
 class PoolState:
-    """B3.3/.pool-state.json：image→digest→{已落位 origin 集合, 落位时间}。
-
-    纯逻辑，不直接读写磁盘（便于 BDD/单测）；调用方负责 load/save JSON。
-    """
 
     def __init__(self, state=None):
         self._data = dict(state or {})
@@ -127,19 +86,11 @@ class PoolState:
     def to_dict(self):
         return self._data
 
-
 # B7-4/D11 → F-96：本地清单（pool-manifest.xml / default-local.xml）已全部退役
 # （TSK-20261212 用户裁定：manifest 侧零本地生成，消费端 checkout.sh 直指真仓
 # default.xml）。落位记录仅保留 mirror-manifest.txt。
 
-
 def _get_pools_man(image):
-    """B9-2/P0-4：拉取清单——从新到旧扫描所有层找 pools-manifest.json。
-
-    线上镜像在清单层之后又 COPY 了 locked.xml 成为新尾层，不能再假设
-    layers[-1]=清单层（会 IndexError/读不到）。复用 pool_restore._layers_backward
-    这一唯一正确实现，首个含 pools-manifest.json 的层即清单层（B9-6 尾层夹具回归）。
-    """
     from pool_restore import _pull_token, http_json, http_blob, _layers_backward
     _host = GHCR_BASE.split("://", 1)[1]
     full = image if "://" in image or image.count("/") >= 2 else _host + "/" + OWNER + "/" + image
@@ -161,15 +112,11 @@ def _get_pools_man(image):
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-
 def _verify_ustar(path):
-    """F-81d：tar 最小校验（>=1KB 且 offset257=ustar），给解包失败一个清晰报错锚点。"""
     from pool_restore import _verify_tar as _vt  # 单一实现复用
     _vt(path, "待解包 mirror tar")
 
-
 def _materialize(dec_tar, dest, head):
-    """解压 mirror tar 到 dest（bare 仓库目录），临时目录+原子 rename；已存在则重建（幂等）。"""
     dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)
@@ -203,13 +150,8 @@ def _materialize(dec_tar, dest, head):
         print("  （未检测到 git，跳过 HEAD 校验）")
     return dest
 
-
-
-
-
-
+# df -Pk 直读可用空间（B17/T-035-03：门禁直读、失败降级 None）
 def _disk_free_kb(path):
-    """B17/P1-3：df -Pk 读取路径所在文件系统可用 KB；读取失败返回 None（预检降级跳过）。"""
     import subprocess
     try:
         out = subprocess.run(["df", "-Pk", str(path)], capture_output=True,
@@ -222,10 +164,7 @@ def _disk_free_kb(path):
         pass
     return None
 
-
 def disk_precheck(path, min_free_mb, what):
-    """B17/P1-3 + B20/R07：落位磁盘水位预检。不足抛 DiskError（→ rc=9）。
-    min_free_mb<=0 关闭；df 不可用时静默放行（预检是尽力而为，不阻塞离线环境）。"""
     if min_free_mb <= 0:
         return
     free_kb = _disk_free_kb(path)
@@ -239,11 +178,7 @@ def disk_precheck(path, min_free_mb, what):
             "（已落位仓 PoolState 命中自动续做）。退出码 rc=9。" %
             (what, free_kb / (1 << 20), min_free_mb / 1024.0))
 
-
 def bucket_name_of(ref):
-    """桶名归一（R09 回执键）：ghcr.io/o/manifests:tools → tools（桶名在 tag 位）。
-
-    与 orchestrator plan 的 image 键同构；空/异常输入回退 "pool"。"""
     ref = str(ref or "").strip()
     if not ref:
         return "pool"
@@ -254,7 +189,6 @@ def bucket_name_of(ref):
     if name.startswith("manifests-"):
         name = name[len("manifests-"):]
     return name or "pool"
-
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -350,12 +284,6 @@ def main(argv=None):
         return str(entry.get("origin") or entry.get("name") or "").strip()
 
     def _place_one(origin, entry):
-        """单仓落位到 <root>/<owner>/<repo>.git。
-
-        B10-1/P0：每个仓一个独立工作子目录 <work>/<sha1(origin)[:12]>/，
-        fetch_repo_tar 写死的 tail.tar/meta.tar/enc-layer.bin/plain-layer.bin/
-        dec-layer.tar/extracted/ 全在各自子目录内，互不干扰；用完只清自己的子目录。
-        """
         dest = Path(project_objects_path(root, origin))
         head = entry.get("head", "")
         digest = entry.get("digest") or head or "unknown"
@@ -515,7 +443,6 @@ def main(argv=None):
             raise SystemExit(1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
 
 if __name__ == "__main__":
     try:

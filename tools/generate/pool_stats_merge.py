@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
-"""pool_stats_merge.py — v2 方案 B：构建期采集体积 → config/data/pool-stats.json。
-
-输入：SIZE_OK <组> <字节> 行文件（bundle-build build-push 步骤逐桶采集）。
-逻辑：与仓库既有 pool-stats.json 合并（未重建桶沿用旧数据——缓存语义），
-每条记录 {repos?, size_bytes, size_mb, updated}；size_mb 保留 1 位小数。
-失败（缺输入/解析空）退出码 1——CI 红提示排查，不静默写空。
-"""
+"""pool_stats_merge.py — v2 方案 B：构建期采集体积 → config/data/pool-stats.json。"""
 import json
 import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-
 
 def merge(sizes_file, stats_path):
     lines = [l.strip() for l in Path(sizes_file).read_text(
@@ -72,7 +65,6 @@ def merge(sizes_file, stats_path):
                             sort_keys=True) + "\n", encoding="utf-8")
     print("POOL_STATS_OK %s：%d 桶（本次更新 %d）" % (p, len(stats), len(lines)))
     return 0
-
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:

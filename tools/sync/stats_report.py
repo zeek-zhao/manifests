@@ -1,20 +1,5 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""stats_report.py - TSK-20261128-010 D-7/D-8.
-
-Dynamically pull GitHub API repository metrics (stars/forks/pushed_at), write them into
-the new sheet "动态统计" in manifests.xlsx, and generate 3 native charts (openpyxl)
-(B21/R14：体积统计列与图表随 R08 口径退役):
-  1. 标签分类分布条形图   2. 平台分布饼图   3. public/private 饼图
-
-Table structure follows the repository convention: row 1 = header, row 2 = explanation row,
-row 3+ = data (131 rows all listed; metrics for non-github platforms left empty).
-This sheet is fully owned by this tool and rebuilt idempotently; --normalize does not touch it.
-
-Only github-platform rows call the GitHub API (gitee/gitlab/yoctoproject have no equivalent
-public metrics API, leave empty; see REF-20261128-006 §5). Token taken from GH_TOKEN /
-GITHUB_TOKEN; without a token, private repositories return 404 and metrics are left empty.
-"""
+"""stats_report.py - TSK-20261128-010 D-7/D-8."""
 from __future__ import annotations
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
@@ -66,16 +51,13 @@ HDR_FILL = PatternFill("solid", fgColor="37474F")
 DOCS_FILL = PatternFill("solid", fgColor="E3E9F0")
 BAND_FILL = PatternFill("solid", fgColor="D6DEE7")
 
-
 def _gh_headers(token: str) -> dict:
     h = {"Accept": "application/vnd.github+json", "User-Agent": "manifests-stats"}
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
 
-
 def fetch_metrics(names: list[str], token: str, sleep: float = 0.15) -> dict:
-    """Return {full_name_without_.git: {stars, forks, pushed_at}}; missing → absent."""
     out: dict = {}
     for full in names:
         url = f"https://api.github.com/repos/{full}"
@@ -92,7 +74,6 @@ def fetch_metrics(names: list[str], token: str, sleep: float = 0.15) -> dict:
             print(f"  [warn] {full}: {exc}")
         time.sleep(sleep)
     return out
-
 
 def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
     if SHEET in wb.sheetnames:
@@ -165,7 +146,7 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
     _add_charts(ws, len(labels), len(platforms))
     _auto_width(ws)
 
-
+# generate 3 native charts（bar/pie/line）至动态统计 sheet
 def _add_charts(ws, n_labels: int, n_plats: int) -> None:
     bar = BarChart()
     bar.type, bar.style, bar.title = "col", 10, "标签分类分布"
@@ -188,7 +169,6 @@ def _add_charts(ws, n_labels: int, n_plats: int) -> None:
     vis.height, vis.width = 8, 12
     ws.add_chart(vis, "M38")
 
-
 def _auto_width(ws) -> None:
     for col in range(1, len(HEADERS) + 1):
         best = 0
@@ -196,7 +176,6 @@ def _auto_width(ws) -> None:
             v = ws.cell(r, col).value or ""
             best = max(best, sum(2 if ord(ch) > 0x2E7F else 1 for ch in str(v)))
         ws.column_dimensions[openpyxl.utils.get_column_letter(col)].width = min(best + 2, 30)
-
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Dynamically pull GitHub repository metrics and generate statistics charts into the 动态统计 sheet")
@@ -219,7 +198,6 @@ def main() -> int:
     got = len(metrics)
     print(f"动态统计 sheet rebuilt: {len(repos)} rows, {got}/{len(gh_names)} github repos with metrics.")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

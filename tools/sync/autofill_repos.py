@@ -1,20 +1,4 @@
-#!/usr/bin/env python3
-"""autofill_repos.py - 新仓库自动填充（TSK-20261128-015 #4）
-
-对 manifests.xlsx repos 表 github 平台的行，扫描空字段并用 GitHub API 自动填充：
-  branch <- default_branch; platform <- github（空才补）;
-  description <- API description（空才补，自有行照 API、外部行同样可填）;
-  仓库属性 <- private/public。
-（B20/R15：仓库大小(MB)/language 列已退役，不再回填。）
-知识列（purpose/标签分类/note/groups_manual/linkfiles）**永不自动填写**，
-留人工/AI 辅助（当前无 LLM 凭证，规则推断不落盘）。
-
-用法：
-  python3 tools/autofill_repos.py [--repo owner/repo.git] [--dry-run]
-  （GitHub 认证取 GH_TOKEN / GITHUB_TOKEN；无 token 时依赖匿名限额并可能 403）
-
-原子性：仅更新存在且为空的单元格；任何写盘前打印全部拟议变更。
-"""
+"""autofill_repos.py - 新仓库自动填充（TSK-20261128-015 #4）"""
 from __future__ import annotations
 
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
@@ -47,10 +31,8 @@ DEFAULT_XLSX = Path(WORKBOOK)  # B21/R14：路径以 config.yaml 为权威源（
 DATA_START_ROW = 2   # B20/R15：字段说明已迁到独立 sheet，数据从第 2 行起
 API = "https://api.github.com/repos/{}"
 
-
 def _token() -> str:
     return cred_api_token()
-
 
 def _fetch(full_name: str, token: str) -> dict | None:
     req = urllib.request.Request(API.format(full_name))
@@ -64,7 +46,6 @@ def _fetch(full_name: str, token: str) -> dict | None:
     except Exception as exc:  # 404/403/网络
         print(f"  !! {full_name}: {exc}")
         return None
-
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -176,7 +157,6 @@ def main() -> int:
     wb.save(args.xlsx)
     print(f"已写 {len(actions)} 项 -> {args.xlsx}")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

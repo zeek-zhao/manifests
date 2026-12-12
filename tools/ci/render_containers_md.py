@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # TSK-20261210-009 D3：CONTAINERS.md 渲染（release-pool.yml stats 步）
 # 数据源：仓库快照 config/data/manifests-excel-snapshot.json（桶/仓/体积/加密唯一权威源）
 #       + ghcr tag 全集（pool_restore.py --list-tags 产物文件，验证发布状态）。

@@ -1,20 +1,4 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""B10/P0-4 + 硬性要求2/3：选组后自动生成可被 `repo init -u file://...` 使用的本地清单仓。
-
-产物布局（<landing>/manifest/）：
-  default.xml              —— 只 include 选中的组（按组名排序，幂等）
-  include/group-<g>.xml    —— 从 kit 内 manifests/include/ 复制所选组分片
-  remotes/remotes-local.xml —— 四个原名 remote（fetch 绝对路径占位，生成时注入）
-
-关键语义：
-- 追加组不重建：再次运行读已有 default.xml，对 include 做「并集」，仅追加新增组；
-  已存在的 group-<g>.xml 分片一个字节都不重写（mtime 不变）；include/ 已有文件不覆盖。
-- 分片来源优先级：kit_dir/manifests/include/ > 仓库 manifests/include/ > 快照动态生成。
-- 纯本地文件操作，零网络、零下载；return 结构化结果供 installer/CLI 打印与验收。
-
-红线：不生成 locked.xml；不写 remote="pool"；remote 只用 LOCAL_REMOTE_NAMES 四个原名。
-"""
+"""B10/P0-4 + 硬性要求2/3：选组后自动生成可被 `repo init -u file://...` 使用的本地清单仓。"""
 from __future__ import annotations
 
 import argparse
@@ -36,13 +20,10 @@ DEFAULT_REMOTE = REMOTE_NAMES[0]
 _GIT_IDENTITY = ["-c", "user.name=pool", "-c", "user.email=pool@local",
                  "-c", "commit.gpgsign=false"]
 
-
 class ManifestCommitError(RuntimeError):
-    """清单仓提交或 ls-remote 自检失败（B13/P0-1）；CLI 映射为 rc=8。"""
-
+    pass
 
 def _git(mdir: Path, args: list, check: bool = True) -> subprocess.CompletedProcess:
-    """在清单仓内执行带固定身份的 git 子命令。"""
     cmd = ["git", "-C", str(mdir)] + _GIT_IDENTITY + args
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if check and r.returncode != 0:
@@ -50,23 +31,17 @@ def _git(mdir: Path, args: list, check: bool = True) -> subprocess.CompletedProc
             " ".join(args), (r.stderr or r.stdout).strip()[:300]))
     return r
 
-
 def _atomic_write(path: Path, text: str) -> None:
-    """临时文件 + os.replace 原子替换，杜绝半写 default.xml/include（B13/P0-2）。"""
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(str(tmp), str(path))
 
-
 def _include_name(group: str) -> str:
     return "include/group-%s.xml" % group
 
-
 def _fetch_base(landing_root: str) -> str:
-    """绝对路径占位：<landing>/（PLN-20261210-001 顶层布局；仅离线模式用）。"""
     root = Path(str(landing_root)).expanduser().resolve()
     return "file://%s/" % root
-
 
 # N5：本地清单 remote 默认指向各平台 https 源（用户裁定：default.xml 默认 https，
 # 本地镜像目录通过 repo --reference 加速，不再写死本机 file:// 路径）。
@@ -77,17 +52,13 @@ REMOTE_FETCHES = {
     "yoctoproject_https": "https://git.yoctoproject.org/git/",
 }
 
-
 def _fetch_map(offline: bool = False, landing_root: str = "") -> dict:
-    """remote→fetch 映射；https 默认，offline=True 时回落本地池 file://（N5）。"""
     if not offline:
         return dict(REMOTE_FETCHES)
     base = _fetch_base(landing_root)
     return {n: base for n in REMOTE_NAMES}
 
-
 def read_existing_groups(default_xml: Path) -> list:
-    """读已有 default.xml 的 include 组名（追加并集用）；不存在/损坏 → []。"""
     if not default_xml.is_file():
         return []
     try:
@@ -98,9 +69,7 @@ def read_existing_groups(default_xml: Path) -> list:
     names = re.findall(r'<include\s+name="include/group-([^"]+)\.xml"\s*/?>', text)
     return sorted(set(names))
 
-
 def _render_default_xml(groups: list, fetch: str, fetch_map: dict = None) -> str:
-    """default.xml：四原名 remote 内联（N5：默认各平台 https，offline 时本地池）+ 只 include 选中组。"""
     fm = fetch_map or {n: fetch for n in REMOTE_NAMES}
     lines = [XML_DECL,
              "<!-- 本地清单仓（B10/N5）：repo init -u file://<landing>/manifest 可用；remote 默认 https 源，离线加速走 repo 加 reference=landing 参数 -->",
@@ -113,14 +82,7 @@ def _render_default_xml(groups: list, fetch: str, fetch_map: dict = None) -> str
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
 
-
 def _patch_revisions(xml_path: Path, heads: dict) -> int:
-    """F-81i：分片 project revision 用池真实 head 覆写（mirror-manifest.txt 权威）。
-
-    Excel 未配 branch 的仓（robot 三仓实锤）revision=refs/heads/main 与 bare 实际
-    分支不符→repo 检出失败「工作区缺 git 仓」；head 短 sha 与池 tar 精确对应，
-    fetch 全 refs 后必可检出。返回覆盖条数。
-    """
     text = xml_path.read_text(encoding="utf-8")
     n = 0
     for origin, head in heads.items():
@@ -135,7 +97,6 @@ def _patch_revisions(xml_path: Path, heads: dict) -> int:
         _atomic_write(xml_path, text)
     return n
 
-
 def _render_remotes_xml(fetch: str) -> str:
     lines = [XML_DECL,
              "<!-- 四个原名 remote（B10/P1-2）；fetch 绝对路径由生成时注入，非 remote=poll -->",
@@ -144,7 +105,6 @@ def _render_remotes_xml(fetch: str) -> str:
         lines.append('    <remote name="%s" fetch="%s" />' % (name, fetch))
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
-
 
 # B10-2/P0：platform → 四原名 remote（永远不用 image 名）；unknown 回退 github_https。
 _PLATFORM_REMOTE = {
@@ -155,21 +115,10 @@ _PLATFORM_REMOTE = {
     "yoctoproject": "yoctoproject_https",
 }
 
-
 def remote_for_platform(platform: str) -> str:
-    """B10-2/P0：按 platform 映射原名 remote，绝不返回 image 名（private/ai 等）。"""
     return _PLATFORM_REMOTE.get(str(platform or "").strip().lower(), DEFAULT_REMOTE)
 
-
 def _render_group_from_snapshot(group: str, snapshot: dict) -> str:
-    """kit/仓库无该组分片时，从快照动态生成 group-<g>.xml（快照=唯一人工源）。
-
-    B10-2/P0：project 必须同时带 path/name/remote（platform 原名）/
-    revision=refs/heads/<branch> / dest-branch=<branch>；remote 永不用 image 名。
-    B16/MS-3 多组去重：过滤维度=image==group（桶唯一键，与池构建/kit 分片同维度）。
-    旧口径 groups 列表含 group 会让多组仓（groups=[robot,zeek]）进多个分片，
-    default.xml 并集 include 即 repo duplicate project——分组重叠由此根除。
-    """
     projects = [r for r in snapshot.get("repositories", [])
                 if str(r.get("image") or "").strip() == group]
     lines = [XML_DECL, "<manifest>"]
@@ -191,9 +140,7 @@ def _render_group_from_snapshot(group: str, snapshot: dict) -> str:
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
 
-
 def _source_dirs(kit_dir: str = ""):
-    """分片来源搜索顺序：kit 内 manifests/include/ > 仓库 manifests/include/。"""
     dirs = []
     if kit_dir:
         dirs.append(Path(kit_dir) / "manifests" / "include")
@@ -201,18 +148,14 @@ def _source_dirs(kit_dir: str = ""):
     dirs.append(here.parent.parent / "manifests" / "include")  # <repo>/manifests/include
     return [d for d in dirs if d.is_dir()]
 
-
 def _project_names(xml_path: Path) -> set:
-    """解析分片中全部 project name（跨分片去重检测用）。"""
     try:
         text = xml_path.read_text(encoding="utf-8")
     except OSError:
         return set()
     return set(re.findall(r'<project\b[^>]*\bname="([^"]+)"', text))
 
-
 def _project_rows(xml_path: Path) -> list:
-    """B17/P0-5：解析分片的 (name, path, 整行) 三元组列表（只含 <project 行）。"""
     try:
         text = xml_path.read_text(encoding="utf-8")
     except OSError:
@@ -226,24 +169,11 @@ def _project_rows(xml_path: Path) -> list:
         rows.append((m.group(1), pm.group(1) if pm else "", line))
     return rows
 
-
 def _attr(line: str, key: str) -> str:
     m = re.search(r'\b%s="([^"]*)"' % key, line)
     return m.group(1) if m else ""
 
-
 def _dedup_union(inc: Path, union: list) -> dict:
-    """B17/P0-5 多组去重合并（取代旧「检测到重复即 raise」）：
-
-    - **首组拥有**：同一 project name 出现在多个组分片时，归属字母序最小的组；
-      其余分片物理剔除该 project 行（重写分片；确定性——同组集合重跑结果一致）。
-    - **groups 并集**：owner 行的 groups 属性 = 该 name 出现过的所有组 ∪ 原行 groups
-      （排序去重；其余属性原样保留）。
-    - **同名双 path 判数据错**：同 name 的 path 不一致（如 obsidian 历史双行）属
-      数据矛盾，静默去重会埋雷 → raise ValueError（Excel/快照修数）。
-    - 返回 {"rewritten": [分片相对名], "merged": [name, ...]}；历史脏分片首次
-      重写一次后即幂等（再跑无变化不重写）。
-    """
     occurrences = {}   # name -> [(group, path, line)]
     for g in union:
         for name, path, line in _project_rows(inc / ("group-%s.xml" % g)):
@@ -296,13 +226,7 @@ def _dedup_union(inc: Path, union: list) -> dict:
     merged = sorted(n for n, o in occurrences.items() if len(o) > 1)
     return {"rewritten": rewritten, "merged": merged}
 
-
 def _check_cross_group_dup(inc: Path, union: list) -> list:
-    """B16/MS-3：并集组分片间的 project name 重复检测（去重后的最终校验）。
-
-    B17/P0-5 后本函数只应返回空——非空说明 _dedup_union 未生效（内部缺陷），
-    照旧 raise 让问题停在清单生成期。
-    """
     seen = {}
     dups = []
     for g in union:
@@ -312,10 +236,7 @@ def _check_cross_group_dup(inc: Path, union: list) -> list:
             seen[name] = g
     return dups
 
-
 def _check_remotes(inc: Path, union: list) -> list:
-    """N5/用户裁定：分片 project 的 remote= 必须是四原名之一（private/esp 等非法
-    remote 是旧版清单残留的实锤问题），生成期直接拦截。返回违规列表。"""
     bad = []
     for g in union:
         f = inc / ("group-%s.xml" % g)
@@ -326,19 +247,8 @@ def _check_remotes(inc: Path, union: list) -> list:
                 bad.append("group-%s.xml remote=%s" % (g, m.group(1)))
     return bad
 
-
 def ensure_manifest_repo(landing_root: str, groups: list,
                          kit_dir: str = "", snapshot: dict = None) -> dict:
-    """生成/追加 <landing>/manifest/ 本地清单仓（幂等并集）。
-
-    返回：{"manifest_dir", "groups", "added", "reused", "created_files", "git_init",
-          "committed", "commit", "branch"}
-    - added：本次新 include 的组；reused：已在 default.xml 里、未重建的组。
-    - created_files：本次新建/重写的相对文件名列表（分片已存在时不入列）。
-    - git_init：是否本次执行了 git init（已存在 .git 则为 False）。
-    - committed：本次是否产生新 commit；commit：HEAD sha；branch：当前分支名（不写死 master/main）。
-    B13/P0-1：每次调用都保证 HEAD 有 commit（repo init 需要 ls-remote HEAD 非空）。
-    """
     root = Path(str(landing_root)).expanduser().resolve()
     mdir = root / "manifest"
     inc = mdir / "include"
@@ -496,7 +406,6 @@ def ensure_manifest_repo(landing_root: str, groups: list,
             "reused": reused, "created_files": created_files, "git_init": git_init,
             "committed": committed, "commit": commit_sha, "branch": branch}
 
-
 def _selftest() -> int:
     import tempfile
     with tempfile.TemporaryDirectory(prefix="mrepo-") as td:
@@ -538,7 +447,6 @@ def _selftest() -> int:
         assert _ncommit() == n1 + 1, "幂等重复运行 commit 数不应变化"
     return 0
 
-
 def main(argv=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     if argv and argv[0] == "--selftest":
@@ -560,7 +468,6 @@ def main(argv=None) -> int:
         return 8  # B13/P0-1：清单仓 commit/ls-remote 自检失败的独立错误码
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

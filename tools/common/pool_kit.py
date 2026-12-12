@@ -1,11 +1,5 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pool_kit —— 消费套件 README 生成器（mirror 流程主线）。
-
-单一事实源：consumer-kit.yml 在构建 kit 时调用 render_readme()，
-动态注入「可用镜像清单」（ghcr tags/list + pools-manifest 统计），
-保证 kit 内说明与 ghcr 实际产物一致。
-"""
+"""pool_kit —— 消费套件 README 生成器（mirror 流程主线）。"""
 # --- toolchain layering bootstrap: 分层后裸名 import 兼容（仓库内多目录 / kit 扁平双布局）---
 import sys as _bootstrap_sys
 from pathlib import Path as _BootstrapPath
@@ -62,10 +56,7 @@ A2  还原与拉取默认匿名、不需要 PAT；仅在回推代码或克隆远
 完整文档：manifests 仓库 docs/00-guide/GUIDE-restore-oneclick.md
 """
 
-
-
 def render_readme(groups, date_tag=""):
-    """groups: {组名: {"repos": N, "private": M}}；返回完整 README 文本。"""
     lines = ["  组镜像（%s）      仓库数   private" % pool_config.IMAGE_REPO,
              "  " + "-" * 58]
     for g in sorted(groups):
