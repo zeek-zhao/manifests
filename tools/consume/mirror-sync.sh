@@ -29,18 +29,18 @@ if [ "$JOIN" = 1 ]; then shift; ghcr_ref "$1" "$2"; exit 0; fi
 case "$1" in -h|--help) usage 0;; esac
 ROOT="$1"; shift; [ -d "$ROOT" ] || { echo "错误: mirror 根不存在: $ROOT" >&2; exit 2; }
 ROOT="$(cd "$ROOT" && pwd)"
-MODE="both"; GROUPS=""
+MODE="both"; SEL_GROUPS=""
 while [ $# -gt 0 ]; do case "$1" in
   --repos-only) MODE="repos";; --images-only) MODE="images";;
-  --groups) shift; GROUPS="${1:-}";;
+  --groups) shift; SEL_GROUPS="${1:-}";;
   --stats) shift; STATS_ARG="${1:-}";; *) echo "未知参数: $1" >&2; usage 2;; esac; shift; done
 
 # ---- 读 env（环境变量优先，env 文件兜底）----
 ENVF="$ROOT/pool-restore.env"
-[ -n "${GHCR_BASE:-}" ] || GHCR_BASE="$(grep -E '^GHCR_BASE=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
+[ -n "${GHCR_BASE:-}" ] || GHCR_BASE="$(grep -E '^GHCR_BASE=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '\"' | tr -d ' ')"
 GHCR_BASE="${GHCR_BASE:-ghcr.io}"
 GH_PAT="${GH_PAT:-$(grep -E '^GH_PAT=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"' | tr -d ' ')}"
-POOL_TAG="$(grep -E '^POOL_TAG=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
+POOL_TAG="$(grep -E '^POOL_TAG=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '\"' | tr -d ' ')"
 POOL_GROUPS="$(grep -E '^POOL_GROUPS=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
 REPORT="$ROOT/pool-sync-report.txt"; : > "$REPORT"
 RC=0
@@ -154,7 +154,7 @@ PYEOF
     for row in "${IMGS[@]}"; do
       img="${row%% *}"; ref="${row#* }"; ref="${ref#*://}"
       if [ -n "$POOL_TAG" ]; then ref="${ref%:*}:${img}-${POOL_TAG}"; fi
-      if [ -n "$GROUPS" ]; then keep=0; IFS=',' read -ra gs <<< "$GROUPS"; for g in "${gs[@]}"; do [ "$img" = "${g// /}" ] && keep=1; done; [ "$keep" = 1 ] || continue; fi
+      if [ -n "$SEL_GROUPS" ]; then keep=0; IFS=',' read -ra gs <<< "$SEL_GROUPS"; for g in "${gs[@]}"; do [ "$img" = "${g// /}" ] && keep=1; done; [ "$keep" = 1 ] || continue; fi
       ref="$(ghcr_ref "$GHCR_BASE" "$ref")"
       if command -v skopeo >/dev/null 2>&1; then
         dg="$(skopeo inspect --format '{{.Digest}}' "docker://$ref" 2>/dev/null)"

@@ -228,6 +228,7 @@ elif [ -n "$KEY_DIR_ARG" ]; then
 fi
 echo "== [2/5] 镜像源（编号菜单选择；回车=直连；结果写入 pool-restore.env 记忆）=="
 # ===F99F-MENU-BEGIN===（F-99f：菜单制选镜像源，不做连通性探测——直连连通但质量差时探测不可靠）
+LANDING_ROOT="${LANDING_ROOT:-}"  # BDD 抽块单独运行时兜底（set -u 防 unbound）
 # 候选清单在此维护（可自行增删；1=ghcr.io 直连为默认；POOL_PROXIES/代理列表文件条目自动追加其后）
 GHCR_MENU_CANDIDATES=(
   "ghcr.io:ghcr.io 直连（官方，默认）"
@@ -242,7 +243,7 @@ ghcr_menu() {  # $1=已有 pool-restore.env 路径（读 GHCR_BASE 记忆上次�
                # 菜单与提示 → stderr；stdout=所选 base（https://host）；非法输入重问一次后落默认
   local _all=("${GHCR_MENU_CANDIDATES[@]}") _p _mark _def=1 _tries=0 _sel _prev i c
   for c in "${MIRROR_CANDIDATES[@]:-}"; do [ -n "$c" ] && _all+=("$c"); done 2>/dev/null
-  _prev="$(_norm_base "$(grep -E '^GHCR_BASE=' "$1" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')")"
+  _prev="$(_norm_base "$(grep -E '^GHCR_BASE=' "$1" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '" ')")"
   if [ -n "$_prev" ]; then i=1; for c in "${_all[@]}"; do [ "$(_norm_base "${c%%:*}")" = "$_prev" ] && _def=$i && break; i=$((i+1)); done; fi
   i=1
   for c in "${_all[@]}"; do
@@ -268,10 +269,10 @@ ghcr_menu() {  # $1=已有 pool-restore.env 路径（读 GHCR_BASE 记忆上次�
 if [ -n "$MIRROR" ]; then
   GHCR_BASE="https://$(_norm_base "$MIRROR")"; echo "已用 --registry-base/--mirror 指定镜像源: $(_norm_base "$MIRROR")（跳过菜单）"
 elif [ "$ASSUME_YES" = 1 ] || [ "$LIST_ONLY" = 1 ]; then
-  _prev="$(_norm_base "$(grep -E '^GHCR_BASE=' "${MIRROR_ROOT_ABS:-/nonexistent}/pool-restore.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')")"
+  _prev="$(_norm_base "$(grep -E '^GHCR_BASE=' "${MIRROR_ROOT_ABS:-${LANDING_ROOT:-}}/pool-restore.env" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' | tr -d '" ')")"
   GHCR_BASE="${GHCR_BASE:-https://${_prev:-ghcr.io}}"; echo "非交互模式: 使用 $(_norm_base "$GHCR_BASE")（跳过菜单）"
 else
-  GHCR_BASE="$(ghcr_menu "${MIRROR_ROOT_ABS:-/nonexistent}/pool-restore.env")"
+  GHCR_BASE="$(ghcr_menu "${MIRROR_ROOT_ABS:-${LANDING_ROOT:-}}/pool-restore.env")"
 fi
 case "$GHCR_BASE" in https://*|http://*) : ;; *) GHCR_BASE="https://$GHCR_BASE" ;; esac  # F-99 防呆：主机头形式自动补 scheme
 export GHCR_BASE
@@ -856,6 +857,8 @@ MIRROR_ROOT="$MIRROR_ROOT_ABS"
 BRANCH="$_MBRANCH"
 GROUP_CSV="$GROUP_CSV"
 DEST="\${1:-./workspace}"
+_CHK_SRC="\${BASH_SOURCE[0]}"; case "\$_CHK_SRC" in /*) ;; *) _CHK_SRC="\$PWD/\$_CHK_SRC";; esac
+_DEST_ABS="\$DEST"; case "\$_DEST_ABS" in /*) ;; *) _DEST_ABS="\$PWD/\$_DEST_ABS";; esac
 source "\$MIRROR_ROOT/repo-env.sh"
 mkdir -p "\$DEST" && cd "\$DEST"
 # F-97 组名净化：pool-groups.txt 逐行取首个字段（cut -f1，兼容历史 TSV 行），
@@ -900,18 +903,18 @@ repo sync -j4
 # repo sync 的 detached HEAD 只是一次性钉 revision；切上分支后即可正常 git pull。
 # F-99f：checkout-branch.sh 查找序（用户真机踩到只在 pool-tools/ 有）：
 # ① checkout.sh 同目录 ② 同目录 pool-tools/ ③ kit 工具目录（生成期绝对路径）→ 都没有才提示并列出已查路径
-_CB_SELF="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+_CB_SELF="\$(dirname "\$_CHK_SRC")"
 _CB_LIST=("\$_CB_SELF/checkout-branch.sh" "\$_CB_SELF/pool-tools/checkout-branch.sh" "__KIT_TOOLS__/checkout-branch.sh")
 _CB=""
 for _c in "\${_CB_LIST[@]}"; do if [ -f "\$_c" ]; then _CB="\$_c"; break; fi; done
 if [ -n "\$_CB" ]; then
-  bash "\$_CB" "\$DEST" || echo "警告: checkout-branch 有仓未切上分支（明细见上），可单独重跑: bash \$_CB <工作区根>" >&2
+  _DEST_OK="\$_DEST_ABS" && bash "\$_CB" "\$_DEST_OK" || echo "警告: checkout-branch 有仓未切上分支（明细见上），可单独重跑: bash \$_CB <工作区根>" >&2
 else
   echo "提示: 未找到 checkout-branch.sh，已查: \${_CB_LIST[*]}（跳过自动切分支）；需要开发请手动运行 repo start 或: bash pool-tools/checkout-branch.sh <工作区根>" >&2
 fi
 echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https；已自动切默认分支）"
 CKEOF
-sed -i "s|__KIT_TOOLS__|$TOOLS_DIR|" "$MIRROR_ROOT_ABS/checkout.sh"; chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
+sed -i "s|__KIT_TOOLS__|$TOOLS_DIR|" "$MIRROR_ROOT_ABS/checkout.sh"; _INST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; cp -f "$_INST_DIR/checkout-branch.sh" "$MIRROR_ROOT_ABS/checkout-branch.sh" 2>/dev/null; chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then
   echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/ 加速"
 else
