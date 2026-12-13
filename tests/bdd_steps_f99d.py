@@ -76,7 +76,7 @@ def given_f99d_warn(ctx):
 
 @step("when", r"运行 mirror-sync 且 GIT_URL_PREFIX 留空（直连模式）")
 def when_f99d_empty(ctx):
-    r = _run_sync(ctx["f99d1"], ctx["f99d1_home"], {"GIT_URL_PREFIX": ""})
+    r = _run_sync(ctx["f99d1"], ctx["f99d1_home"], {"GIT_URL_PREFIX": ""})  # F-99e：变量已下线，传不传都应无影响
     ctx["f99d1_rep"] = (ctx["f99d1"] / "pool" / "pool-sync-report.txt").read_text(encoding="utf-8")
     ctx["f99d1_rc"] = r.returncode
 
@@ -89,19 +89,20 @@ def then_f99d_no_warn(ctx):
     assert ctx["f99d1_rc"] == 0, ctx["f99d1_rc"]
 
 
-@step("when", r"再设 GIT_URL_PREFIX 为 CF 前缀重跑（github 仓 origin 不带前缀）")
+@step("when", r"再设 GIT_URL_PREFIX 为 CF 前缀重跑（F-99e：该机制已下线应被忽略）")
 def when_f99d_pfx(ctx):
     r = _run_sync(ctx["f99d1"], ctx["f99d1_home"],
                   {"GIT_URL_PREFIX": "https://cf.example/https://github.com"})
     ctx["f99d1_rep"] = (ctx["f99d1"] / "pool" / "pool-sync-report.txt").read_text(encoding="utf-8")
 
 
-@step("then", r"github 源仓 WARN 而 gitee 源仓无 WARN（保留现 origin 仅 fetch）")
+@step("then", r"两仓 origin 保持真仓字面 URL 且无 WARN（前缀机制已下线）")
 def then_f99d_warn_split(ctx):
     rep = ctx["f99d1_rep"]
-    assert "WARN acme/h.git origin 前缀与 GIT_URL_PREFIX 不一致" in rep, rep
-    assert "WARN acme/g.git" not in rep, rep
-    assert "OK acme/g.git" in rep and "OK acme/h.git" in rep, rep  # 保留现 origin 仅 fetch
+    assert "WARN" not in rep, rep  # 前缀核对已删：设了也不看、不 WARN
+    assert "OK acme/g.git" in rep and "OK acme/h.git" in rep, rep
+    assert _git("config", "--get", "remote.origin.url", cwd=str(ctx["f99d1_g"])) == "https://gitee.com/acme/g.git"
+    assert _git("config", "--get", "remote.origin.url", cwd=str(ctx["f99d1_h"])) == "https://github.com/acme/h.git"
 
 
 # ---- SC-F99D-02：FAIL 真实 stderr + GH_PAT 注入（不落盘） ----
@@ -138,7 +139,7 @@ def then_f99d_stderr(ctx):
     assert ctx["f99d2_rc"] == 1, ctx["f99d2_rc"]
 
 
-@step("then", r"认证类错误才附 GH_PAT/GIT_URL_PREFIX hint（本地可达仓不受影响）")
+@step("then", r"认证类错误才附 GH_PAT/github-proxy hint（本地可达仓不受影响）")
 def and_f99d_hint_class(ctx):
     rep = ctx["f99d2_rep"]
     # bad.git 的 stderr 为域名解析失败（Could not resolve host → 认证/网络类）→ hint 出现一次
@@ -210,7 +211,7 @@ def then_f99d_stats_run(ctx):
 
 # ---- SC-F99D-04：checkout-branch.sh 一键转默认分支 ----
 
-@step("given", r"沙箱检出根含 detached 仓、已在分支仓与含 origin/HEAD 的仓")
+@step("given", r"沙箱检出根含 detached 仓、已在分支仓、含 origin/HEAD 的仓、dest\-branch 仓与无 origin 仓")
 def given_f99d_ckb(ctx):
     tmp = tempfile.mkdtemp(prefix="f99d4-")
     root = Path(tmp)
@@ -222,6 +223,9 @@ def given_f99d_ckb(ctx):
     _git("checkout", "-b", "dev", cwd=str(up))
     (up / "b.txt").write_text("2", encoding="utf-8")
     _git("add", ".", cwd=str(up)); _git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "2", cwd=str(up))
+    _git("checkout", "-b", "master", "main", cwd=str(up))
+    (up / "m.txt").write_text("m1", encoding="utf-8")
+    _git("add", ".", cwd=str(up)); _git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "m1", cwd=str(up))
     _git("checkout", "main", cwd=str(up))
     origin = root / "origin.git"; _git("clone", "--mirror", str(up), str(origin))
     # d1：repo sync 形态 detached HEAD
@@ -242,8 +246,18 @@ def given_f99d_ckb(ctx):
     _git("clone", "--no-checkout", str(origin), str(d4))
     _git("-C", str(d4), "checkout", "--detach", "HEAD")
     _git("-C", str(d4), "remote", "remove", "origin")
+    # d5：manifest dest-branch=master（经 include 递归）优先于 origin/HEAD(→main)
+    d5 = root / "projects" / "d5"; d5.mkdir(parents=True)
+    _git("clone", "--no-checkout", str(origin), str(d5))
+    _git("-C", str(d5), "checkout", "--detach", "HEAD")
+    mr = root / "projects" / ".repo" / "manifests"; mr.mkdir(parents=True)
+    (mr / "default.xml").write_text(
+        '<manifest><include name="inc.xml"/>\n'
+        '  <project name="d1" path="d1" dest-branch="dev"/>\n</manifest>\n', encoding="utf-8")
+    (mr / "inc.xml").write_text(
+        '<manifest><project name="d5" path="d5" dest-branch="master"/></manifest>\n', encoding="utf-8")
     ctx["f99d4"] = root
-    ctx["f99d4_dirs"] = {"d1": d1, "d2": d2, "d3": d3, "d4": d4}
+    ctx["f99d4_dirs"] = {"d1": d1, "d2": d2, "d3": d3, "d4": d4, "d5": d5}
 
 
 @step("when", r"运行 checkout-branch\.sh")
@@ -257,11 +271,20 @@ def when_f99d_ckb(ctx):
 @step("then", r"detached 仓转到默认分支并 track origin（git pull 可用）")
 def then_f99d_ckb_ok(ctx):
     d = ctx["f99d4_dirs"]
-    assert _git("symbolic-ref", "--short", "HEAD", cwd=str(d["d1"])) == "main"
+    assert _git("symbolic-ref", "--short", "HEAD", cwd=str(d["d1"])) == "dev"  # default.xml dest-branch 优先
     assert _git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=str(d["d1"])).startswith("origin/")
-    assert _git("symbolic-ref", "--short", "HEAD", cwd=str(d["d3"])) == "main"  # 回退候选序
+    assert _git("symbolic-ref", "--short", "HEAD", cwd=str(d["d3"])) == "main"  # 无 dest-branch → origin/HEAD 回退候选序
     assert "OK d1" in ctx["f99d4_out"], ctx["f99d4_out"]
     assert "OK d2（已在分支 keep-branch" in ctx["f99d4_out"], ctx["f99d4_out"]  # 已在分支不动
+    assert "ahead=" in ctx["f99d4_out"] and "behind=" in ctx["f99d4_out"], ctx["f99d4_out"]  # 逐仓 ahead/behind，不出空值
+
+
+@step("then", r"dest\-branch 清单优先于 origin/HEAD（include 递归生效）")
+def then_f99d_dest_branch(ctx):
+    d = ctx["f99d4_dirs"]
+    assert _git("symbolic-ref", "--short", "HEAD", cwd=str(d["d5"])) == "master", ctx["f99d4_out"]
+    # origin/HEAD 指向 main，而 dest-branch=master 胜出 → 优先级正确
+    assert "detached → master" in ctx["f99d4_out"], ctx["f99d4_out"]
 
 
 @step("then", r"无远端引用仓 FAIL 不影响其余（整体 exit 1）")

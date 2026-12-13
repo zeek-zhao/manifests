@@ -47,3 +47,4 @@
 | v1.1 | 2026-12-12 | F-99b：SKIP 改 XML 映射兜底 + FAIL 附 GIT_URL_PREFIX hint + GUIDE §6.1/README 更新姿势与排障（见 LOG-20261212-006） |
 | v1.2 | 2026-12-13 | F-99c：落位写死 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写；mirror-sync 不改（见 LOG-20261213-001） |
 | v1.3 | 2026-12-13 | F-99d：WARN 静音（仅 github 前缀冲突）+ FAIL 真实 stderr + GH_PAT 注入（私有仓，不落盘）+ pool-stats.json 落位/--stats + checkout-branch.sh 入 kit；根因：manifests.git 私有仓匿名 fetch 认证失败（见 LOG-20261213-002） |
+| v1.4 | 2026-12-13 | F-99e：GIT_URL_PREFIX 机制整体下线（避免与 insteadOf 双前缀并存）；新增 tools/consume/github-proxy-config.sh（set/unset/status，5 域全局 insteadOf，key 掩码不落盘）；checkout.sh sync 后自动切分支（dest-branch→origin/HEAD→main/master，逐仓 ahead/behind）；mirror-sync 裸镜像报告去 ahead；真机 E2E + 事故恢复记录（见 LOG-20261213-003） |

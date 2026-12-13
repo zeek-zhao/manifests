@@ -100,7 +100,7 @@ python3 tools/build/pool_build.py --group <g>                    # fetch→build
 - `docs/90-archive/` 冻结历史文档（含旧 GUIDE，带三处版本一致性门禁）；任务书在 `docs/10-task/`，操作日志在 `docs/40-log/`。
 - 行为验收：`cd tests && python3 -m unittest test_bdd_features`（259 场景）；静态门禁见 `.github/workflows/checks.yml`。
 
-## 6. mirror 本地增量同步与前缀开关（F-99）
+## 6. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）
 
 落位根不是一次性产物：`tools/consume/mirror-sync.sh` 提供日常增量同步与镜像层校验（kit 内随包分发）：
 
@@ -112,12 +112,16 @@ bash mirror-sync.sh ~/mirror --groups ai,esp # 仅校验指定组
 bash mirror-sync.sh ~/mirror --stats <pool-stats.json>  # 显式指定登记表（缺省在 mirror 根 / pool-tools/ 下找）
 ```
 
-受限网络两个开关（写在 `pool-restore.env`，环境变量同名优先；默认值与直连行为逐字节一致）：
+受限网络配置（默认值与直连行为一致；GitHub 代理统一走全局 git insteadOf，F-99e 起 git URL 永不改写）：
 
 ```bash
-GIT_URL_PREFIX=   # 留空=直连 github（默认）；CF 反代填完整前缀，拼在原 URL 前：
-                  #   https://cloudflare-github-proxy.<账户>.workers.dev/https://github.com
-                  # 生效方式：repo-env.sh 用 insteadOf 把 https://github.com/ 整体重写为 <prefix>https://github.com/（owner/repo 不变）
+# GitHub 代理（替代已下线的 GIT_URL_PREFIX）：写 5 条全局 insteadOf（gh/api/raw gist/raw codeload 五域）
+bash github-proxy-config.sh set <代理主机> <代理key>   # 也可用 GITHUB_PROXY_HOST/GITHUB_PROXY_KEY 环境变量传参
+bash github-proxy-config.sh status                    # 查看生效条目（key 掩码显示，明文不回显、不落盘）
+bash github-proxy-config.sh unset                     # 撤销本脚本写入的全部条目（不碰用户自己的 insteadOf）
+# 原理：git 传输时自动把 https://github.com/ 等重写为 <代理主机>/gh/<key>/https://github.com/，
+# 仓库 URL、checkout.sh、镜像配置一律不感知；旧 pool-restore.env 残留 GIT_URL_PREFIX 字段会被忽略不报错。
+
 GHCR_BASE=ghcr.io # registry 主机头，默认 ghcr.io；南大镜像填 ghcr.nju.edu.cn（只替换主机头，owner/repo 不变）；
                   # restore-run.sh 经 --mirror 透传给镜像拉取
 GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：github 源仓 fetch 时以
@@ -125,15 +129,25 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
                   # config、不落盘；仅 github 源参与注入，gitee 等镜像源不受影响
 ```
 
-### 6.1 更新代码的正确姿势（repo sync 语义，F-99b/F-99d）
+### 6.1 更新代码与分支姿势（repo sync 即分支，F-99b/F-99e）
 
-- **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision。落位仓保持 detached HEAD 是 manifest 钉版本的设计使然，不是异常（即使 manifest revision 写的是分支名，repo sync 也会 detach）。
-- **一键转分支** = repo sync 之后跑 `bash checkout-branch.sh <检出根>`：逐仓 `git checkout -B <远端默认分支> --track origin/<同名>`（默认分支经 origin/HEAD 符号引用解析，取不到回退 main/master），之后 `git pull` 直接可用；逐仓报告 OK/FAIL，失败仓不影响其余。
-- **开发** = `checkout-branch.sh` 转到默认分支后正常 `git pull`；或 `repo start <branch> [--all]` 建工作分支。
-- **排障**：mirror-sync FAIL 行带真实 fetch stderr 摘要，按报错处理——认证/超时类（私有仓缺认证）在 `pool-restore.env` 设 `GH_PAT`，直连超时设 `GIT_URL_PREFIX=CF 反代前缀` 后重跑；镜像源同理换 `GHCR_BASE`。
+- **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision，**sync 成功后 checkout.sh 自动调用 checkout-branch.sh** 把各仓切上远端默认分支，无需手动二次调用（脚本找不到 checkout-branch.sh 时会提示手动执行）。
+- **默认分支解析序**（逐仓）：manifest XML（`.repo/manifests/*.xml`，含 include 递归）里该 project 的 `dest-branch` 优先 → `origin/HEAD` 符号引用 → 回退 `main`/`master`。
+- **切分支后逐仓报 ahead/behind**（`git rev-list --count <remote>/<分支>..HEAD`）：已上分支的仓同样报告；detached/异常仓显式标注原因（remote 引用缺失/空仓），不出空值；`checkout-branch.sh <检出根>` 也可独立手动重跑。
+- **开发** = sync 自动上分支后直接 `git pull`；或 `repo start <branch> [--all]` 建工作分支。detached HEAD 只是 repo sync 的中间态，正常流程下不会停留在 detached。
+- **排障**：mirror-sync FAIL 行带真实 fetch stderr 摘要，按报错处理——认证类（私有仓缺认证）在 `pool-restore.env` 设 `GH_PAT`；网络受限先 `bash github-proxy-config.sh set <主机> <key>`（全局 insteadOf，五域代理）后重跑；镜像源同理换 `GHCR_BASE`。
 - origin 缺失的落位仓（bundle/本地种子形态）由 `manifests/default.xml`（含 include 递归）的 project name→url 映射兜底注入 origin；XML 也没有的仓报 SKIP 并附原因。
 - 落位裸仓自带 origin（F-99c）：落位时把本次同步实际使用的真源 URL 写成 origin（gitee 双源仓 origin 为 gitee URL），mirror-sync 直接用；存量无 origin 仓再跑落位会被补写。
 - `pool-stats.json` 随落位复制进 mirror 根（F-99d），`--images-only` 镜像层校验开箱可用；登记表不在候选位置时用 `--stats <路径>` 显式指定。
+
+**工作区 vs 裸镜像对照**：
+
+| | 工作区（checkout.sh 产物） | 裸镜像（落位/mirror-sync 对象） |
+|---|---|---|
+| HEAD 形态 | 默认分支（sync 后自动切上） | 无 HEAD（bare） |
+| 用途 | 日常开发/构建，git pull 直接可用 | 增量同步源、离线 seed（bundle/repo --reference） |
+| 更新方式 | mirror-sync 后重跑 checkout.sh（钉新 revision），或仓内 git pull | mirror-sync.sh（fetch 只增不减） |
+| ahead/behind | checkout-branch 逐仓报告 | 不适用（bare 无工作分支概念，报告只看 OK/FAIL/digest） |
 
 ## 变更记录
 
@@ -144,3 +158,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
 | v1.3 | 2026-12-13 | F-99c：§6.1 落位裸仓自带 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写说明 |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
+| v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |

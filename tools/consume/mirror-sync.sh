@@ -4,9 +4,8 @@
 #   --repos-only  只同步 git 裸镜像（fetch --prune origin，只增不减）
 #   --stats <路径> 显式指定 pool-stats.json（镜像层校验登记表；缺省在 mirror 根 / pool-tools/ 下找）
 #   --images-only 只校验镜像层（skopeo/docker，digest 记录到 pool-sync-report.txt）
-#   无参 = both。GIT_URL_PREFIX/GHCR_BASE 从环境或 <mirror根>/pool-restore.env 读，缺省：空 / ghcr.io
-# 自检: bash mirror-sync.sh --join git <prefix> <url>   # 打印拼接后的 git URL
-#       bash mirror-sync.sh --auth-check <GH_PAT>       # 认证头组装自检（不落盘）
+#   无参 = both。GHCR_BASE/GH_PAT 从环境或 <mirror根>/pool-restore.env 读，缺省：ghcr.io / 空
+# 自检: bash mirror-sync.sh --auth-check <GH_PAT>       # 认证头组装自检（不落盘）
 #       bash mirror-sync.sh --join ghcr <base> <image_ref>  # 打印主机替换后的镜像 ref
 set -uo pipefail
 
@@ -20,22 +19,11 @@ if [ "$AUTHCHK" = 1 ]; then
   else echo "auth-header-bad" >&2; exit 1; fi
 fi
 
-# ---- F-99 prefix_join：GIT_URL_PREFIX 拼接（防呆：尾斜杠 / CF 全 URL / 纯主机头 / 绝对路径）----
-prefix_join() { local p="$1" u="$2"
-  [ -z "$p" ] && { printf '%s' "$u"; return 0; }
-  p="${p%/}"
-  case "$p" in
-    *https://github.com)  printf '%s/%s' "$p" "${u#https://github.com/}" ;;   # CF 反代：拼原 URL 去头
-    /http*|/[A-Za-z0-9_./-]*) printf '%s/%s' "$p" "${u#https://github.com/}" ;; # 本地路径前缀（测试）
-    *://*)                printf '%s/%s' "$p" "$u" ;;                          # 站点前缀：拼完整原 URL
-    *)                    printf 'https://%s/%s' "$p" "$u" ;;                  # 纯主机头
-  esac
-}
 # ---- GHCR 主机替换：image_ref 的主机头换为 GHCR_BASE（默认 ghcr.io）----
+# 注：git URL 永不改写——代理/直连统一由 git 全局 insteadOf（github-proxy-config.sh）处理。
 ghcr_ref() { local b="${1:-ghcr.io}" r="$2"; b="${b#https://}"; b="${b#http://}"; b="${b%/}"
   printf '%s/%s' "$b" "${r#*ghcr.io/}"; }
-if [ "$JOIN" = 1 ]; then _jm="$1"; shift
-  if [ "$_jm" = git ]; then prefix_join "$1" "$2"; else ghcr_ref "$1" "$2"; fi; exit 0; fi
+if [ "$JOIN" = 1 ]; then shift; ghcr_ref "$1" "$2"; exit 0; fi
 
 [ $# -ge 1 ] || usage 2
 case "$1" in -h|--help) usage 0;; esac
@@ -49,7 +37,6 @@ while [ $# -gt 0 ]; do case "$1" in
 
 # ---- 读 env（环境变量优先，env 文件兜底）----
 ENVF="$ROOT/pool-restore.env"
-[ -n "${GIT_URL_PREFIX:-}" ] || GIT_URL_PREFIX="$(grep -E '^GIT_URL_PREFIX=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
 [ -n "${GHCR_BASE:-}" ] || GHCR_BASE="$(grep -E '^GHCR_BASE=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
 GHCR_BASE="${GHCR_BASE:-ghcr.io}"
 GH_PAT="${GH_PAT:-$(grep -E '^GH_PAT=' "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"' | tr -d ' ')}"
@@ -95,7 +82,7 @@ fi
 
 # ================= repos：git 裸镜像增量同步（只增不减） =================
 if [ "$MODE" != "images" ]; then
-  echo "== mirror-sync repos：根=$ROOT prefix=${GIT_URL_PREFIX:-<空>} =="
+  echo "== mirror-sync repos：根=$ROOT（git URL 不改写，代理走全局 insteadOf）=="
   OK=0; FAIL=0; NET_HINT=0
   mapfile -t REPOS < <(find "$ROOT" -type d -name '*.git' 2>/dev/null | sort)
   for r in "${REPOS[@]}"; do
@@ -103,8 +90,8 @@ if [ "$MODE" != "images" ]; then
     url="$(git -C "$r" config --get remote.origin.url 2>/dev/null || true)"
     if [ -z "$url" ]; then
       case "$r" in
-        *manifests.git) target="$(prefix_join "$GIT_URL_PREFIX" "https://github.com/${POOL_OWNER:-zeek-zhao}/manifests.git")";;
-        */projects/*) rel="${r#*/projects/}"; rel="${rel%.git}"; target="$(prefix_join "$GIT_URL_PREFIX" "https://github.com/${rel}.git")";;
+        *manifests.git) target="https://github.com/${POOL_OWNER:-zeek-zhao}/manifests.git";;
+        */projects/*) rel="${r#*/projects/}"; rel="${rel%.git}"; target="https://github.com/${rel}.git";;
         *)
           # F-99b：bundle/本地种子落位常无 origin——按落位相对路径/仓名查 manifest XML 映射兜底
           rel="${name%.git}"
@@ -112,7 +99,7 @@ if [ "$MODE" != "images" ]; then
           if [ -n "$xu" ]; then
             case "$xu" in *.git) ;; *) xu="$xu.git";; esac
             case "$xu" in https://*|http://*|/*) ;; *) xu="https://github.com/$xu";; esac
-            target="$(prefix_join "$GIT_URL_PREFIX" "$xu")"
+            target="$xu"
           elif [ -d "$XML_DIR" ]; then
             echo "SKIP $name（xml 无此 project）" | tee -a "$REPORT"; continue
           else
@@ -120,19 +107,14 @@ if [ "$MODE" != "images" ]; then
           fi;;
       esac
       if git -C "$r" remote add origin "$target" 2>/dev/null; then url="$target"; else echo "FAIL $name（origin 写入失败）" | tee -a "$REPORT"; FAIL=$((FAIL+1)); RC=1; continue; fi
-    else
-      # F-99d：仅 github 源参与前缀核对（gitee 等镜像源不适用 github 前缀，不 WARN）
-      if [ -n "$GIT_URL_PREFIX" ] && [[ "$url" == *github.com* ]] && [[ "$url" != "$GIT_URL_PREFIX"* ]]; then echo "WARN $name origin 前缀与 GIT_URL_PREFIX 不一致（保留现 origin，仅 fetch）" | tee -a "$REPORT"; fi
     fi
-    ahead=""
     AUTHARGS=()
     case "$url" in *github.com*) [ -n "$GH_PAT" ] && { _b64="$(printf 'x-access-token:%s' "$GH_PAT" | base64 | tr -d '\n')"; AUTHARGS=(-c "http.extraHeader=Authorization: Basic $_b64"); };; esac
     TMPERR="$(mktemp)"
     if git -C "$r" ${AUTHARGS[@]+"${AUTHARGS[@]}"} fetch --prune origin >/dev/null 2>"$TMPERR"; then
       rm -f "$TMPERR"
-      def="$(git -C "$r" symbolic-ref --short HEAD 2>/dev/null || git -C "$r" for-each-ref --format='%(refname:short)' 'refs/heads/*' | head -1)"
-      [ -n "$def" ] && ahead="$(git -C "$r" rev-list --count "refs/remotes/origin/${def#refs/heads/}..refs/heads/$def" 2>/dev/null || echo '?')"
-      echo "OK $name${ahead:+（ahead $ahead）}" | tee -a "$REPORT"; OK=$((OK+1))
+      # 裸镜像无工作区/分支概念，不报 ahead，只报 OK/digest
+      echo "OK $name" | tee -a "$REPORT"; OK=$((OK+1))
     else
       # F-99d：FAIL 行带真实 stderr 摘要；hint 仅在认证/超时类错误时提示
       err_head="$(head -n 2 "$TMPERR" | tr '\n' ' ' | cut -c1-200)"
@@ -140,7 +122,7 @@ if [ "$MODE" != "images" ]; then
       rm -f "$TMPERR"
       hint=""
       case "$err_head" in
-        *uthenticat*|*uthoriz*|*403*|*timed\ out*|*timeout*|*ould\ not\ resolve*) [ "$NET_HINT" = 0 ] && { hint=" hint: 认证/网络类错误——私有仓可设 GH_PAT（pool-restore.env），直连超时可设 GIT_URL_PREFIX=CF 反代后重跑"; NET_HINT=1; };;
+        *uthenticat*|*uthoriz*|*403*|*timed\ out*|*timeout*|*ould\ not\ resolve*) [ "$NET_HINT" = 0 ] && { hint=" hint: 认证/网络类错误——私有仓可设 GH_PAT（pool-restore.env），代理网络可用 github-proxy-config.sh set 配置 insteadOf 后重跑"; NET_HINT=1; };;
       esac
       echo "FAIL $name（fetch 失败：${err_head:-原因未知}；本地引用未动）$hint" | tee -a "$REPORT"; FAIL=$((FAIL+1)); RC=1
     fi

@@ -100,8 +100,9 @@ POOL_LANDING="$MIRROR_ROOT_ABS"
 POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
 POOL_GHCR_BASE="${GHCR_BASE:-}"     # 留空=自动探测直连/代理；镜像站代理填 https://<host>（须代理 ghcr 包 API）
 POOL_JOBS="$JOBS"
-GIT_URL_PREFIX="${GIT_URL_PREFIX:-}"  # F-99 git 前缀开关：留空=直连 github；可选 CF 反代 https://cloudflare-github-proxy.zeek-zhao.workers.dev/https://github.com（拼完整原 URL）
 GHCR_BASE="${GHCR_BASE:-ghcr.io}"     # F-99 registry 主机头：默认 ghcr.io；可选 ghcr.nju.edu.cn（南大镜像，替换主机头）
+# F-99e：旧版 GIT URL 前缀开关已下线（代理统一走 github-proxy-config.sh 配置全局 insteadOf）；
+# 旧 env 文件若残留该前缀字段，本脚本不读取、不报错。
 ENVEOF
 }
 _pick_code_dir() {
@@ -791,20 +792,9 @@ if [ -n "\${GH_TOKEN:-}" ]; then
   export GIT_CONFIG_KEY_1="url.https://x-access-token:\${GH_TOKEN}@github.com/.insteadOf"
   export GIT_CONFIG_VALUE_1="git@github.com:"
 fi
-# F-99 GIT_URL_PREFIX：非空时把 https://github.com/ 全部重写为 <prefix>https://github.com/（默认空=行为与旧版逐字节一致）
-if [ -z "\${GIT_URL_PREFIX:-}" ]; then
-  _envf="\$(dirname "\${BASH_SOURCE[0]}")/pool-restore.env"
-  if [ -f "\$_envf" ]; then
-    _pfx="\$(grep -E '^GIT_URL_PREFIX=' "\$_envf" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\"')"
-    if [ -n "\$_pfx" ]; then GIT_URL_PREFIX="\$_pfx"; fi
-  fi
-fi
-if [ -n "\${GIT_URL_PREFIX:-}" ]; then
-  _n="\${GIT_CONFIG_COUNT:-0}"
-  export GIT_CONFIG_KEY_\$_n="url.\${GIT_URL_PREFIX}https://github.com/.insteadOf"
-  export GIT_CONFIG_VALUE_\$_n="https://github.com/"
-  export GIT_CONFIG_COUNT=\$((_n+1))
-fi
+# F-99e：git URL 前缀重写已下线——github 代理统一用全局 insteadOf：
+#   bash pool-tools/github-proxy-config.sh set <host> <key>   （或 unset/status）
+# 代理/直连均不改写任何仓库 URL；本脚本仅保留 GH_TOKEN 认证注入。
 return 0 2>/dev/null || true
 ENVEOF
 cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
@@ -848,7 +838,7 @@ if [ \${#_SYNC_GROUPS[@]} -eq 0 ]; then
 fi
 GROUP_ARG="\$(IFS=,; echo "\${_SYNC_GROUPS[*]}")"
 # F-97 清单源：本地 manifests.git 镜像优先（离线/直连不稳定可用），缺失回退 https 真仓
-MURL="\${GIT_URL_PREFIX:-}https://github.com/zeek-zhao/manifests.git"
+MURL="https://github.com/zeek-zhao/manifests.git"
 if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
   MURL="\$MIRROR_ROOT/manifests.git"
   echo "清单源: 本地镜像 manifests.git（F-97；GitHub 直连不稳定兜底）"
@@ -859,7 +849,15 @@ echo "同步分组: \$GROUP_ARG（组清单: \$GF，累积并集只增不减）"
 repo init -u "\$MURL" -b "\$BRANCH" \
   -m "manifests/default.xml" -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle
 repo sync -j4
-echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https）"
+# F-99e：sync 后自动把各仓切到默认分支（dest-branch → origin/HEAD → master/main），
+# repo sync 的 detached HEAD 只是一次性钉 revision；切上分支后即可正常 git pull。
+_CB="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)/checkout-branch.sh"
+if [ -f "\$_CB" ]; then
+  bash "\$_CB" "\$DEST" || echo "警告: checkout-branch 有仓未切上分支（明细见上），可单独重跑: bash \$_CB <工作区根>" >&2
+else
+  echo "提示: 未找到 checkout-branch.sh（跳过自动切分支）；需要开发请手动运行 repo start 或 checkout-branch.sh" >&2
+fi
+echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https；已自动切默认分支）"
 CKEOF
 chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then

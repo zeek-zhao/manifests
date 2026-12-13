@@ -35,11 +35,13 @@ HEADER = """manifests 离线消费套件（plan → apply → verify 一键还�
   bash $HOME/mirror/checkout.sh <目标目录>
   # 日常增量同步（F-99）：git 裸镜像 fetch 只增不减 + 镜像层可达校验
   bash mirror-sync.sh $HOME/mirror            # --repos-only / --images-only 可选
-  # 更新代码（F-99b）：mirror-sync 后重跑 checkout.sh——repo sync 按 manifest 钉的新 revision
-  # 挪动工作区，落位仓保持 detached HEAD（设计使然，即使 revision 是分支名 repo 也会 detach）；
-  # 一键转分支（F-99d）：bash checkout-branch.sh <检出根>（repo sync 后跑，逐仓
-  # checkout -B <默认分支> --track origin/<同名>），之后 git pull 直接可用；
+  # 更新代码（F-99b/e）：mirror-sync 后重跑 checkout.sh——repo sync 按 manifest 钉的新
+  # revision 挪动工作区，sync 完成自动切到默认分支（dest-branch → origin/HEAD →
+  # main/master，逐仓报 ahead/behind），之后 git pull 直接可用；
   # 开发也可 repo start <branch> [--all] 建分支后正常 git pull。
+  # GitHub 代理（F-99e，替代 GIT_URL_PREFIX）：受限网络时
+  #   bash github-proxy-config.sh set <代理主机> <代理key>   # 写全局 insteadOf（5 域）
+  #   bash github-proxy-config.sh status / unset            # 查看（key 掩码）/ 撤销
   # 等价手工：repo init -u https://github.com/zeek-zhao/manifests.git -b main \
   #   -m manifests/default.xml -g <组列表> --reference=$HOME/mirror/ --no-clone-bundle && repo sync -j4
 
@@ -51,7 +53,8 @@ A2  还原与拉取默认匿名、不需要 PAT；私有仓（如 manifests.git�
     在 pool-restore.env 设 GH_PAT=<token>（仅 fetch 时临时注入，不写裸仓 config 不落盘）。
 Q3  mirror-sync 某仓 FAIL？
 A3  FAIL 行带真实 fetch stderr 摘要，按报错处理：认证/超时类设 GH_PAT（私有仓）或
-    GIT_URL_PREFIX=CF 反代前缀（直连超时）后重跑；镜像源同理设 GHCR_BASE=ghcr.nju.edu.cn。
+    bash github-proxy-config.sh set <代理主机> <代理key>（写全局 insteadOf 走代理）后
+    重跑；镜像源同理设 GHCR_BASE=ghcr.nju.edu.cn。
     origin 缺失的落位仓由 manifests XML 映射兜底注入；登记表不在候选位置时 --stats 显式指定。
 
 完整文档：manifests 仓库 docs/00-guide/GUIDE-main.md

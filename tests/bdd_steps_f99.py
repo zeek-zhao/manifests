@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""F-99 BDD 步骤：mirror-sync.sh 增量同步 + GIT_URL_PREFIX/GHCR_BASE 前缀开关。
+"""F-99 BDD 步骤：mirror-sync.sh 增量同步 + GHCR_BASE 镜像源开关。
 
-离线沙箱自证：真 git 裸仓 fetch 只增不减；--join 自检模式逐字校验拼接；
-installer 模板/checkout.sh 断言改指向不删校验。
+F-99e 起 GIT_URL_PREFIX 机制下线：git URL 永不改写，代理/直连统一由
+github-proxy-config.sh 写全局 insteadOf；离线沙箱自证：真 git 裸仓
+fetch 只增不减；--join ghcr 自检逐字校验；installer 模板断言改指向不删校验。
 """
 import os
 import subprocess
@@ -39,8 +40,8 @@ def given_f99_sandbox(ctx):
     repo = pool / "acme" / "a.git"
     repo.mkdir(parents=True)
     _git("clone", "--mirror", str(origin), str(repo))
-    # origin 落成 GIT_URL_PREFIX 化字面 URL（真实还原 installer 注入形态；fetch 由 insteadOf 重写可达）
-    _git("remote", "set-url", "origin", "https://f99-cf.local/https://github.com/acme/a.git", cwd=str(repo))
+    # origin 保持真仓字面 URL（F-99e：git URL 永不改写；fetch 由全局 insteadOf 重写可达）
+    _git("remote", "set-url", "origin", "https://github.com/acme/a.git", cwd=str(repo))
     # 坏 origin 仓（fetch 必败）
     bad = pool / "acme" / "bad.git"
     bad.mkdir(parents=True)
@@ -53,17 +54,12 @@ def given_f99_sandbox(ctx):
     _git("push", "-q", "origin", "new-feat", cwd=str(up))
     ctx["f99_repo"] = repo
     ctx["f99_root"] = root
-    # 伪 CF 反代前缀（合法 https URL，origin 以它为字面值；fetch 时由 insteadOf 重写到本机 bare 仓）
-    ctx["f99_prefix"] = PFX = "https://f99-cf.local/https://github.com"
 
 
-@step("when", r"运行 mirror-sync\.sh --repos-only（GIT_URL_PREFIX 注入 \+ insteadOf 重写）")
+@step("when", r"运行 mirror-sync\.sh --repos-only（真仓 origin \+ insteadOf 重写）")
 def when_f99_sync(ctx):
     root = ctx["f99"]
-    pfx = ctx["f99_prefix"]
-    env = dict(os.environ)
-    env["GIT_URL_PREFIX"] = pfx
-    # insteadOf：把 prefix 化 URL 重写到本机 bare origin（模拟 CF 反代在网络层角色）。
+    # insteadOf：把真仓 URL 重写到本机 bare origin（等价 github-proxy-config.sh 的全局代理角色）。
     # 写进沙箱 HOME/.gitconfig（GIT_CONFIG_KEY_n 环境变量需 git>=2.31，沙箱 git 版本不定）
     link_root = root / "gh"
     link_root.mkdir(parents=True, exist_ok=True)
@@ -72,8 +68,9 @@ def when_f99_sync(ctx):
     if not dst.exists():
         os.symlink(root / "origin-acme.git", dst)
     home = root / "home"; home.mkdir(parents=True, exist_ok=True)
-    gc = '[url "%s/"]\n\tinsteadOf = %s\n\tinsteadOf = %s\n' % (link_root, pfx, pfx + "/")
+    gc = '[url "%s/"]\n\tinsteadOf = %s\n\tinsteadOf = %s\n' % (link_root, "https://github.com", "https://github.com/")
     (home / ".gitconfig").write_text(gc, encoding="utf-8")
+    env = dict(os.environ)
     env["HOME"] = str(home)
     r = subprocess.run(["bash", str(_SYNC), str(root / "pool"), "--repos-only"],
                        capture_output=True, text=True, env=env, timeout=120)
@@ -90,12 +87,10 @@ def then_f99_grow(ctx):
     assert "main" in all_refs.split(), all_refs  # 不减：本地分支仍在
 
 
-@step("then", r"origin URL 已带 GIT_URL_PREFIX 前缀且 owner/repo 不变")
+@step("then", r"origin URL 保持真仓字面值不变（git URL 永不改写）")
 def and_f99_prefix_url(ctx):
     url = _git("config", "--get", "remote.origin.url", cwd=str(ctx["f99_repo"]))
-    pfx = ctx["f99_prefix"]
-    assert url.startswith(pfx + "/") and url.endswith("acme/a.git"), url
-    assert url.endswith("acme/a.git"), url  # owner/repo 不变
+    assert url == "https://github.com/acme/a.git", url  # URL 不被改写，重写只发生在 git 传输层
 
 
 @step("then", r"坏 origin 仓进入 FAIL 报告且整体 exit 1")
@@ -110,7 +105,7 @@ def and_f99_no_delete(ctx):
     assert "refs/heads/main" in refs, refs
 
 
-# ---- SC-F99-02：拼接防呆（--join 自检模式逐字校验） ----
+# ---- SC-F99-02：GHCR 镜像源替换 + installer/checkout.sh 模板断言（F-99e 改指向） ----
 
 def _join(*args):
     r = subprocess.run(["bash", str(_SYNC), "--join", *args],
@@ -119,42 +114,23 @@ def _join(*args):
     return r.stdout.strip()
 
 
-@step("then", r"prefix_join 空前缀时 URL 原样返回（与旧版逐字节一致）")
-def then_f99_empty(ctx):
-    assert _join("git", "", "https://github.com/acme/a.git") == "https://github.com/acme/a.git"
-
-
-@step("then", r"prefix_join CF 反代全 URL（含尾斜杠）正确拼接 owner/repo")
-def and_f99_cf(ctx):
-    cf = "https://cloudflare-github-proxy.example.workers.dev/https://github.com"
-    want = cf + "/acme/a.git"
-    assert _join("git", cf, "https://github.com/acme/a.git") == want
-    assert _join("git", cf + "/", "https://github.com/acme/a.git") == want  # 尾斜杠防呆
-
-
-@step("then", r"prefix_join 纯主机头自动补 https:// 且拼完整原 URL")
-def and_f99_host(ctx):
-    assert _join("git", "mirror.example.cn", "https://github.com/acme/a.git") == \
-        "https://mirror.example.cn/https://github.com/acme/a.git"
-
-
 @step("then", r"ghcr_ref 主机头替换正确（ghcr\.nju\.edu\.cn）且默认 ghcr\.io")
 def and_f99_ghcr(ctx):
     assert _join("ghcr", "ghcr.nju.edu.cn", "ghcr.io/acme/manifests:t") == "ghcr.nju.edu.cn/acme/manifests:t"
     assert _join("ghcr", "ghcr.io", "ghcr.io/acme/manifests:t") == "ghcr.io/acme/manifests:t"
 
 
-@step("then", r"installer 模板含 GIT_URL_PREFIX 空默认与 GHCR_BASE=ghcr\.io 且 checkout\.sh 回退读 GIT_URL_PREFIX")
+@step("then", r"installer 模板无 GIT_URL_PREFIX 且 GHCR_BASE=ghcr\.io 且 checkout\.sh 纯真仓回退并自动调 checkout\-branch")
 def and_f99_installer(ctx):
     sh = _INSTALLER.read_text(encoding="utf-8")
     import re
     m = re.search(r'cat > "\$MIRROR_ROOT_ABS/checkout\.sh" <<CKEOF\n(.*?)\nCKEOF', sh, re.S)
     assert m, "checkout.sh heredoc 未找到"
     ck = m.group(1)
-    assert 'GIT_URL_PREFIX="${GIT_URL_PREFIX:-}"' in sh, "env 模板缺 GIT_URL_PREFIX 空默认"
+    assert 'GIT_URL_PREFIX' not in sh, "env/repo-env/checkout 模板不应再有 GIT_URL_PREFIX（F-99e 下线）"
     assert 'GHCR_BASE="${GHCR_BASE:-ghcr.io}"' in sh, "env 模板缺 GHCR_BASE 默认"
-    assert 'url.\\${GIT_URL_PREFIX}https://github.com/.insteadOf' in sh, "repo-env 缺 insteadOf 重写"
-    assert 'MURL="\\${GIT_URL_PREFIX:-}https://github.com/' in ck, "checkout.sh 真仓回退未读 GIT_URL_PREFIX"
+    assert 'MURL="https://github.com/zeek-zhao/manifests.git"' in ck, "checkout.sh 真仓回退应为纯 URL"
+    assert 'repo sync -j4' in ck and 'checkout-branch.sh' in ck and '\\$_CB' in ck, "checkout.sh 缺 repo sync 后自动切分支（F-99e）"
 
 
 # ---- SC-F99-03（F-99b）：origin 缺失仓 XML 兜底推导 + 网络 FAIL hint ----
@@ -210,12 +186,12 @@ def then_f99b_xml(ctx):
     assert url == "https://github.com/acme/b.git", url
 
 
-@step("then", r"xml 外仓报 SKIP（xml 无此 project）且 FAIL 行附 GIT_URL_PREFIX hint")
+@step("then", r"xml 外仓报 SKIP（xml 无此 project）且 FAIL 行带 stderr 摘要（无前缀 hint）")
 def and_f99b_skip_hint(ctx):
     rep = ctx["f99b_report"]
     assert "SKIP zz.git（xml 无此 project）" in rep, rep
-    # F-99d 改指向：默认不再输出前缀 hint；FAIL 行改为带真实 fetch stderr 摘要
+    # F-99d/F-99e：FAIL 行带真实 fetch stderr 摘要；本地路径类错误不属于认证/超时类，无 hint
     assert "FAIL bad.git（fetch 失败：" in rep, rep
     assert "--- fetch stderr (bad.git) ---" in rep, rep
-    assert "GIT_URL_PREFIX" not in rep, rep  # 本地路径类错误不属于认证/超时类，无 hint
+    assert "GIT_URL_PREFIX" not in rep, rep  # 前缀机制已下线，任何路径都不再输出前缀 hint
     assert ctx["f99b_rc"] == 1, ctx["f99b_rc"]
