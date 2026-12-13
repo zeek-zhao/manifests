@@ -463,8 +463,7 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
 else
   echo "复用 $TOOLS_DIR（digest 与 :kit 一致）"
 fi
-echo "== [4/5] 选组（唯一需要人工的一步；快照派生，--group 非交互直选）=="; rm -f "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt \
-      "$TOOLS_DIR"/.list-owner-*.txt 2>/dev/null || true; _REPO_ROOT=""
+echo "== [4/5] 选组（唯一需要人工的一步；快照派生，--group 非交互直选）=="; mkdir -p "$TOOLS_DIR/.trash"; for _t in "$TOOLS_DIR"/.groups.txt "$TOOLS_DIR"/.groups.err "$TOOLS_DIR"/.list-*.txt "$TOOLS_DIR"/.list-owner-*.txt; do [ -e "$_t" ] || continue; mv -f "$_t" "$TOOLS_DIR/.trash/" 2>/dev/null; done; echo "上一轮列表类临时文件未删除，已保留在 $TOOLS_DIR/.trash/（可手动删除）"; _REPO_ROOT=""
 case "$CODE_DIR" in
   */tools/consume) _REPO_ROOT="${CODE_DIR%/tools/consume}" ;;
 esac; SNAPSHOT_JSON="$TOOLS_DIR/manifests-excel-snapshot.json"
@@ -595,6 +594,19 @@ _ORCH="$CODE_DIR/pool_orchestrator.py"
 GROUP_CSV=$(IFS=,; echo "${SELECTED[*]}")
 mkdir -p "$LANDING_ROOT"
 MIRROR_ROOT_ABS="$(cd "$LANDING_ROOT" && pwd)"
+# F-99h 旧版落位检测与增量迁移：manifests.git 种子 default.xml 在仓库根（旧结构）→
+# 提示并增量刷新到新结构（fetch 真 manifests.git 更新分支内容；不删除任何既有裸仓/镜像）
+_SEED_MREF="$MIRROR_ROOT_ABS/manifests.git"
+if [ -d "$_SEED_MREF" ] && ! git -C "$_SEED_MREF" cat-file -e "main:manifests/default.xml" 2>/dev/null; then
+  echo "检测到旧版落位（manifests.git 种子结构与当前脚本不一致：default.xml 在仓库根，缺 manifests/ 子目录）"
+  echo "将增量更新清单结构（不删除既有镜像仓）…"
+  if git -C "$_SEED_MREF" fetch -q --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' 2>/dev/null &&
+     git -C "$_SEED_MREF" cat-file -e "main:manifests/default.xml" 2>/dev/null; then
+    echo "清单结构已刷新为新结构（既有镜像未动）。"
+  else
+    echo "警告: 清单结构刷新失败（GitHub 暂不可达），旧种子保留在 $_SEED_MREF（未删除，可稍后重跑安装器或 bash $MIRROR_ROOT_ABS/mirror-sync.sh 更新）"
+  fi
+fi
 MARK_FILE="$MIRROR_ROOT_ABS/$LANDING_MARK"
 if [ -f "$MARK_FILE" ]; then
   _mark_root="$(head -1 "$MARK_FILE" 2>/dev/null)"
@@ -800,8 +812,8 @@ elif [ -d "$MREF" ]; then
 else
   echo "警告: manifests 本地镜像不可用，checkout.sh 将回退 https 直连真仓"
 fi
-echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（-g 分组同步；对象本地优先，缺仓回退 https）：bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"; echo "   repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新（已有工作区）："
-echo "   cd <工作区> && repo sync -j4    # 真仓 default.xml 更新后 sync 即得新仓（-g 并集见 pool-groups.txt）"
+echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（推荐封装脚本，自动切默认分支）: bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"; echo "   附录（等价裸命令）: repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新镜像: bash $MIRROR_ROOT_ABS/mirror-sync.sh；更新已有工作区: bash $MIRROR_ROOT_ABS/checkout.sh <工作区>（repo sync 到新钉 revision 并自动切分支）"; echo "③ 代理: bash $TOOLS_DIR/github-proxy-config.sh set"
+echo "   附录（裸 git 更新）: cd <工作区> && repo sync -j4    # 真仓 default.xml 更新后 sync 即得新仓（-g 并集见 pool-groups.txt）"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
 fi
@@ -895,10 +907,42 @@ if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
 else
   echo "清单源: https 真仓（本地镜像缺失，回退直连）"
 fi
+echo "checkout.sh（F-99h；安装器镜像 $IMAGE 版本 $VERSION 生成于 $(date '+%Y-%m-%d %H:%M:%S')）"
+echo "脚本来源: \$_CHK_SRC；清单分支: \$BRANCH"
 echo "同步分组: \$GROUP_ARG（组清单: \$GF，累积并集只增不减）"
-repo init -u "\$MURL" -b "\$BRANCH" \
-  -m "manifests/default.xml" -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle
-repo sync -j4
+# F-99h init 前自检：清单源里 manifests/default.xml 是否存在
+# （旧版落位的种子把 default.xml 放在仓库根 → 提前给结构化报错而不是裸 fatal）
+_MANIFEST_OK=1
+if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
+  git -C "\$MIRROR_ROOT/manifests.git" cat-file -e "\$BRANCH:manifests/default.xml" 2>/dev/null || _MANIFEST_OK=0
+fi
+if [ "\$_MANIFEST_OK" -eq 0 ]; then
+  {
+    echo "== 原因分析 =="
+    echo "本地清单镜像 \$MIRROR_ROOT/manifests.git 的 \$BRANCH 分支里没有 manifests/default.xml"
+    echo "（旧版落位的种子把 default.xml 放在仓库根，清单结构与当前脚本版本不一致）。"
+    echo "== 建议动作（任选其一）=="
+    echo "1) 重新运行安装器更新落位产物（不删除既有镜像仓）: bash \$MIRROR_ROOT/pool-tools/pool-installer.sh --group <组列表> --yes"
+    echo "2) 刷新本地清单镜像到新结构后重跑本脚本: bash \$MIRROR_ROOT/mirror-sync.sh"
+  } >&2
+  exit 3
+fi
+if ! repo init -u "\$MURL" -b "\$BRANCH" \
+  -m "manifests/default.xml" -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle; then
+  {
+    echo "== 原因分析 =="
+    echo "repo init 失败。常见原因："
+    echo "- 本地清单镜像结构与当前脚本版本不一致（旧版落位）→ 重新运行安装器更新落位产物，或 bash \$MIRROR_ROOT/mirror-sync.sh 刷新 manifests.git；"
+    echo "- 网络不可达（清单源回退 https 直连时）→ bash \$MIRROR_ROOT/pool-tools/github-proxy-config.sh set 配置代理后重试。"
+    echo "== 建议动作 =="
+    echo "按上述对应项处理后重跑: bash \$_CHK_SRC <工作区>"
+  } >&2
+  exit 3
+fi
+if ! repo sync -j4; then
+  echo "== 原因分析 == repo sync 失败：多为网络超时或镜像缺仓回退失败；建议 bash \$MIRROR_ROOT/mirror-sync.sh 更新镜像后重跑: bash \$_CHK_SRC <工作区>" >&2
+  exit 3
+fi
 # F-99e：sync 后自动把各仓切到默认分支（dest-branch → origin/HEAD → master/main），
 # repo sync 的 detached HEAD 只是一次性钉 revision；切上分支后即可正常 git pull。
 # F-99f：checkout-branch.sh 查找序（用户真机踩到只在 pool-tools/ 有）：

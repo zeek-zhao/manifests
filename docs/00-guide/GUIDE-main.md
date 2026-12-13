@@ -144,6 +144,10 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 - **checkout-branch.sh 查找序**（F-99f）：checkout.sh 同目录 → 同目录 `pool-tools/` → kit 工具目录（生成期记录的绝对路径）；都找不到才提示并列出已查路径。手动用法 `bash pool-tools/checkout-branch.sh <检出根>` 始终有效。
 - **开发** = sync 自动上分支后直接 `git pull`；或 `repo start <branch> [--all]` 建工作分支。detached HEAD 只是 repo sync 的中间态，正常流程下不会停留在 detached。
 - **排障**：mirror-sync FAIL 行带真实 fetch stderr 摘要，按报错处理——认证类（私有仓缺认证）在 `pool-restore.env` 设 `GH_PAT`；网络受限先 `bash github-proxy-config.sh set <主机> <key>`（全局 insteadOf，五域代理）后重跑；镜像源同理换 `GHCR_BASE`。
+- **checkout.sh 失败给结构化报错**（F-99h）：repo init/sync 失败与清单结构自检失败均输出「原因分析 + 建议动作」块（含推荐封装脚本命令），退出码 3；启动打印脚本来源路径与安装器镜像版本，便于自查新旧。
+- **旧版落位增量迁移**（F-99h）：安装器检测到旧结构种子（manifests.git 无 `manifests/default.xml`）时提示「检测到旧版落位」并 fetch 真仓增量刷新清单结构，**不删除任何既有裸仓/镜像**；刷新失败仅警告保留路径。
+- **不自动删除**（F-99h）：列表类临时文件移入 `pool-tools/.trash/` 保留并提示；清单镜像/种子任何情况下不自动删除（刷新失败保留旧种子并给出手动清理提示）。
+- **话术优先封装脚本**（F-99h）：更新镜像 = `bash <mirror根>/mirror-sync.sh`；检出/更新工作区 = `bash <mirror根>/checkout.sh <工作区>`（自动切分支）；代理 = `bash <kit>/github-proxy-config.sh set`；裸 git/repo 命令仅作附录。
 - origin 缺失的落位仓（bundle/本地种子形态）由 `manifests/default.xml`（含 include 递归）的 project name→url 映射兜底注入 origin；XML 也没有的仓报 SKIP 并附原因。
 - 落位裸仓自带 origin（F-99c）：落位时把本次同步实际使用的真源 URL 写成 origin（gitee 双源仓 origin 为 gitee URL），mirror-sync 直接用；存量无 origin 仓再跑落位会被补写。
 - `pool-stats.json` 随落位复制进 mirror 根（F-99d），`--images-only` 镜像层校验开箱可用；登记表不在候选位置时用 `--stats <路径>` 显式指定。
@@ -169,3 +173,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
 | v1.7 | 2026-12-13 | F-99g：GHCR 认证自适应（manifest 匿名先试 + WWW-Authenticate realm 解析 token 端点兜底；无 token 端点代理自动匿名，kit_bootstrap/kit_pull/pool_restore 统一生效） |
+| v1.8 | 2026-12-13 | F-99h：§6.1 checkout.sh 结构化报错（init/sync 失败点检查 + 清单结构自检 + 版本标识）、旧版落位增量迁移不删除、临时文件 .trash 保留、话术优先推荐封装脚本（裸 git 仅附录） |

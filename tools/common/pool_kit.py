@@ -57,6 +57,14 @@ A3  FAIL 行带真实 fetch stderr 摘要，按报错处理：认证/超时类�
     重跑；镜像源由安装器启动菜单选择（F-99f：1=ghcr.io 直连默认，2~6=国内代理源），
     后期切换编辑 pool-restore.env 的 GHCR_BASE 即可。
     origin 缺失的落位仓由 manifests XML 映射兜底注入；登记表不在候选位置时 --stats 显式指定。
+Q4  checkout.sh 报 manifest not available / repo init 失败？
+A4  checkout.sh 会输出「原因分析 + 建议动作」块（F-99h）：多为旧版落位清单结构不一致
+    （default.xml 在仓库根）→ 重跑安装器更新落位产物（不删除既有镜像），或
+    bash <mirror根>/mirror-sync.sh 刷新 manifests.git 后重跑；网络类先
+    bash github-proxy-config.sh set。清单镜像与种子不会被自动删除；
+    列表类临时文件保留在 pool-tools/.trash/（可手动清理）。
+    推荐一律走封装脚本：更新镜像 bash <mirror根>/mirror-sync.sh、检出/更新工作区
+    bash <mirror根>/checkout.sh <工作区>（自动切分支）、代理 bash github-proxy-config.sh set。
 
 完整文档：manifests 仓库 docs/00-guide/GUIDE-main.md
 """
