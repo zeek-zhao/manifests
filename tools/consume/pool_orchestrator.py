@@ -127,7 +127,7 @@ def run(groups: Iterable[str], snapshot_path: str, executor: Callable[[str, List
     else:
         vp = verify(plan_data, landing_root=landing_root)
     return {'plan': plan_data, 'apply': applied, 'verify': vp, 'local_manifest': local_manifest, 'tag': str(tag or ''), 'ok': vp['ok'] and (not vp.get('missing', []))}
-def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', decoder: str='', jobs: int=4, repositories: Optional[List[Dict]]=None, tag: str='') -> Callable[[str, List[str], bool], None]:
+def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', decoder: str='', jobs: int=4, repositories: Optional[List[Dict]]=None, tag: str='', snapshot_path: str='') -> Callable[[str, List[str], bool], None]:
     import subprocess; from pool_config import image_encryption_map; py = sys.executable; tools_abs = str(Path(tools_dir).resolve()); mirror_py = str(Path(tools_abs) / 'pool_mirror.py'); landing_abs = str(Path(landing_root).resolve()); enc_map = image_encryption_map(repositories or [])
     # F-99c：落位写死 origin——快照派生 origin→真源 URL 映射，随 --origin-urls 传给 pool_mirror（gitee 双源仓取 gitee URL）
     origin_urls = {}
@@ -135,6 +135,12 @@ def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', de
         from pool_mirror import origin_urls_of; origin_urls = origin_urls_of(repositories)
         (Path(landing_abs) / '.origin-urls.json').write_text(json.dumps(origin_urls, ensure_ascii=False, sort_keys=True), encoding='utf-8')
     except Exception as _e: print('warn: origin URL 映射生成失败（落位仓本轮不注入 origin）：%s' % _e, file=sys.stderr)
+    # F-99d 方案 C：pool-stats.json 复制进 landing 根（mirror-sync --images-only 镜像层校验的登记表）
+    try:
+        import shutil; _sp = Path(snapshot_path).parent / 'pool-stats.json' if snapshot_path else None
+        if _sp and _sp.is_file(): shutil.copyfile(_sp, Path(landing_abs) / 'pool-stats.json')
+        else: print('warn: 快照旁未找到 pool-stats.json（%s），镜像层校验需 --stats 显式指定' % _sp, file=sys.stderr)
+    except Exception as _e: print('warn: pool-stats.json 复制失败：%s' % _e, file=sys.stderr)
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
         suffix = '-' + str(tag).strip() if str(tag or '').strip() else ''; ref = 'manifests:' + image + suffix; meta_ref = 'manifests:' + image + '-meta' + suffix; cmd = [py, mirror_py, '--image', ref, '--mirror-root', landing_abs, '--jobs', str(max(1, int(jobs or 4)))]; meta_required = bool(enc_map.get(image, False))
         if origin_urls: cmd += ['--origin-urls', str(Path(landing_abs) / '.origin-urls.json')]
@@ -194,7 +200,7 @@ def main(argv=None):
         if args.executor == 'noop':
             def executor(image, origins, need_key): print('noop apply[%s]: %d 仓（need_key=%s，零下载）' % (image, len(origins), need_key), file=sys.stderr)
         else:
-            executor = kit_executor_factory(args.tools_dir, args.landing_root, args.key, args.decoder, jobs=args.jobs, tag=args.tag, repositories=json_load(args.snapshot).get('repositories', []))
+            executor = kit_executor_factory(args.tools_dir, args.landing_root, args.key, args.decoder, jobs=args.jobs, tag=args.tag, repositories=json_load(args.snapshot).get('repositories', []), snapshot_path=args.snapshot)
         result = run(groups, args.snapshot, executor, landing_root=args.landing_root, verify_only=args.verify_only, disk_verify=args.executor != 'noop', tag=args.tag); out = json.dumps({k: result[k] for k in ('plan', 'apply', 'verify', 'local_manifest', 'tag', 'ok')}, ensure_ascii=False, indent=2); print(out)
         if args.result_json:
             try: Path(args.result_json).write_text(out, encoding='utf-8'); print('RESULT_JSON %s' % args.result_json, file=sys.stderr, flush=True)

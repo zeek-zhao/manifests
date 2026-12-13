@@ -145,4 +145,5 @@ kit:
     - pool-env.sh                  # PLN-20261210-001：全离线激活脚本（MANIFESTS_GIT_DIR 可覆盖，配 manifests-git 镜像）
     - restore-run.sh               # TSK-20261210-009 D2：pool-restore.env → 单命令六步流水（非交互批量）
     - mirror-sync.sh               # F-99：mirror 本地增量同步（git fetch 只增不减 + 镜像层可达校验）
+    - checkout-branch.sh           # F-99d：repo sync（detached HEAD）后一键转远端默认分支，git pull 直接可用
     - GUIDE-curl-restore.md        # N9：curl 下载→逐步还原指引随 kit 分发（离线可读）

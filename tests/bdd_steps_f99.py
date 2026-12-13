@@ -214,5 +214,8 @@ def then_f99b_xml(ctx):
 def and_f99b_skip_hint(ctx):
     rep = ctx["f99b_report"]
     assert "SKIP zz.git（xml 无此 project）" in rep, rep
-    assert "hint: 直连 GitHub 超时可设 GIT_URL_PREFIX" in rep, rep
+    # F-99d 改指向：默认不再输出前缀 hint；FAIL 行改为带真实 fetch stderr 摘要
+    assert "FAIL bad.git（fetch 失败：" in rep, rep
+    assert "--- fetch stderr (bad.git) ---" in rep, rep
+    assert "GIT_URL_PREFIX" not in rep, rep  # 本地路径类错误不属于认证/超时类，无 hint
     assert ctx["f99b_rc"] == 1, ctx["f99b_rc"]

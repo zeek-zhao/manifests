@@ -109,6 +109,7 @@ bash mirror-sync.sh ~/mirror                 # git 裸镜像 fetch --prune（只
 bash mirror-sync.sh ~/mirror repos-only    # 只同步裸镜像（含 manifests.git），失败仓收集继续，报告 pool-sync-report.txt，有 FAIL exit 1
 bash mirror-sync.sh ~/mirror --images-only   # 只校验登记的 image:tag（skopeo 优先，docker 兜底），digest 记录入报告
 bash mirror-sync.sh ~/mirror --groups ai,esp # 仅校验指定组
+bash mirror-sync.sh ~/mirror --stats <pool-stats.json>  # 显式指定登记表（缺省在 mirror 根 / pool-tools/ 下找）
 ```
 
 受限网络两个开关（写在 `pool-restore.env`，环境变量同名优先；默认值与直连行为逐字节一致）：
@@ -119,15 +120,20 @@ GIT_URL_PREFIX=   # 留空=直连 github（默认）；CF 反代填完整前缀�
                   # 生效方式：repo-env.sh 用 insteadOf 把 https://github.com/ 整体重写为 <prefix>https://github.com/（owner/repo 不变）
 GHCR_BASE=ghcr.io # registry 主机头，默认 ghcr.io；南大镜像填 ghcr.nju.edu.cn（只替换主机头，owner/repo 不变）；
                   # restore-run.sh 经 --mirror 透传给镜像拉取
+GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：github 源仓 fetch 时以
+                  # http.extraHeader 临时注入（Basic x-access-token:<PAT>），token 不写裸仓
+                  # config、不落盘；仅 github 源参与注入，gitee 等镜像源不受影响
 ```
 
-### 6.1 更新代码的正确姿势（repo sync 语义，F-99b）
+### 6.1 更新代码的正确姿势（repo sync 语义，F-99b/F-99d）
 
-- **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision。落位仓保持 detached HEAD 是 manifest 钉版本的设计使然，不是异常。
-- **开发** = `repo start <branch> [--all]` 建工作分支后正常 `git pull`，不再回 detached。
-- **排障**：某仓 FAIL 且报直连 GitHub 超时时，在 `pool-restore.env` 设 `GIT_URL_PREFIX=CF 反代前缀` 后重跑 `mirror-sync.sh`（报告 FAIL 行会附此 hint）；镜像源同理换 `GHCR_BASE`。
+- **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision。落位仓保持 detached HEAD 是 manifest 钉版本的设计使然，不是异常（即使 manifest revision 写的是分支名，repo sync 也会 detach）。
+- **一键转分支** = repo sync 之后跑 `bash checkout-branch.sh <检出根>`：逐仓 `git checkout -B <远端默认分支> --track origin/<同名>`（默认分支经 origin/HEAD 符号引用解析，取不到回退 main/master），之后 `git pull` 直接可用；逐仓报告 OK/FAIL，失败仓不影响其余。
+- **开发** = `checkout-branch.sh` 转到默认分支后正常 `git pull`；或 `repo start <branch> [--all]` 建工作分支。
+- **排障**：mirror-sync FAIL 行带真实 fetch stderr 摘要，按报错处理——认证/超时类（私有仓缺认证）在 `pool-restore.env` 设 `GH_PAT`，直连超时设 `GIT_URL_PREFIX=CF 反代前缀` 后重跑；镜像源同理换 `GHCR_BASE`。
 - origin 缺失的落位仓（bundle/本地种子形态）由 `manifests/default.xml`（含 include 递归）的 project name→url 映射兜底注入 origin；XML 也没有的仓报 SKIP 并附原因。
 - 落位裸仓自带 origin（F-99c）：落位时把本次同步实际使用的真源 URL 写成 origin（gitee 双源仓 origin 为 gitee URL），mirror-sync 直接用；存量无 origin 仓再跑落位会被补写。
+- `pool-stats.json` 随落位复制进 mirror 根（F-99d），`--images-only` 镜像层校验开箱可用；登记表不在候选位置时用 `--stats <路径>` 显式指定。
 
 ## 变更记录
 
@@ -137,3 +143,4 @@ GHCR_BASE=ghcr.io # registry 主机头，默认 ghcr.io；南大镜像填 ghcr.n
 | v1.1 | 2026-12-12 | F-99：新增 §6 mirror 增量同步与 GIT_URL_PREFIX/GHCR_BASE 前缀开关 |
 | v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
 | v1.3 | 2026-12-13 | F-99c：§6.1 落位裸仓自带 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写说明 |
+| v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
