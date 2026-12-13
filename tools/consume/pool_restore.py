@@ -13,7 +13,25 @@ def http_json(url, token=None, accept=ACCEPT):
     req = urllib.request.Request(url)
     if token: req.add_header('Authorization', 'Bearer %s' % token)
     req.add_header('Accept', accept)
-    with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp: return json.load(resp)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp: return json.load(resp)
+    except urllib.error.HTTPError as e:
+        if e.code != 401: raise
+        www = (e.headers or {}).get('WWW-Authenticate', '')
+        m = re.search('realm="([^"]+)"', www)
+        if not m: raise
+        tok_url = m.group(1)
+        ms = re.search('scope="([^"]+)"', www)
+        if ms: tok_url += ('&' if '?' in tok_url else '?') + 'scope=' + urllib.parse.quote(ms.group(1), safe='')
+        try:
+            with urllib.request.urlopen(tok_url, timeout=TIMEOUT_TOKEN) as resp: data = json.load(resp)
+        except Exception: raise
+        tok = data.get('token') or data.get('access_token')
+        if not tok: raise
+        req = urllib.request.Request(url)
+        req.add_header('Authorization', 'Bearer %s' % tok)
+        req.add_header('Accept', accept)
+        with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp: return json.load(resp)
 def _registry_token(token_url):
     try:
         with urllib.request.urlopen(token_url, timeout=TIMEOUT_TOKEN) as resp: data = json.load(resp); return (data.get('token') or data.get('access_token', ''), 'anonymous')
@@ -32,6 +50,8 @@ def ghcr_token(image_repo):
     url = GHCR_BASE + '/token?service=ghcr.io&scope=repository:%s:pull' % image_repo
     try: return _registry_token(url)
     except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return (None, 'anonymous')  # F-99g：代理无 token 端点 → 匿名拉取（manifest 401 时 http_json 按 realm 兜底）
         _pat = cred_ghcr_token()
         if e.code in (401, 403) and _pat:
             basic = base64.b64encode((OWNER + ':%s' % _pat).encode()).decode(); req = urllib.request.Request(url, headers={'Authorization': 'Basic %s' % basic})
@@ -44,7 +64,9 @@ def _ghcr_pat_token(repo_path):
     with urllib.request.urlopen(req, timeout=TIMEOUT_JSON) as resp: return (json.load(resp).get('token', ''), 'pat')
 def _pull_token(repo_path): (tok, mode) = _ghcr_pat_token(repo_path); return (tok, mode) if tok else ghcr_token(repo_path)
 def http_blob(url, token, dest, resume=True, _retry=3, label=''):
-    dest = Path(dest); part = dest.with_suffix(dest.suffix + '.part'); headers = {'Authorization': 'Bearer %s' % token, 'Accept': 'application/octet-stream'}; offset = 0
+    dest = Path(dest); part = dest.with_suffix(dest.suffix + '.part'); headers = {'Accept': 'application/octet-stream'}
+    if token: headers['Authorization'] = 'Bearer %s' % token
+    offset = 0; offset = 0
     if resume and part.exists(): offset = part.stat().st_size; headers['Range'] = 'bytes=%d-' % offset
     total = offset; done = offset
     try:
@@ -305,7 +327,9 @@ def _meta_entries(image, meta_image, token):
     meta_full = _norm(image); repo_path = meta_full.rsplit(':', 1)[0].replace('ghcr.io/', ''); ref = meta_full.rsplit(':', 1)[1]; accept = 'application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'; man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), token, accept=accept)
     if 'manifests' in man: cand = [m for m in man['manifests'] if (m.get('platform') or {}).get('architecture') not in ('unknown', None)]; man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), token, accept=accept)
     for layer in reversed(man.get('layers', [])):
-        req = _Req(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), headers={'Authorization': 'Bearer %s' % token, 'Accept': 'application/octet-stream'})
+        _bh = {'Accept': 'application/octet-stream'}
+        if token: _bh['Authorization'] = 'Bearer %s' % token
+        req = _Req(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), headers=_bh)
         with _urlopen(req, timeout=TIMEOUT_SYNC) as resp: raw = resp.read()
         data = _gzip.decompress(raw) if raw[:2] == b'\x1f\x8b' else raw
         with _tarfile.open(fileobj=_io.BytesIO(data)) as tf:
@@ -321,13 +345,15 @@ def list_groups():
         groups.add(g)
     return sorted(groups)
 def _list_manifest(image, owner=None):
-    import json as _json; import tarfile as _tarf; import tempfile as _tf; import urllib.request as _rq; full = image if '/' in image.rsplit(':', 1)[0] else 'ghcr.io/' + OWNER + '/' + image; repo_path = full.rsplit(':', 1)[0].replace('https://', ''); ref = full.rsplit(':', 1)[1]; tok = _json.loads(_rq.urlopen(GHCR_BASE + '/token?service=ghcr.io&scope=repository:%s:pull' % repo_path).read())['token']; accept = ACCEPT; req = _rq.Request(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), headers={'Authorization': 'Bearer ' + tok, 'Accept': accept}); man = _json.loads(_rq.urlopen(req).read())
+    import json as _json; import tarfile as _tarf; import tempfile as _tf; import urllib.request as _rq; from pool_restore import ghcr_token as _gt, http_json as _hj, ACCEPT as _acc; full = image if '/' in image.rsplit(':', 1)[0] else 'ghcr.io/' + OWNER + '/' + image; repo_path = full.rsplit(':', 1)[0].replace('https://', ''); ref = full.rsplit(':', 1)[1]; (tok, _m) = _gt(repo_path); man = _hj(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, ref), token=tok, accept=_acc)
     if 'manifests' in man:
-        cand = [m for m in man['manifests'] if m.get('platform', {}).get('architecture') not in ('unknown', None)]; man = _json.loads(_rq.urlopen(_rq.Request(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), headers={'Authorization': 'Bearer ' + tok, 'Accept': accept})).read())
+        cand = [m for m in man['manifests'] if m.get('platform', {}).get('architecture') not in ('unknown', None)]; man = _hj(GHCR_BASE + '/v2/%s/manifests/%s' % (repo_path, cand[0]['digest']), token=tok, accept=_acc)
     pm = None
     with _tf.TemporaryDirectory(prefix='pool-list-') as td:
         for layer in reversed(man.get('layers', [])):
-            blob = _rq.urlopen(_rq.Request(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), headers={'Authorization': 'Bearer ' + tok, 'Accept': 'application/octet-stream'})).read(); blob_path = Path(td) / 'probe.tgz'; blob_path.write_bytes(blob)
+            _bh = {'Accept': 'application/octet-stream'}
+            if tok: _bh['Authorization'] = 'Bearer ' + tok
+            blob = _rq.urlopen(_rq.Request(GHCR_BASE + '/v2/%s/blobs/%s' % (repo_path, layer['digest']), headers=_bh)).read(); blob_path = Path(td) / 'probe.tgz'; blob_path.write_bytes(blob)
             with _tarf.open(blob_path) as tf:
                 hit = next((n for n in tf.getnames() if n.endswith('pools-manifest.json')), None)
                 if hit is None: continue

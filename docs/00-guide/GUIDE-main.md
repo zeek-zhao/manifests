@@ -3,8 +3,8 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.0 |
-| 日期 | 2026-12-12 |
+| 版本 | v1.7 |
+| 日期 | 2026-12-13 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
 | 状态 | 生效中 |
@@ -114,6 +114,8 @@ bash mirror-sync.sh ~/mirror --stats <pool-stats.json>  # 显式指定登记表�
 
 受限网络配置（默认值与直连行为一致；GitHub 代理统一走全局 git insteadOf，F-99e 起 git URL 永不改写）：
 
+> F-99g：GHCR 认证自适应——工具不再硬编码 `/token` 端点：manifest 匿名先试，401 时按 `WWW-Authenticate` 的 `realm` 解析 token 端点换取 token 重试；南大等拉透代理无 token 端点（匿名即可）自动走匿名，已自适应无需配置。
+
 ```bash
 # GitHub 代理（替代已下线的 GIT_URL_PREFIX）：写 5 条全局 insteadOf（gh/api/raw gist/raw codeload 五域）
 bash github-proxy-config.sh set <代理主机> <代理key>   # 也可用 GITHUB_PROXY_HOST/GITHUB_PROXY_KEY 环境变量传参
@@ -166,3 +168,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
+| v1.7 | 2026-12-13 | F-99g：GHCR 认证自适应（manifest 匿名先试 + WWW-Authenticate realm 解析 token 端点兜底；无 token 端点代理自动匿名，kit_bootstrap/kit_pull/pool_restore 统一生效） |

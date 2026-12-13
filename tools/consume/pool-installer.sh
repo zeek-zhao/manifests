@@ -319,7 +319,7 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
 fi
 kit_bootstrap() {  # $1=image_ref  $2=dest → 0 成功（仅取启动闭包 3 文件）
   python3 - "$1" "$2" <<'PY' || return 1
-import io, json, os, sys, tarfile, time, urllib.request, urllib.error
+import io, json, os, re, sys, tarfile, time, urllib.request, urllib.error
 ref, dest = sys.argv[1], sys.argv[2]
 base = os.environ.get("GHCR_BASE", "https://ghcr.io")
 BOOT = {"kit_pull.py", "pool_config.py", "pool_restore.py"}  # P0：kit_pull 顶层 import 闭包
@@ -339,8 +339,43 @@ def fetch(url, tok=None, retries=10, timeout=15):
             if i < retries - 1:
                 time.sleep(min(2 ** i, 4))
     raise RuntimeError("bootstrap fetch 失败（重试 %d 次）：%s %s" % (retries, url, last))
-tok = fetch(base + "/token?service=ghcr.io&scope=repository:%s:pull" % repo)["token"]
-man = fetch(base + "/v2/%s/manifests/%s" % (repo, tag), tok)
+def get_manifest(url, tok=None):
+    """F-99g：自适应认证。401 时返回 (None, WWW-Authenticate)，由调用方按 realm 兜底。"""
+    last = None
+    for i in range(10):
+        try:
+            req = urllib.request.Request(url, headers={"Accept": accept})
+            if tok: req.add_header("Authorization", "Bearer " + tok)
+            with urllib.request.urlopen(req, timeout=15) as r: return json.load(r), None
+        except urllib.error.HTTPError as e:
+            if e.code == 401: return None, (e.headers.get("WWW-Authenticate") or "")
+            last = e
+        except Exception as e:
+            last = e
+        if i < 9: time.sleep(min(2 ** i, 4))
+    raise RuntimeError("bootstrap fetch 失败（重试 10 次）：%s %s" % (url, last))
+def token_from_www(www):
+    """F-99g：从 WWW-Authenticate: Bearer realm="..." 解析 token 端点（不再硬编码 /token 路径）。
+    南大等拉透代理无 token 端点且匿名可拉 → 返回 None 走匿名。"""
+    if not www or "Bearer" not in www: return None
+    m = re.search(r'realm="([^"]+)"', www)
+    if not m: return None
+    url = m.group(1)
+    ms = re.search(r'scope="([^"]+)"', www)
+    if ms: url += ("&" if "?" in url else "?") + "scope=" + ms.group(1)
+    try:
+        with urllib.request.urlopen(url, timeout=15) as r:
+            d = json.load(r)
+        return d.get("token") or d.get("access_token")
+    except Exception:
+        return None
+tok = None
+man, www = get_manifest(base + "/v2/%s/manifests/%s" % (repo, tag))
+if man is None:
+    tok = token_from_www(www)
+    if tok: man, www = get_manifest(base + "/v2/%s/manifests/%s" % (repo, tag), tok)
+    if man is None:
+        raise SystemExit("manifest 拉取失败（401）：该镜像源不支持 token 端点，匿名拉取失败（WWW-Authenticate: %s）" % www)
 if "manifests" in man:
     cand = [m for m in man["manifests"] if (m.get("platform") or {}).get("architecture") not in ("unknown", None)]
     if len(cand) != 1: raise SystemExit("kit index 无法唯一定位平台层")
@@ -352,10 +387,9 @@ def fetch_blob(url, retries=10, timeout=40):
     last = None
     for i in range(retries):
         try:
-            req = urllib.request.Request(url, headers={
-                "Authorization": "Bearer " + tok,
-                "Accept": "application/octet-stream",
-            })
+            _h = {"Accept": "application/octet-stream"}
+            if tok: _h["Authorization"] = "Bearer " + tok
+            req = urllib.request.Request(url, headers=_h)
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read()
         except Exception as e:
