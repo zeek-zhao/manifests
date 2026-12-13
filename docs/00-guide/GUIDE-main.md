@@ -3,8 +3,8 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.7 |
-| 日期 | 2026-12-13 |
+| 版本 | v1.9 |
+| 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
 | 状态 | 生效中 |
@@ -147,6 +147,9 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 - **checkout.sh 失败给结构化报错**（F-99h）：repo init/sync 失败与清单结构自检失败均输出「原因分析 + 建议动作」块（含推荐封装脚本命令），退出码 3；启动打印脚本来源路径与安装器镜像版本，便于自查新旧。
 - **旧版落位增量迁移**（F-99h）：安装器检测到旧结构种子（manifests.git 无 `manifests/default.xml`）时提示「检测到旧版落位」并 fetch 真仓增量刷新清单结构，**不删除任何既有裸仓/镜像**；刷新失败仅警告保留路径。
 - **不自动删除**（F-99h）：列表类临时文件移入 `pool-tools/.trash/` 保留并提示；清单镜像/种子任何情况下不自动删除（刷新失败保留旧种子并给出手动清理提示）。
+- **工具包强制更新与离线复用**（F-99j）：安装器新增 `--force`（无条件重拉 `:kit`，绕过 digest 比对——南大等拉透代理探测失败静默复用旧工具包时用它）与 `--offline`（跳过远端 digest 探测、GHCR 访问与清单镜像 fetch，直接复用本地工具包与已落位镜像/裸仓；两者互斥）。远端 digest 探测失败不再静默：会打印「无法比对远端 digest…本次沿用本地 kit…要强制更新请 --force 或改 ghcr.io 直连」。工具包更新落盘后自动 exec 重启进新版安装器（原参数剔除 --force，防死循环）。
+- **FAQ：提示/话术还是旧文案**（F-99j）：说明本地工具包是旧版而探测链路失效。处理：`bash pool-installer.sh --force` 重取一次工具包（更新后自动重启进新版）；网络完全不可用时下次用 `--offline` 直接复用本地落位。
+- **永不删清单**（F-99j 明示）：安装器/同步链路任何路径都不删除清单产物——落位裸仓、`:kit` 工具包镜像、`manifests.git` 种子；清理仅限人工（列表类临时文件在 `pool-tools/.trash/`）。
 - **话术优先封装脚本**（F-99h）：更新镜像 = `bash <mirror根>/mirror-sync.sh`；检出/更新工作区 = `bash <mirror根>/checkout.sh <工作区>`（自动切分支）；代理 = `bash <kit>/github-proxy-config.sh set`；裸 git/repo 命令仅作附录。
 - origin 缺失的落位仓（bundle/本地种子形态）由 `manifests/default.xml`（含 include 递归）的 project name→url 映射兜底注入 origin；XML 也没有的仓报 SKIP 并附原因。
 - 落位裸仓自带 origin（F-99c）：落位时把本次同步实际使用的真源 URL 写成 origin（gitee 双源仓 origin 为 gitee URL），mirror-sync 直接用；存量无 origin 仓再跑落位会被补写。
@@ -174,3 +177,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
 | v1.7 | 2026-12-13 | F-99g：GHCR 认证自适应（manifest 匿名先试 + WWW-Authenticate realm 解析 token 端点兜底；无 token 端点代理自动匿名，kit_bootstrap/kit_pull/pool_restore 统一生效） |
 | v1.8 | 2026-12-13 | F-99h：§6.1 checkout.sh 结构化报错（init/sync 失败点检查 + 清单结构自检 + 版本标识）、旧版落位增量迁移不删除、临时文件 .trash 保留、话术优先推荐封装脚本（裸 git 仅附录） |
+| v1.9 | 2026-12-14 | F-99j：§6.1 --force/--offline 工具包更新策略（探测失败可见提示、更新后 exec 重启、互斥）、FAQ「还是旧文案→--force」、checkout.sh 运行时文案不再携带迭代号 |

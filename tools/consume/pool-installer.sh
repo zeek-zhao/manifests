@@ -28,7 +28,7 @@ if [ -n "${POOL_PROXIES:-}" ]; then
     MIRROR_CANDIDATES+=("$_px")
   done < <(echo "${POOL_PROXIES}" | tr ',' '\n')
 fi
-MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0; TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"; PKG="kit"; CTD="ctd-decoder"; KIT_REF=""; JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
+MIRROR="" DATE_TAG="" LIST_ONLY=0 ASSUME_YES=0 FORCE=0 OFFLINE=0 GROUP_ARG="" TOOLS_DIR="./pool-tools" CONFIG_ONLY=0; TOOLS_DIR="$(cd "$TOOLS_DIR" 2>/dev/null && pwd)" || TOOLS_DIR="$PWD/pool-tools"; PKG="kit"; CTD="ctd-decoder"; KIT_REF=""; JOBS=4   # B10-1/P0：pool_mirror 落位并发度（每仓独立工作子目录后默认 4 安全；--jobs 可调）
 DRY_RUN=0 PLAN_ONLY=0 SNAPSHOT_ARG=""; LANDING_ROOT="./.repo-mirror"; LANDING_ROOT_EXPLICIT=0; LANDING_MARK=".landing-root"
 fail() {
   local rc="$1"; shift; printf '\n' >&2; printf '✗ 失败（rc=%s）：%s\n' "$rc" "$1" >&2; shift; local _l
@@ -60,7 +60,8 @@ pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
   --kit-ref <ref>         指定 kit 镜像引用（默认 :kit）
   --yes                   非交互模式（需配合 --group）
   --configure-only        仅生成 pool-restore.env 配置（选组+落位参数，零下载退出）；随后 restore-run.sh 执行
-  --force                 强制重取工具包
+  --force                 强制重取工具包（无条件重拉 :kit，绕过 digest 比对；探测失败静默复用时用）
+  --offline               离线复用（跳过远端 digest 探测/GHCR 访问与清单镜像 fetch，直接复用本地工具包与已落位镜像/裸仓；与 --force 互斥）
 
 示例:
   bash pool-installer.sh --configure-only --group tools   # 阶段一：只写配置不还原
@@ -73,6 +74,7 @@ pool-installer $VERSION — 镜像池一键还原启动器（零仓库克隆）
 stdin EOF 友好：无交互输入（如管道/CI 未给 --group）时打印本用法并退出 0。
 EOF
 }
+INSTALLER_ARGV=("$@")   # F-99j：保存原始参数，kit 更新后 exec 新版安装器时重建（去掉 --force 防死循环）
 while [ $# -gt 0 ]; do case "$1" in
   -h|--help) usage; exit 0;;
   --list-only) LIST_ONLY=1;;
@@ -83,9 +85,10 @@ while [ $# -gt 0 ]; do case "$1" in
   --registry-base|--mirror) MIRROR="$2"; shift;; --date) DATE_TAG="$2"; shift;; --yes) ASSUME_YES=1;;
   --jobs) JOBS="$2"; shift;;
   --landing-root) LANDING_ROOT="$2"; LANDING_ROOT_EXPLICIT=1; shift;;
-  --force) FORCE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --key) KEY_FILE_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
+  --force) FORCE=1;; --offline) OFFLINE=1;; --key-dir) KEY_DIR_ARG="$2"; shift;; --key) KEY_FILE_ARG="$2"; shift;; --kit-ref) KIT_REF="$2"; shift;; --version) echo "pool-installer $VERSION"; exit 0;;
   --configure-only) CONFIG_ONLY=1;;
   *) echo "未知参数: $1"; exit 2;; esac; shift; done
+if [ "$OFFLINE" = 1 ] && [ "$FORCE" = 1 ]; then echo "错误: --offline 与 --force 互斥（离线复用 vs 强制重取）"; exit 2; fi
 if [ ! -t 0 ] && [ "$ASSUME_YES" = 0 ] && [ "$LIST_ONLY" = 0 ] && [ "$PLAN_ONLY" = 0 ] && [ -z "$GROUP_ARG" ] && [ "$CONFIG_ONLY" = 0 ]; then
   usage; exit 0
 fi
@@ -297,7 +300,12 @@ else
   KIT_FILES="README.txt checksums.txt"   # kit 内无 config：只用构建期 README + checksums 自描述
 fi
 kit_ok() { for f in $KIT_FILES; do [ -f "$TOOLS_DIR/$f" ] || return 1; done; return 0; }
-if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
+if [ "$OFFLINE" = 1 ]; then
+  # F-99j 离线复用：跳过远端 digest 探测与 :kit 重取，直接复用本地工具包（缺则报错指引联网跑一次）
+  if kit_ok; then echo "离线模式：复用本地工具包 $TOOLS_DIR（跳过远端 digest 探测与重取）"; else
+    echo "错误: --offline 需要本地已有完整工具包 $TOOLS_DIR（缺关键文件）——请先联网运行一次安装器（或 --force）" >&2; exit 3
+  fi
+elif [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
   if ! kit_ok; then
     echo "检测到 $TOOLS_DIR 不完整（缺关键文件，可能为密钥放置目录或旧版布局）——自动降级为强制重取"; FORCE=1
   else
@@ -310,6 +318,9 @@ if [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
       if [ "$_local_kit_digest" != "$_remote_kit_digest" ]; then
         _local_short="无"; [ -n "$_local_kit_digest" ] && _local_short="${_local_kit_digest:0:12}"; echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"; FORCE=1
       fi
+    elif [ -n "$_local_kit_digest" ]; then
+      # F-99j：探测失败不再静默复用——明确告知沿用本地 kit 及强制更新入口
+      echo "无法比对远端 digest（镜像源网络/token 问题），本次沿用本地 kit ${_local_kit_digest:0:12}；要强制更新请 --force 或改 ghcr.io 直连" >&2
     elif [ -z "$_local_kit_digest" ]; then
       echo "警告: 无法获取远程 kit digest 且本地无 .kit-digest，缓存版本未知（可 --force 重取）"
     fi
@@ -457,9 +468,15 @@ if [ "$FORCE" = 1 ] || [ ! -d "$TOOLS_DIR" ]; then
     printf '%s\n' "$_new_kit_digest" > "$TOOLS_DIR/.kit-digest"; printf 'version=%s ref=%s\n' "$VERSION" "$IMG_REF" > "$TOOLS_DIR/.kit-version"
   fi
   echo "更新 $TOOLS_DIR（:kit digest 变了或首次拉取，已重取）"
-  if [ -f "$TOOLS_DIR/key.txt" ] || [ -f "$TOOLS_DIR/jwe.key" ]; then
-    echo "密钥保留: $TOOLS_DIR 中的 key.txt / jwe.key 未被覆盖——加密仓可还原"
+  # F-99j：kit 更新落盘后重启进新版安装器（原参数去掉 --force 防死循环；新版 digest 已与远端一致，不会再触发重取）
+  _NEWARGS=(); for _a in "${INSTALLER_ARGV[@]:-}"; do [ "$_a" = "--force" ] && continue; [ -n "$_a" ] || continue; _NEWARGS+=("$_a"); done
+  echo "工具包已更新（本次运行仍为旧版脚本），重启安装器以使用新版…"
+  if [ -f "$TOOLS_DIR/key.txt" ] || [ -f "$TOOLS_DIR/jwe.key" ]; then echo "密钥保留: $TOOLS_DIR 中的 key.txt / jwe.key 未被覆盖——加密仓可还原"; fi
+  # exec 不得带 || 兜底（会退化为 fork+管道，stdout 被劫持卡死交互流程）；兜底改为先验文件存在
+  if [ -f "$TOOLS_DIR/pool-installer.sh" ]; then
+    exec bash "$TOOLS_DIR/pool-installer.sh" ${_NEWARGS[@]+"${_NEWARGS[@]}"} --registry-base "$GHCR_BASE"
   fi
+  echo "工具包已更新，请重跑一次安装器" >&2; exit 0
 else
   echo "复用 $TOOLS_DIR（digest 与 :kit 一致）"
 fi
@@ -600,7 +617,7 @@ _SEED_MREF="$MIRROR_ROOT_ABS/manifests.git"
 if [ -d "$_SEED_MREF" ] && ! git -C "$_SEED_MREF" cat-file -e "main:manifests/default.xml" 2>/dev/null; then
   echo "检测到旧版落位（manifests.git 种子结构与当前脚本不一致：default.xml 在仓库根，缺 manifests/ 子目录）"
   echo "将增量更新清单结构（不删除既有镜像仓）…"
-  if git -C "$_SEED_MREF" fetch -q --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' 2>/dev/null &&
+  if [ "$OFFLINE" = 1 ]; then :; elif git -C "$_SEED_MREF" fetch -q --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' 2>/dev/null &&
      git -C "$_SEED_MREF" cat-file -e "main:manifests/default.xml" 2>/dev/null; then
     echo "清单结构已刷新为新结构（既有镜像未动）。"
   else
@@ -804,7 +821,7 @@ if [ ! -d "$MREF" ]; then
   [ -d "$MREF" ] ||
     git clone -q --mirror https://github.com/zeek-zhao/manifests.git "$MREF" 2>/dev/null || true
 fi
-if [ -d "$MREF" ] &&
+if [ "$OFFLINE" != 1 ] && [ -d "$MREF" ] &&
    git -C "$MREF" fetch -q --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' 2>/dev/null; then
   echo "manifests 本地镜像已就绪并更新: $MREF"
 elif [ -d "$MREF" ]; then
@@ -885,7 +902,7 @@ if [ -f "\$GF" ]; then
     case "\$_g" in
       *[!A-Za-z0-9._-]*|[0-9]*|-*|.*)
         # 数字开头=历史序号垃圾；横线/点开头与含非法字符均不可能是组名
-        echo "跳过无效组条目（F-97 净化，数字序号/非法字符）: \$_raw" >&2; continue ;;
+        echo "跳过无效组条目（组名净化：数字序号/非法字符）: \$_raw" >&2; continue ;;
     esac
     _SYNC_GROUPS+=("\$_g")
   done < "\$GF"
@@ -903,7 +920,7 @@ GROUP_ARG="\$(IFS=,; echo "\${_SYNC_GROUPS[*]}")"
 MURL="https://github.com/zeek-zhao/manifests.git"
 if [ -d "\$MIRROR_ROOT/manifests.git" ]; then
   MURL="\$MIRROR_ROOT/manifests.git"
-  echo "清单源: 本地镜像 manifests.git（F-97；GitHub 直连不稳定兜底）"
+  echo "清单源: 本地镜像 manifests.git（结构自检通过；GitHub 直连不稳定时的离线兜底）"
 else
   echo "清单源: https 真仓（本地镜像缺失，回退直连）"
 fi
@@ -964,4 +981,4 @@ if [ -n "${REPO_URL:-}" ]; then
 else
   echo "提示: 首次 repo init 需下载 repo 源码；国内请 export REPO_URL=https://mirrors.tuna.tsinghua.edu.cn/git/git-repo（storage.googleapis.com 墙外时用清华镜像）"
 fi
-echo "提示: manifest 清单源=本地 manifests.git 镜像优先（F-97），缺失回退 https 真仓；--reference 走本地 mirror 对象优先，缺仓自动回退网络"
+echo "提示: manifest 清单源=本地 manifests.git 镜像优先（离线兜底），缺失回退 https 真仓；--reference 走本地 mirror 对象优先，缺仓自动回退网络"

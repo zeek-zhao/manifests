@@ -63,6 +63,10 @@ A4  checkout.sh 会输出「原因分析 + 建议动作」块（F-99h）：多�
     bash <mirror根>/mirror-sync.sh 刷新 manifests.git 后重跑；网络类先
     bash github-proxy-config.sh set。清单镜像与种子不会被自动删除；
     列表类临时文件保留在 pool-tools/.trash/（可手动清理）。
+Q5  提示/话术还是旧文案？
+A5  本地工具包是旧版且探测链路失效：bash pool-installer.sh --force 无条件重取 :kit
+    （更新落盘后自动重启进新版安装器）；完全离线时用 --offline 跳过远端探测直接复用
+    本地工具包与已落位镜像/裸仓（与 --force 互斥）。
     推荐一律走封装脚本：更新镜像 bash <mirror根>/mirror-sync.sh、检出/更新工作区
     bash <mirror根>/checkout.sh <工作区>（自动切分支）、代理 bash github-proxy-config.sh set。
 
