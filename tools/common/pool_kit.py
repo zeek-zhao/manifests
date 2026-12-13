@@ -54,7 +54,8 @@ A2  还原与拉取默认匿名、不需要 PAT；私有仓（如 manifests.git�
 Q3  mirror-sync 某仓 FAIL？
 A3  FAIL 行带真实 fetch stderr 摘要，按报错处理：认证/超时类设 GH_PAT（私有仓）或
     bash github-proxy-config.sh set <代理主机> <代理key>（写全局 insteadOf 走代理）后
-    重跑；镜像源同理设 GHCR_BASE=ghcr.nju.edu.cn。
+    重跑；镜像源由安装器启动菜单选择（F-99f：1=ghcr.io 直连默认，2~6=国内代理源），
+    后期切换编辑 pool-restore.env 的 GHCR_BASE 即可。
     origin 缺失的落位仓由 manifests XML 映射兜底注入；登记表不在候选位置时 --stats 显式指定。
 
 完整文档：manifests 仓库 docs/00-guide/GUIDE-main.md

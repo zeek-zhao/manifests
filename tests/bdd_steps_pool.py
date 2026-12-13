@@ -1883,7 +1883,7 @@ def _b23_parse_menu(text):
     for m in re.finditer('^(\\d+)\\)\\s+(\\S+)\\s+(\\d+) 仓\\s+(\\S+) MB\\s+(.+)$', text, re.M):
         rows.append({'idx': int(m.group(1)), 'group': m.group(2), 'repos': int(m.group(3)), 'size': m.group(4), 'tail': m.group(5).strip()})
     return rows
-def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900):
+def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900, delete_at=0):
     import os as _os; import pty as _pty; import select as _select; import signal as _signal; import time as _time; (pid, fd) = _pty.fork()
     if pid == 0:
         try: _os.chdir(cwd); _os.environ['TERM'] = 'dumb'; _os.execvp(script_args[0], script_args)
@@ -1900,7 +1900,7 @@ def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900):
         if sent < len(inputs):
             (trig, payload) = inputs[sent]; cnt = text.count(trig)
             if cnt > seen[sent]:
-                if not deleted:
+                if not deleted and sent >= delete_at:
                     ms = _os.path.join(cwd, 'pool-tools', '.menu.tsv')
                     if _os.path.exists(ms): _os.remove(ms)
                     deleted = True
@@ -1912,14 +1912,14 @@ def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900):
     try: _os.close(fd)
     except OSError: pass
     (_, status) = _os.waitpid(pid, 0); return (buf.decode('utf-8', 'replace'), _os.waitstatus_to_exitcode(status))
-def _b23_run(ctx, payload, delete_source=False):
-    import ast; import os as _os; import unittest as _unittest; pairs = [(a, b) for (a, b) in ast.literal_eval(payload)];     ctx['b23_dir'] = _b23_workdir();     args = ['bash', str(_ROOT / 'tools' / 'consume' / 'pool-installer.sh'), '--landing-root', _os.path.join(ctx['b23_dir'], 'landing')];     (out, rc) = _pty_drive(args, pairs, ctx['b23_dir'], delete_source=delete_source)
+def _b23_run(ctx, payload, delete_source=False, delete_at=0):
+    import ast; import os as _os; import unittest as _unittest; pairs = [(a, b) for (a, b) in ast.literal_eval(payload)];     ctx['b23_dir'] = _b23_workdir();     args = ['bash', str(_ROOT / 'tools' / 'consume' / 'pool-installer.sh'), '--landing-root', _os.path.join(ctx['b23_dir'], 'landing')];     (out, rc) = _pty_drive(args, pairs, ctx['b23_dir'], delete_source=delete_source, delete_at=delete_at)
     if 'bootstrap 失败' in out: raise _unittest.SkipTest('ghcr 不可达，PTY 场景跳过（%s）' % out[-200:])
     (ctx['pty_out'], ctx['pty_rc']) = (out, rc); ctx['b23_menu'] = _b23_parse_menu(out)
 @step('when', 'PTY 驱动安装器 输入序列 (\\[.+\\])')
 def when_b23_pty(ctx, payload): _b23_run(ctx, payload)
 @step('when', 'PTY 驱动安装器 删除解析源后输入 (\\[.+\\])')
-def when_b23_pty_del(ctx, payload): _b23_run(ctx, payload, delete_source=True)
+def when_b23_pty_del(ctx, payload): _b23_run(ctx, payload, delete_source=True, delete_at=1)  # F-99f：删除触发点=组编号提示（镜像源菜单在解析源之前出现，过早删会被重建）
 @step('then', 'PTY 全程无 Traceback 且退出码为 (\\d+)')
 def then_b23_no_traceback(ctx, rc):
     assert 'Traceback' not in ctx['pty_out'], '出现裸 traceback：%s' % ctx['pty_out'][-800:];     assert ctx['pty_rc'] == int(rc), '退出码 %s != %s，输出尾部：%s' % (ctx['pty_rc'], rc, ctx['pty_out'][-500:])
@@ -2022,16 +2022,6 @@ def when_v2_env(ctx):
 def then_v2_env_comment(ctx, needle): assert needle in _V2['env_src'], needle
 @step('then', 'restore-run 仅在 POOL_GHCR_BASE 非空时传 --mirror')
 def then_v2_rr_mirror(ctx): assert '[ -n "${POOL_GHCR_BASE:-}" ] && ARGS+=(--mirror "$POOL_GHCR_BASE")' in _V2['rr_src'], 'restore-run 未做条件 --mirror'
-@step('when', '检查 installer 镜像源探测分支')
-def when_v2_probe(ctx):
-    _V2['probe_src'] = _V2.get('env_src') or ''
-    if not _V2['probe_src']:
-        root = Path(__file__).resolve().parents[1]; _V2['probe_src'] = (root / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8')
-@step('then', '指定 MIRROR 非空时调用 probe')
-def then_v2_probe_call(ctx): i = _V2['probe_src'].index('if [ -n "$MIRROR" ]'); assert 'probe "$MIRROR"' in _V2['probe_src'][i:i + 300]
-@step('then', 'probe 失败分支输出 \\"([^\\"]+)\\" 并退出码 (\\d+)')
-def then_v2_probe_fail(ctx, msg, code):
-    i = _V2['probe_src'].index('探测不可用'); seg = _V2['probe_src'][max(0, i - 100):i + 300]; assert msg in seg and 'exit %s' % code in seg, seg
 @step('when', '检查 installer configure-only 分支')
 def when_v2_config(ctx):
     root = Path(__file__).resolve().parents[1]; src = (root / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8');     i = src.index('--configure-only'); _V2['cfg_src'] = src[i:src.index('# ---- plan（零下载）', i)]

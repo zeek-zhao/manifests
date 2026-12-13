@@ -98,9 +98,9 @@ POOL_GROUPS="$GROUP_CSV"
 POOL_TAG="${DATE_TAG:-}"            # 留空=稳定 tag（=最新）；可填分钟 tag（<桶>-<YYYYMMDD-HHMM>）做时间点还原
 POOL_LANDING="$MIRROR_ROOT_ABS"
 POOL_KEY_DIR="${_KEYF%/*}"          # JWE 私钥所在目录（jwe.key）；全公开仓可留空
-POOL_GHCR_BASE="${GHCR_BASE:-}"     # 留空=自动探测直连/代理；镜像站代理填 https://<host>（须代理 ghcr 包 API）
+POOL_GHCR_BASE="${GHCR_BASE:-}"     # installer 菜单选择的 GHCR 镜像源（F-99f；回车=ghcr.io 直连；下次运行菜单默认=本次选择）
 POOL_JOBS="$JOBS"
-GHCR_BASE="${GHCR_BASE:-ghcr.io}"     # F-99 registry 主机头：默认 ghcr.io；可选 ghcr.nju.edu.cn（南大镜像，替换主机头）
+GHCR_BASE="${GHCR_BASE:-ghcr.io}"     # F-99/F-99f registry 主机头：菜单 1=ghcr.io 直连；2~6=国内代理源；本文件即菜单持久化载体
 # F-99e：旧版 GIT URL 前缀开关已下线（代理统一走 github-proxy-config.sh 配置全局 insteadOf）；
 # 旧 env 文件若残留该前缀字段，本脚本不读取、不报错。
 ENVEOF
@@ -226,45 +226,58 @@ elif [ -n "$KEY_DIR_ARG" ]; then
     exit 2
   fi
 fi
-echo "== [2/5] 镜像源（自动探测直连，失败才列代理；无需输入任何 URL）=="
-probe() { local c; c=$(curl -sm 8 -o /dev/null -w "%{http_code}" "${1:-https://ghcr.io}/v2/" 2>/dev/null); [ "$c" = 200 ] || [ "$c" = 401 ]; }
+echo "== [2/5] 镜像源（编号菜单选择；回车=直连；结果写入 pool-restore.env 记忆）=="
+# ===F99F-MENU-BEGIN===（F-99f：菜单制选镜像源，不做连通性探测——直连连通但质量差时探测不可靠）
+# 候选清单在此维护（可自行增删；1=ghcr.io 直连为默认；POOL_PROXIES/代理列表文件条目自动追加其后）
+GHCR_MENU_CANDIDATES=(
+  "ghcr.io:ghcr.io 直连（官方，默认）"
+  "ghcr.nju.edu.cn:ghcr.nju.edu.cn（南大镜像）"
+  "ghcr.m.daocloud.io:ghcr.m.daocloud.io（DaoCloud）"
+  "docker.1ms.run:docker.1ms.run"
+  "hub.rat.dev:hub.rat.dev"
+  "ghcrproxy.gotonode.dev:ghcrproxy.gotonode.dev"
+)
+_norm_base() { local b="${1:-}"; b="${b#https://}"; b="${b#http://}"; b="${b%/}"; printf '%s' "$b"; }
+ghcr_menu() {  # $1=已有 pool-restore.env 路径（读 GHCR_BASE 记忆上次选择）；stdin=编号输入；
+               # 菜单与提示 → stderr；stdout=所选 base（https://host）；非法输入重问一次后落默认
+  local _all=("${GHCR_MENU_CANDIDATES[@]}") _p _mark _def=1 _tries=0 _sel _prev i c
+  for c in "${MIRROR_CANDIDATES[@]:-}"; do [ -n "$c" ] && _all+=("$c"); done 2>/dev/null
+  _prev="$(_norm_base "$(grep -E '^GHCR_BASE=' "$1" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')")"
+  if [ -n "$_prev" ]; then i=1; for c in "${_all[@]}"; do [ "$(_norm_base "${c%%:*}")" = "$_prev" ] && _def=$i && break; i=$((i+1)); done; fi
+  i=1
+  for c in "${_all[@]}"; do
+    _mark=""; [ "$i" = "$_def" ] && _mark="（回车=默认）"
+    if [ "$i" = "$_def" ] && [ -n "$_prev" ]; then _mark="（上次选择，回车=此项）"; fi
+    echo "  $i) ${c#*:}$_mark" >&2
+    i=$((i+1))
+  done
+  while :; do
+    printf '选择镜像源编号（回车=默认）: ' >&2
+    _p=""; read -r _p || true
+    case "$_p" in "") _p="$_def"; break ;; *[!0-9]*) : ;;
+      *) [ "$_p" -ge 1 ] && [ "$_p" -le "${#_all[@]}" ] && break ;;
+    esac
+    _tries=$((_tries+1))
+    if [ "$_tries" -ge 2 ]; then _p="$_def"; break; fi
+    echo "无效编号「$_p」，请重新输入" >&2
+  done
+  _sel="${_all[$((_p-1))]%%:*}"
+  echo "当前模式: $_sel" >&2
+  printf 'https://%s' "$_sel"
+}
+if [ -n "$MIRROR" ]; then
+  GHCR_BASE="https://$(_norm_base "$MIRROR")"; echo "已用 --registry-base/--mirror 指定镜像源: $(_norm_base "$MIRROR")（跳过菜单）"
+elif [ "$ASSUME_YES" = 1 ] || [ "$LIST_ONLY" = 1 ]; then
+  _prev="$(_norm_base "$(grep -E '^GHCR_BASE=' "${MIRROR_ROOT_ABS:-/nonexistent}/pool-restore.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"')")"
+  GHCR_BASE="${GHCR_BASE:-https://${_prev:-ghcr.io}}"; echo "非交互模式: 使用 $(_norm_base "$GHCR_BASE")（跳过菜单）"
+else
+  GHCR_BASE="$(ghcr_menu "${MIRROR_ROOT_ABS:-/nonexistent}/pool-restore.env")"
+fi
+case "$GHCR_BASE" in https://*|http://*) : ;; *) GHCR_BASE="https://$GHCR_BASE" ;; esac  # F-99 防呆：主机头形式自动补 scheme
+export GHCR_BASE
+# ===F99F-MENU-END===
 if [ "$ASSUME_YES" = 1 ] && [ "$LIST_ONLY" = 0 ] && [ -z "$GROUP_ARG" ]; then
   echo "非交互模式需要 --group（--key-dir 可选，全公开仓无需密钥）" >&2; exit 1
-fi
-pick=""
-if [ -n "$MIRROR" ]; then
-  if probe "$MIRROR"; then
-    echo "已用 --registry-base/--mirror 指定镜像源: $MIRROR（探测可用）"
-  else
-    echo "错误: 指定的镜像源 $MIRROR 探测不可用（/v2/ 无 200/401）——该站可能不代理 ghcr 包 API" >&2; echo "处置: 改用 POOL_GHCR_BASE 留空（自动探测直连/代理），或换 ghcr 可用代理（如 ghcr.nju.edu.cn）" >&2; exit 5
-  fi
-elif probe ""; then
-  echo "探测: ghcr.io 直连可用 —— 自动选择直连（无需输入任何 URL）"; pick=0
-else
-  echo "探测: ghcr.io 直连不可用"; echo "提示: 国内镜像代理的 token 端点常返回 502（如 ghcr.nju.edu.cn），不要据此判定 ghcr 故障；优先直连 ghcr.io（实测 200/0.5s）"
-  if [ "${#MIRROR_CANDIDATES[@]}" -eq 0 ]; then
-    echo "未配置任何代理（POOL_PROXIES 为空）——继续尝试直连，失败会在工具包阶段报错"; pick=0
-  elif [ "$ASSUME_YES" = 1 ] || [ "$LIST_ONLY" = 1 ]; then
-    echo "非交互模式：直连 ghcr.io 失败且无可选代理，仍尝试直连"; pick=0
-  else
-    echo "自动探测失败，可选代理（输入编号；回车=仍尝试直连）："; i=1; for c in "${MIRROR_CANDIDATES[@]}"; do echo "  $i) 镜像代理 ${c%%:*}  ${c#*:}（registry API 前缀）"; i=$((i+1)); done
-    while :; do
-      ask "选择代理编号（回车=直连）: " pick
-      case "$pick" in "") pick=0; break ;; *[!0-9]*) echo "无效编号「$pick」，请重新输入"; continue ;; esac
-      [ "$pick" -le "${#MIRROR_CANDIDATES[@]}" ] || { echo "编号超范围，请重新输入"; continue; }
-      break
-    done
-  fi
-fi
-if [ "$pick" = 0 ]; then
-  MIRROR=""; echo "当前模式: 直连 ghcr.io"
-else
-  MIRROR="${MIRROR_CANDIDATES[$((pick-1))]%%:*}"; echo "当前镜像源: $MIRROR（registry API 经 GHCR_BASE 走代理）"
-fi
-export GHCR_BASE="${GHCR_BASE:-https://ghcr.io}"
-case "$GHCR_BASE" in https://*|http://*) : ;; *) export GHCR_BASE="https://$GHCR_BASE" ;; esac  # F-99 防呆：主机头形式自动补 scheme
-if [ -n "$MIRROR" ] && [ "${GHCR_BASE}" = "https://ghcr.io" ]; then
-  export GHCR_BASE="https://$MIRROR"
 fi
 PULL_REF="$IMAGE"; echo "== [3/5] 工具包（比对远程 :kit digest，旧则自动重取）=="; IMG_REF="${KIT_REF:-${PULL_REF}:kit}"
 _kit_from_yaml=$(python3 - 2>/dev/null <<'PY' || true
@@ -851,15 +864,20 @@ repo init -u "\$MURL" -b "\$BRANCH" \
 repo sync -j4
 # F-99e：sync 后自动把各仓切到默认分支（dest-branch → origin/HEAD → master/main），
 # repo sync 的 detached HEAD 只是一次性钉 revision；切上分支后即可正常 git pull。
-_CB="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)/checkout-branch.sh"
-if [ -f "\$_CB" ]; then
+# F-99f：checkout-branch.sh 查找序（用户真机踩到只在 pool-tools/ 有）：
+# ① checkout.sh 同目录 ② 同目录 pool-tools/ ③ kit 工具目录（生成期绝对路径）→ 都没有才提示并列出已查路径
+_CB_SELF="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+_CB_LIST=("\$_CB_SELF/checkout-branch.sh" "\$_CB_SELF/pool-tools/checkout-branch.sh" "__KIT_TOOLS__/checkout-branch.sh")
+_CB=""
+for _c in "\${_CB_LIST[@]}"; do if [ -f "\$_c" ]; then _CB="\$_c"; break; fi; done
+if [ -n "\$_CB" ]; then
   bash "\$_CB" "\$DEST" || echo "警告: checkout-branch 有仓未切上分支（明细见上），可单独重跑: bash \$_CB <工作区根>" >&2
 else
-  echo "提示: 未找到 checkout-branch.sh（跳过自动切分支）；需要开发请手动运行 repo start 或 checkout-branch.sh" >&2
+  echo "提示: 未找到 checkout-branch.sh，已查: \${_CB_LIST[*]}（跳过自动切分支）；需要开发请手动运行 repo start 或: bash pool-tools/checkout-branch.sh <工作区根>" >&2
 fi
 echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https；已自动切默认分支）"
 CKEOF
-chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
+sed -i "s|__KIT_TOOLS__|$TOOLS_DIR|" "$MIRROR_ROOT_ABS/checkout.sh"; chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"
 if [ -n "${REPO_URL:-}" ]; then
   echo "提示: repo 源码走本地 mirror（REPO_URL=$REPO_URL，已写入 repo-env.sh）；检出建议加 --reference=$MIRROR_ROOT_ABS/ 加速"
 else

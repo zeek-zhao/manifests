@@ -122,8 +122,13 @@ bash github-proxy-config.sh unset                     # 撤销本脚本写入的
 # 原理：git 传输时自动把 https://github.com/ 等重写为 <代理主机>/gh/<key>/https://github.com/，
 # 仓库 URL、checkout.sh、镜像配置一律不感知；旧 pool-restore.env 残留 GIT_URL_PREFIX 字段会被忽略不报错。
 
-GHCR_BASE=ghcr.io # registry 主机头，默认 ghcr.io；南大镜像填 ghcr.nju.edu.cn（只替换主机头，owner/repo 不变）；
-                  # restore-run.sh 经 --mirror 透传给镜像拉取
+GHCR_BASE 镜像源（F-99f 菜单制）：安装器启动列编号菜单——1=ghcr.io 直连（默认，回车即选）、
+                  2~6=常用国内代理源（ghcr.nju.edu.cn 南大 / ghcr.m.daocloud.io DaoCloud /
+                  docker.1ms.run / hub.rat.dev / ghcrproxy.gotonode.dev，POOL_PROXIES 条目自动追加）；
+                  选择写回 pool-restore.env 的 GHCR_BASE 持久化，下次运行菜单默认=上次选择；
+                  --registry-base/--mirror 显式指定时跳过菜单；脚本不做连通性探测（直连连通但
+                  质量差时探测不可靠）；restore-run.sh 经 --mirror 透传给镜像拉取（只替换主机头，
+                  owner/repo 不变）。后期切换直接编辑 pool-restore.env 的 GHCR_BASE 亦可。
 GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：github 源仓 fetch 时以
                   # http.extraHeader 临时注入（Basic x-access-token:<PAT>），token 不写裸仓
                   # config、不落盘；仅 github 源参与注入，gitee 等镜像源不受影响
@@ -134,6 +139,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 - **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision，**sync 成功后 checkout.sh 自动调用 checkout-branch.sh** 把各仓切上远端默认分支，无需手动二次调用（脚本找不到 checkout-branch.sh 时会提示手动执行）。
 - **默认分支解析序**（逐仓）：manifest XML（`.repo/manifests/*.xml`，含 include 递归）里该 project 的 `dest-branch` 优先 → `origin/HEAD` 符号引用 → 回退 `main`/`master`。
 - **切分支后逐仓报 ahead/behind**（`git rev-list --count <remote>/<分支>..HEAD`）：已上分支的仓同样报告；detached/异常仓显式标注原因（remote 引用缺失/空仓），不出空值；`checkout-branch.sh <检出根>` 也可独立手动重跑。
+- **checkout-branch.sh 查找序**（F-99f）：checkout.sh 同目录 → 同目录 `pool-tools/` → kit 工具目录（生成期记录的绝对路径）；都找不到才提示并列出已查路径。手动用法 `bash pool-tools/checkout-branch.sh <检出根>` 始终有效。
 - **开发** = sync 自动上分支后直接 `git pull`；或 `repo start <branch> [--all]` 建工作分支。detached HEAD 只是 repo sync 的中间态，正常流程下不会停留在 detached。
 - **排障**：mirror-sync FAIL 行带真实 fetch stderr 摘要，按报错处理——认证类（私有仓缺认证）在 `pool-restore.env` 设 `GH_PAT`；网络受限先 `bash github-proxy-config.sh set <主机> <key>`（全局 insteadOf，五域代理）后重跑；镜像源同理换 `GHCR_BASE`。
 - origin 缺失的落位仓（bundle/本地种子形态）由 `manifests/default.xml`（含 include 递归）的 project name→url 映射兜底注入 origin；XML 也没有的仓报 SKIP 并附原因。
@@ -159,3 +165,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.3 | 2026-12-13 | F-99c：§6.1 落位裸仓自带 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写说明 |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
+| v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |

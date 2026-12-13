@@ -1,5 +1,5 @@
 @V2
-功能: 镜像池 v2 整改——分钟级 tag / 构建期体积采集 / 两步工作流 / 镜像源探测
+功能: 镜像池 v2 整改——分钟级 tag / 构建期体积采集 / 两步工作流 / 镜像源菜单制（F-99f）
 
   @SC-V2-01
   场景: ci_matrix tag 归一支持分钟级（v2-A）
@@ -33,16 +33,16 @@
     而且 vue 体积显示 "未知"
 
   @SC-V2-05
-  场景: installer env 模板镜像源默认留空=自动探测（v2-D）
+  场景: installer env 模板镜像源=菜单选择写入（F-99f 取代 v2-D 自动探测）
     当 检查 installer env 模板
-    那么 POOL_GHCR_BASE 注释含 "留空=自动探测"
+    那么 POOL_GHCR_BASE 注释含 "菜单选择的 GHCR 镜像源"
     而且 restore-run 仅在 POOL_GHCR_BASE 非空时传 --mirror
 
   @SC-V2-06
-  场景: 显式镜像源不可用即 rc=5 明确报错（v2-D）
-    当 检查 installer 镜像源探测分支
-    那么 指定 MIRROR 非空时调用 probe
-    而且 probe 失败分支输出 "探测不可用" 并退出码 5
+  场景: 镜像源菜单制——显式 --mirror 跳过菜单且无探测（F-99f 取代 SC-V2-06 探测分支）
+    当 检查 installer 镜像源菜单分支
+    那么 installer 不含连通性探测 probe
+    而且 MIRROR 非空时跳过菜单直接 GHCR_BASE=mirror 且防呆补 scheme
 
   @SC-V2-07
   场景: configure-only 含加密桶时配置期询问私钥（v2-C）
