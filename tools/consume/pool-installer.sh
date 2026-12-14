@@ -849,7 +849,7 @@ elif [ -d "$MREF" ]; then
 else
   echo "警告: manifests 本地镜像不可用，checkout.sh 将回退 https 直连真仓"
 fi
-echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（推荐封装脚本，自动切默认分支）: bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"; echo "   附录（等价裸命令）: repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新镜像: bash $MIRROR_ROOT_ABS/mirror-sync.sh；更新已有工作区: bash $MIRROR_ROOT_ABS/checkout.sh <工作区>（repo sync 到新钉 revision 并自动切分支）"; echo "③ 代理: bash $TOOLS_DIR/github-proxy-config.sh set"
+echo "组清单（累积并集，只增不减）: $(tr '\n' ',' < "$MIRROR_ROOT_ABS/pool-groups.txt" | sed 's/,$//') → $MIRROR_ROOT_ABS/pool-groups.txt"; echo "① 初次检出（推荐封装脚本，自动切默认分支）: bash $MIRROR_ROOT_ABS/checkout.sh <目标目录>"; echo "   附录（等价裸命令，本地镜像 file:// 为主）: repo init -u file://$MIRROR_ROOT_ABS/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4；清单镜像缺失时等价回退: repo init -u https://github.com/zeek-zhao/manifests.git -b $_MBRANCH -m manifests/default.xml --reference=$MIRROR_ROOT_ABS/ --no-clone-bundle && repo sync -j4"; echo "② 更新镜像: bash $MIRROR_ROOT_ABS/mirror-sync.sh；更新已有工作区: bash $MIRROR_ROOT_ABS/checkout.sh <工作区>（repo sync 到新钉 revision 并自动切分支）"; echo "③ 代理: bash $TOOLS_DIR/github-proxy-config.sh set"
 echo "   附录（裸 git 更新）: cd <工作区> && repo sync -j4    # 真仓 default.xml 更新后 sync 即得新仓（-g 并集见 pool-groups.txt）"
 if [ "${SKIP_PRIVATE:-0}" -gt 0 ]; then
   echo "未还原（$SKIP_PRIVATE 仓缺私钥，已跳过加密仓）"
@@ -902,6 +902,7 @@ cat > "$MIRROR_ROOT_ABS/checkout.sh" <<CKEOF
 # 本地优先：fetch 保持 https://github.com/，--reference（git alternates）让对象先查
 # 本地 mirror；镜像缺失的仓自动回退网络拉取——无需任何本地/远程切换处理。
 set -euo pipefail
+_CK_T0=\$SECONDS
 MIRROR_ROOT="$MIRROR_ROOT_ABS"
 BRANCH="$_MBRANCH"
 GROUP_CSV="$GROUP_CSV"
@@ -976,10 +977,75 @@ if ! repo init -u "\$MURL" -b "\$BRANCH" \
   } >&2
   exit 3
 fi
+# F-99n：检出前不动任何文件系统（预创建 PO 目录会破坏 repo 的 init/clone 流程，
+# 真机实证）；alternates 修复与协商 refs 预置在 sync 后执行（见下方 PY99N 块）。
 if ! repo sync -j4; then
   echo "== 原因分析 == repo sync 失败：多为网络超时或镜像缺仓回退失败；建议 bash \$MIRROR_ROOT/mirror-sync.sh 更新镜像后重跑: bash \$_CHK_SRC <工作区>" >&2
   exit 3
 fi
+# F-99n：alternates 修复 + 协商 refs 预置（sync 后执行）。
+# repo 自写的 alternates 是死指针：<mirror>/<name>.git.git/objects（name 已含 .git，
+# repo 又追加 .git）——真身是 <mirror>/<name>/objects。这里逐仓追加正确真身行
+# （不删 repo 原行，git 会忽略不存在的路径）；并向 projects/<path>.git 预置
+# refs/mirror-seed/head（对象经 alternates 链可达）→ 下次 fetch 协商把镜像提交
+# 当本地 have，重跑 sync 流量从 ~29MB/仓 降到 MB 级（github_https/gitee_https/
+# gitlab_https 通用，-j 并发兼容）。.repo/manifests 与 .repo/repo 自身跳过；
+# 镜像缺仓跳过（走网络回退）。本块只新增/追加，不删除任何对象。
+_ALT_SEED="\$_DEST_ABS/.repo/mirror-hit.txt"
+python3 - "\$MIRROR_ROOT" "\$_DEST_ABS" "\$_ALT_SEED" <<'PY99N'
+import os, sys
+import xml.etree.ElementTree as ET
+mirror, root, seedf = sys.argv[1], sys.argv[2], sys.argv[3]
+mroot = os.path.join(root, '.repo', 'manifests')
+seen = set(); projects = []
+def parse(path):
+    if path in seen: return
+    seen.add(path)
+    try: tree = ET.parse(path)
+    except Exception: return
+    for el in tree.getroot().iter():
+        tag = el.tag.rsplit('}', 1)[-1]
+        if tag == 'include' and el.get('name'):
+            nm = el.get('name')
+            for cand in (os.path.join(mroot, nm), os.path.join(os.path.dirname(path), nm)):
+                if os.path.isfile(cand): parse(cand); break
+        elif tag == 'project' and el.get('name'):
+            name = el.get('name'); pattr = el.get('path') or name
+            if name not in [p[0] for p in projects]: projects.append((name, pattr))
+parse(os.path.join(mroot, 'manifests', 'default.xml'))
+import subprocess as sp
+ok = 0
+with open(seedf, 'w', encoding='utf-8') as fh:
+    for (name, pattr) in projects:
+        if name in ('manifests', 'repo') or '/' not in name: continue
+        obj = os.path.join(mirror, name, 'objects')
+        head = ''
+        if os.path.isdir(obj):
+            try:
+                po = os.path.join(root, '.repo', 'project-objects', name + '.git')
+                if os.path.isdir(po):
+                    os.makedirs(os.path.join(po, 'objects', 'info'), exist_ok=True)
+                    alt = os.path.join(po, 'objects', 'info', 'alternates')
+                    old = open(alt, encoding='utf-8').read() if os.path.exists(alt) else ''
+                    if obj not in old.splitlines():
+                        open(alt, 'a', encoding='utf-8').write(obj + '\n')
+                pg = os.path.join(root, '.repo', 'projects', pattr + '.git')
+                if os.path.isdir(pg):
+                    os.makedirs(os.path.join(pg, 'refs', 'mirror-seed'), exist_ok=True)
+                    try:
+                        head = sp.check_output(['git', '--git-dir', os.path.join(mirror, name), 'rev-parse', 'HEAD'], stderr=sp.DEVNULL).decode().strip()
+                    except Exception:
+                        head = ''
+                    if head:
+                        open(os.path.join(pg, 'refs', 'mirror-seed', 'head'), 'w', encoding='utf-8').write(head + '\n')
+                else:
+                    head = ''
+                if os.path.isdir(po) or head: ok += 1
+            except OSError as exc:
+                print('warn: alternates/refs 预置失败 %s: %s' % (name, exc), file=sys.stderr)
+        fh.write('%s\t%s\t%s\n' % (name, pattr, head or '-'))
+print('alternates 修复与协商 refs 预置: %d 仓（对象本地命中；重跑 sync 近零流量）' % ok)
+PY99N
 # F-99e：sync 后自动把各仓切到默认分支（dest-branch → origin/HEAD → master/main），
 # repo sync 的 detached HEAD 只是一次性钉 revision；切上分支后即可正常 git pull。
 # F-99f：checkout-branch.sh 查找序（用户真机踩到只在 pool-tools/ 有）：
@@ -993,6 +1059,25 @@ if [ -n "\$_CB" ]; then
 else
   echo "提示: 未找到 checkout-branch.sh，已查: \${_CB_LIST[*]}（跳过自动切分支）；需要开发请手动运行 repo start 或: bash pool-tools/checkout-branch.sh <工作区根>" >&2
 fi
+# F-99n：检出统计块——逐仓对象来源（alternates 文件存在且指向 MIRROR=本地对象，
+# 否则=网络回退）+ 仓数 + .repo 体积 + 耗时
+_CK_TOTAL=0; _CK_LOCAL=0; _CK_ROWS=""
+while IFS=\$'\t' read -r _mn _mp _mh; do
+  # 只统计本次真正 sync 的仓（projects/<path>.git 已存在）；未同步组仓不计
+  [ -d "\$_DEST_ABS/.repo/projects/\$_mp.git" ] || continue
+  _CK_TOTAL=\$((_CK_TOTAL+1))
+  _altf="\$_DEST_ABS/.repo/project-objects/\$_mn.git/objects/info/alternates"
+  _alt_hit=""
+  [ -f "\$_altf" ] && _alt_hit="\$(grep -m1 "^\$MIRROR_ROOT/" "\$_altf" 2>/dev/null || true)"
+  if [ -n "\$_alt_hit" ] && [ -d "\$_alt_hit" ]; then
+    _CK_LOCAL=\$((_CK_LOCAL+1)); _CK_ROWS="\$_CK_ROWS  OK \$_mn [本地对象]\n"
+  else
+    _CK_ROWS="\$_CK_ROWS  OK \$_mn [网络回退]\n"
+  fi
+done < "\$_ALT_SEED"
+_REPO_DU="\$(du -sh "\$_DEST_ABS/.repo" 2>/dev/null | cut -f1 || echo ?)"
+printf '%b' "\$_CK_ROWS"
+echo "【检出统计】仓数 \$_CK_TOTAL（本地对象命中 \$_CK_LOCAL / 网络回退 \$((_CK_TOTAL-_CK_LOCAL))）；.repo 体积 \$_REPO_DU；耗时 \$((SECONDS-_CK_T0))s；自查: cat .repo/project-objects/*/*.git.git/objects/info/alternates"
 echo "检出完成: \$DEST（-g 分组同步；清单源本地镜像优先；对象本地 mirror 优先，镜像缺仓自动回退 https；已自动切默认分支）"
 CKEOF
 sed -i "s|__KIT_TOOLS__|$TOOLS_DIR|" "$MIRROR_ROOT_ABS/checkout.sh"; _INST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; cp -f "$_INST_DIR/checkout-branch.sh" "$MIRROR_ROOT_ABS/checkout-branch.sh" 2>/dev/null; chmod +x "$MIRROR_ROOT_ABS/checkout.sh"; echo "已生成: $MIRROR_ROOT_ABS/repo-env.sh（新 shell 先 source 它，repo 即用本地源）"; echo "已生成: $MIRROR_ROOT_ABS/checkout.sh（一键检出: $MIRROR_ROOT_ABS/checkout.sh <目标目录>）"; echo "提示: repo 在 /mnt/...（Windows 挂载盘）内 init 会 PermissionError，建议在 WSL 原生目录使用 file://"

@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.10 |
+| 版本 | v1.11 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -149,6 +149,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 - **不自动删除**（F-99h）：列表类临时文件移入 `pool-tools/.trash/` 保留并提示；清单镜像/种子任何情况下不自动删除（刷新失败保留旧种子并给出手动清理提示）。
 - **工具包强制更新与离线复用**（F-99j）：安装器新增 `--force`（无条件重拉 `:kit`，绕过 digest 比对——南大等拉透代理探测失败静默复用旧工具包时用它）与 `--offline`（跳过远端 digest 探测、GHCR 访问与清单镜像 fetch，直接复用本地工具包与已落位镜像/裸仓；两者互斥）。远端 digest 探测失败不再静默：会打印「无法比对远端 digest…本次沿用本地 kit…要强制更新请 --force 或改 ghcr.io 直连」。工具包更新落盘后自动 exec 重启进新版安装器（原参数剔除 --force，防死循环）。
 - **桶缓存**（F-99m）：落位/镜像同步会在 `<落位根>/.bucket-cache/<桶>/` 按仓 tar 的 sha256 缓存已下载的仓包——同镜像 digest 重跑安装器/mirror-sync 时命中缓存，大层零网络下载（仅重验清单小请求）。该目录**不会被工具自动清理**，磁盘紧张时手动 `rm -rf <落位根>/.bucket-cache` 即可（下次重跑重新生成）。installer 落位完成后的 plan 会显示当前缓存个数与体积。
+- **检出对象本地命中**（F-99n）：checkout.sh 在 repo init 后按清单逐仓直写 `.repo/project-objects/<owner>/<name>.git.git/objects/info/alternates → <mirror>/<owner>/<name>.git/objects`（repo 的 --reference 在本落位布局下不落盘该文件，F-99k 真机实证），并预置协商 refs——**重跑 repo sync 每仓网络从 ~29MB 降到 MB 级**：sync 的网络构成 = 引用协商必联（refs 广告/钉 revision 比对，小流量）+ 对象包下载（修复后仅钉 revision 变化的仓需要）。**自查**：`cat .repo/project-objects/*/*.git.git/objects/info/alternates`（有内容且指向落位根=本地对象生效）；检出完成后脚本输出【检出统计】逐仓标注 [本地对象]/[网络回退]。镜像缺仓自动跳过走网络回退。
 - **FAQ：提示/话术还是旧文案**（F-99j）：说明本地工具包是旧版而探测链路失效。处理：`bash pool-installer.sh --force` 重取一次工具包（更新后自动重启进新版）；网络完全不可用时下次用 `--offline` 直接复用本地落位。
 - **永不删清单**（F-99j 明示）：安装器/同步链路任何路径都不删除清单产物——落位裸仓、`:kit` 工具包镜像、`manifests.git` 种子；清理仅限人工（列表类临时文件在 `pool-tools/.trash/`）。
 - **话术优先封装脚本**（F-99h）：更新镜像 = `bash <mirror根>/mirror-sync.sh`；检出/更新工作区 = `bash <mirror根>/checkout.sh <工作区>`（自动切分支）；代理 = `bash <kit>/github-proxy-config.sh set`；裸 git/repo 命令仅作附录。
@@ -180,3 +181,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.8 | 2026-12-13 | F-99h：§6.1 checkout.sh 结构化报错（init/sync 失败点检查 + 清单结构自检 + 版本标识）、旧版落位增量迁移不删除、临时文件 .trash 保留、话术优先推荐封装脚本（裸 git 仅附录） |
 | v1.9 | 2026-12-14 | F-99j：§6.1 --force/--offline 工具包更新策略（探测失败可见提示、更新后 exec 重启、互斥）、FAQ「还是旧文案→--force」、checkout.sh 运行时文案不再携带迭代号 |
 | v1.10 | 2026-12-14 | F-99m：§6.1 桶缓存（.bucket-cache 按 sha256 缓存仓包，同 digest 重跑零大层下载、不自动清理、手动 rm -rf 说明）；下载透明化（DL_START/DL_DONE/进度心跳）；kit 更新交互 [Y/n]（默认 Y）与 --yes 非交互 |
+| v1.11 | 2026-12-14 | F-99n：§6.1 检出对象本地命中——checkout.sh 直写 project-objects alternates（--reference 不落盘的修复）+ 协商 refs 预置（重跑 sync ~29MB/仓→MB 级）+【检出统计】逐仓 [本地对象]/[网络回退] 与 alternates 自查命令；附录裸命令改 file:// 本地镜像为主、github 真仓回退 |
