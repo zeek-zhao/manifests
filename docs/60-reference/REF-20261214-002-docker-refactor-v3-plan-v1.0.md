@@ -67,14 +67,14 @@ flowchart LR
     E --> F["bash ~/pool/checkout.sh ~/work<br/>repo init -u file://~/pool/manifests.git（离线）或真仓回退<br/>-g 组 --reference=~/pool-mirror/ && sync + 自动切分支"]
 ```
 
-## 5. 试点：现有 4 小仓，公开/私有两分组
+## 5. 试点：4 个公共小仓（公开组/私有组各 2；镜像全部公共，私有语义由整包 age 加密承载）
 
 | 分组（tag） | 仓库 | 属性 | 大小 |
 |---|---|---|---|
 | `demo-plain-*`（公开组） | product-sample | public | 32KB |
 | | jenkins-shared-library | public | 99KB |
-| `demo-enc-*`（私有组，整包 age 加密） | standard-version | private | 37KB |
-| | vue-sample | private | 144KB |
+| `demo-enc-*`（私有组，整包 age 加密模拟私有还原路径） | yp-distro | public | ~2MB |
+| | manifests | public | ~4.5MB |
 
 - 测试 manifest：`tools/docker/fixtures/default-test.xml`（两组各含 2 仓）。
 - age 密钥对：**本地生成使用，不提交**（`.secrets/pool-mirror.pub` / `.key`，600；CI 侧公钥经 GitHub Secrets 注入，私钥仅测试环境挂载）。
@@ -112,11 +112,21 @@ docker pull zeek-zhao/manifests:demo-plain-202612141100      # 钉版本回退
 
 | # | 决策点 | 状态 |
 |---|---|---|
-| 1 | fixture：product-sample + jenkins-shared-library（公开组）/ standard-version + vue-sample（私有组） | 待确认 |
+| 1 | fixture 4 仓（全公共镜像，加密由整包 age 承载） | ✅ 已确认 |
 | 2 | pool-digests.txt 放仓根 | ✅ 已确认 |
-| 3 | 每类留 3 个版本 tag + 1 个浮标（浮标不计入） | 待确认 |
+| 3 | 每类留 3 个版本 tag + 1 个浮标 | ✅ 已确认（无需再议） |
 | 4 | kit 内 manifests.git = CI clone --mirror 快照 | ✅ 已确认 |
 | 5 | age 密钥对本地生成、不提交 | ✅ 已确认 |
+
+## 10. 实施方案（落地计划，确认后切 `refactor/docker-v3` 施工）
+
+| 里程碑 | 内容 | 交付物 | 验收 |
+|---|---|---|---|
+| M1 基础镜像 | Dockerfile.base（ubuntu 24.04 + git/repo/age/python3/jq + CI 内置 manifests.git 裸仓 + ENV MANIFESTS_MIRROR=/opt/manifests.git）；pool-digests.txt 机制；哈希判定 SKIP | `manifests:base-<分钟>` + 浮标 `base` | 本地 docker run 验证裸仓 file:// 可 repo init；SKIP 断言 |
+| M2 试点测试 | fixtures/default-test.xml（demo-plain/demo-enc 各 2 仓）；test 镜像 + run-tests.sh（CI+本地同套）；age 密钥本地生成流程 | `manifests:test-<分钟>`；run-tests.sh | CI 绿 + 本地绿 |
+| M3 打包/解包 | pool-pack.sh（按组：repo sync --mirror → tar → age 加密 → docker build/push → 清理旧 tag 留 3）；pool-unpack.sh（digest 比对 [Y/n]、增量落位只增不减、--registry-base 换源、私钥交互/回退）；kit deploy 入口 | pack/unpack 脚本 + `kit-<分钟>` 镜像 | 拉两次（两组独立）+ 二次还原零重复下载 |
+| M4 E2E 验收 | §5 全场景清单跑通（CI+本地）；GUIDE/README 更新新命令链 | E2E 报告 + 文档 | 用户验收 |
+| M5 真实组+清理 | 真实组逐个建镜像（用户定顺序）；ghcr 旧桶 tag/manifests-git 清理；main 合并 | 全量组镜像；清理记录 | 用户确认 |
 
 ## 附录 A：历史需求合规对照（供你核对）
 
@@ -150,3 +160,4 @@ docker pull zeek-zhao/manifests:demo-plain-202612141100      # 钉版本回退
 | v1.0 | 2026-12-14 | 首版交互稿（未实施） |
 | v1.1 | 2026-12-14 | 镜像名统一 manifests + 分钟 tag 留 3；现有小仓 fixture；age；manifests 裸仓分发 |
 | v1.2 | 2026-12-14 | 4 小仓两组（公开/私有各 2，拉两次）；age 密钥本地生成不提交；base/kit 内置 manifests.git 裸仓 + MANIFESTS_MIRROR 环境变量；增量多次还原策略延续；新增附录 A 历史需求合规对照 |
+| v1.3 | 2026-12-14 | 决策点全确认：fixture 改 4 个公共仓；新增 §10 实施方案（M1-M5） |
