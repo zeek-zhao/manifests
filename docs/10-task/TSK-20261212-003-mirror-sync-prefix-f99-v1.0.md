@@ -3,7 +3,7 @@
 | 属性 | 内容 |
 |---|---|
 | 编号 | TSK-20261212-003 |
-| 版本 | v1.0 |
+| 版本 | v1.9 |
 | 日期 | 2026-12-12 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao（已确认，直接开工） |
@@ -52,3 +52,4 @@
 | v1.6 | 2026-12-13 | F-99g：GHCR 认证自适应——manifest 匿名先试，401 按 WWW-Authenticate realm 解析 token 端点换 token 重试，换不到则匿名兜底（kit_bootstrap/kit_pull/pool_restore 统一生效）；根因：ghcr.nju.edu.cn 等拉透代理无 /token 端点（匿名可拉），旧硬编码先取 /token 直接 404；真机 nju 实测 bootstrap+kit_pull OK、ghcr.io 直连回归 OK；SC-F99G-01~03 新增（fake registry）；GUIDE v1.7 §6 排障行（见 LOG-20261213-004） |
 | v1.7 | 2026-12-13 | F-99h：用户真机旧版落位（manifests.git 种子 default.xml 在仓库根）跑新版 checkout.sh 报裸 fatal manifest not available——根因=旧数据+新脚本结构错位。修复：① checkout.sh 模板 init 前自检清单结构（git cat-file），init/sync 失败点全检查并输出「原因分析+建议动作」结构化块（rc=3，提示重跑安装器或 mirror-sync.sh 刷新、网络类走 github-proxy-config.sh set），启动打印脚本来源+安装器镜像版本；② 安装器启动检测旧结构种子→增量 fetch 真仓刷新清单结构（不删除既有裸仓/镜像，失败保留旧种子并警告）；③ 列表类临时文件改移 pool-tools/.trash/ 保留（不再 rm）；④ 提示话术优先推荐封装脚本（bash <mirror根>/mirror-sync.sh / checkout.sh <工作区> / github-proxy-config.sh set），裸 git 降级附录；⑤ SC-F99H-01~05 新增（含旧结构种子真实运行 rc=3 断言），全量 BDD 282 OK；真机 tmp 复现+修复后通过；GUIDE v1.8、README Q4（见 LOG-20261213-005） |
 | v1.8 | 2026-12-14 | F-99j：工具包自更新链修复——--force（无条件重拉 :kit，绕过 digest 比对）与 --offline（跳过远端探测/GHCR/清单 fetch，复用本地工具包与已落位对象；两者互斥）；远端 digest 探测失败不再静默（打印沿用本地 kit 短 digest + --force/直连指引）；kit 更新落盘后 exec 重启新版安装器（原参数剔除 --force 防死循环，失败兜底提示）；checkout.sh 模板 3 处运行时 echo 去 F-97 字样（BDD 钉住）；SC-F99J-01~05 新增；GUIDE v1.9、README §四+Q5（见 LOG-20261214-001） |
+| v1.9 | 2026-12-14 | F-99m：桶缓存与下载透明化——① .bucket-cache 桶缓存：fetch_repo_tar 按仓 tar sha256 存取（CACHE_HIT/CACHE_STORE/损坏回退），installer 落位与 pool_mirror 传 cache_dir，同镜像 digest 重跑大层零网络下载；② 下载透明化：http_blob DL_START/DL_DONE/进度心跳，manifests.git fetch 显式 DL 行（失败 hint 不含 GIT_URL_PREFIX 字样，保 F-99e 钉住）；③ kit 更新交互 [Y/n]（默认 Y 保留原文案，n 沿用并提示 --force）；④ --yes 从安装器透传 orchestrator→pool_mirror（非交互桶更新默认更新）；⑤ pool_mirror 输出桶缓存命中统计与缓存体积/手动清理说明，plan 加桶缓存统计行（无缓存不加行）；⑥ 缓存永不自动删除（SC-F99M-05 钉住）。SC-F99M-01~10 新增，全量 BDD 297 OK；GUIDE v1.10（见 LOG-20261214-002） |

@@ -316,7 +316,18 @@ elif [ -d "$TOOLS_DIR" ] && [ "$FORCE" = 0 ]; then
     _local_kit_digest=""; [ -f "$TOOLS_DIR/.kit-digest" ] && _local_kit_digest="$(cat "$TOOLS_DIR/.kit-digest" 2>/dev/null || true)"
     if [ -n "$_remote_kit_digest" ]; then
       if [ "$_local_kit_digest" != "$_remote_kit_digest" ]; then
-        _local_short="无"; [ -n "$_local_kit_digest" ] && _local_short="${_local_kit_digest:0:12}"; echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"; FORCE=1
+        _local_short="无"; [ -n "$_local_kit_digest" ] && _local_short="${_local_kit_digest:0:12}"
+        # F-99m 更新交互询问：默认 Y（回车/--yes/非交互都更新，保留原文案供 BDD 钉住）；n=沿用本地并提示 --force
+        if [ "$ASSUME_YES" = 1 ] || [ ! -t 0 ]; then
+          echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"; FORCE=1
+        else
+          printf '检测到工具包新版本（本地 %s / 远程 %s）。是否更新？[Y/n]（回车=Y；n=沿用本地，之后可 --force 更新）: ' "$_local_short" "${_remote_kit_digest:0:12}"
+          read -r _kit_ans || _kit_ans=""
+          case "$_kit_ans" in
+            n|N|no|NO) echo "沿用本地工具包 ${_local_short}；要更新请加 --force 重跑" ;;
+            *) echo "缓存版本过旧，已更新到 ${_remote_kit_digest:0:12}（本地 $_local_short / 远程 ${_remote_kit_digest:0:12}）"; FORCE=1 ;;
+          esac
+        fi
       fi
     elif [ -n "$_local_kit_digest" ]; then
       # F-99j：探测失败不再静默复用——明确告知沿用本地 kit 及强制更新入口
@@ -782,10 +793,11 @@ if [ "$ASSUME_YES" = 0 ]; then
   ask "确认按以上计划执行？[Y/n]: " _confirm
   case "$_confirm" in n|N|no|NO) echo "已取消。"; exit 0 ;; esac
 fi
+_YESARG=""; [ "$ASSUME_YES" = 1 ] && _YESARG="--yes"  # F-99m：非交互透传 pool_mirror --yes（桶更新默认更新不提问）
 set +e; GHCR_BASE="$GHCR_BASE" python3 "$_ORCH" run \
   --groups "$GROUP_CSV" --snapshot "$SNAPSHOT_JSON" \
   --tools-dir "$CODE_DIR" --landing-root "$MIRROR_ROOT_ABS" \
-  --key "$_KEYF" --decoder "$_DECODER_ABS" --jobs "$JOBS" --tag "$DATE_TAG" \
+  --key "$_KEYF" --decoder "$_DECODER_ABS" --jobs "$JOBS" --tag "$DATE_TAG" ${_YESARG:+"$_YESARG"} \
   >"$MIRROR_ROOT_ABS/.orch-result.json" 2> >(tee "$MIRROR_ROOT_ABS/.orch.err" >&2)
 _orch_rc=$?; sleep 1  # B17/P1-2：等 tee 进程替换的异步写盘完成，防 fail 读 .orch.err 时截断
 set -e
@@ -821,9 +833,17 @@ if [ ! -d "$MREF" ]; then
   [ -d "$MREF" ] ||
     git clone -q --mirror https://github.com/zeek-zhao/manifests.git "$MREF" 2>/dev/null || true
 fi
-if [ "$OFFLINE" != 1 ] && [ -d "$MREF" ] &&
-   git -C "$MREF" fetch -q --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' 2>/dev/null; then
-  echo "manifests 本地镜像已就绪并更新: $MREF"
+if [ "$OFFLINE" != 1 ] && [ -d "$MREF" ]; then
+  # F-99m 下载透明化：manifests.git 增量 fetch 显式 DL_START/DL_DONE 行；失败附镜像前缀排障 hint（不影响沿用本地数据）
+  echo "DL_START manifests.git https://github.com/zeek-zhao/manifests.git（fetch --prune 增量）"
+  _mf_rc=0; git -C "$MREF" fetch --prune https://github.com/zeek-zhao/manifests.git '+refs/heads/*:refs/heads/*' >"$MIRROR_ROOT_ABS/.mfetch.log" 2>&1 || _mf_rc=$?
+  tail -2 "$MIRROR_ROOT_ABS/.mfetch.log" 2>/dev/null || true
+  if [ "$_mf_rc" -eq 0 ]; then
+    echo "DL_DONE manifests.git（增量 fetch 完成）"; echo "manifests 本地镜像已就绪并更新: $MREF"
+  else
+    echo "DL_DONE manifests.git 失败（直连 GitHub 超时？可配置仓库镜像前缀后重跑，见 GUIDE §6；本轮沿用本地数据，不影响检出）" >&2
+    echo "manifests 本地镜像就绪（GitHub 暂不可达，沿用本地数据）: $MREF"
+  fi
 elif [ -d "$MREF" ]; then
   echo "manifests 本地镜像就绪（GitHub 暂不可达，沿用本地数据）: $MREF"
 else

@@ -142,6 +142,7 @@ def main(argv=None):
     p.add_argument('--jobs', type=int, default=MIRROR_JOBS, help='并行落位线程数（默认 %d，config.yaml）' % MIRROR_JOBS)
     p.add_argument('--min-free-mb', type=int, default=2048, help='B17/P1-3：落位盘最低可用水位 MB（默认 2048；0=关闭预检；不足 rc=9）')
     p.add_argument('--origin-urls', default=None, help='F-99c：origin→真源 URL JSON 文件（落位后 git remote add origin 写死真源；幂等，已有 origin 不动）')
+    p.add_argument('--yes', action='store_true', help='F-99m：非交互模式（桶更新询问默认 Y，不再提问）')
     args = p.parse_args(argv)
     if not args.image and (not args.from_restore): raise SystemExit('error: 需要 --image（在线）或 --from-restore（离线）或 --images（多镜像在线）')
     root = Path(args.mirror_root).resolve(); root.mkdir(parents=True, exist_ok=True); fetch_base = args.fetch_base or 'file://%s' % Path(root).resolve(); pools_man_list = []
@@ -170,6 +171,16 @@ def main(argv=None):
     finally:
         os.umask(old_umask)
     _min_free = int(getattr(args, 'min_free_mb', 2048) or 0); disk_precheck(root, _min_free, '落位前最低可用空间'); work = tempfile.mkdtemp(prefix='pool-mirror-work-'); (done, reused, failed) = ([], [], [])
+    # F-99m 桶更新交互询问：已有落位记录且交互终端时，问一次是否检查并更新（回车=Y 幂等检查；n=沿用并提示 --fresh）；--yes/非交互默认更新
+    _st_landed = sum(len(((e or {}).get('origins') or [])) for ds in ((state.to_dict() or {}).values()) for e in ((ds or {}).values()))
+    if _st_landed and (not args.fresh) and (not args.yes) and sys.stdin.isatty():
+        print('检测到已有落位记录 %d 仓（%s/.pool-state.json）；是否检查并更新到当前镜像版本？[Y/n]（回车=Y，幂等检查未变的仓自动跳过）' % (_st_landed, root), flush=True)
+        try: _ans = input().strip().lower()
+        except (EOFError, OSError): _ans = ''
+        if _ans in ('n', 'no'):
+            print('沿用现有落位（跳过桶更新）；要强制更新请加 --fresh 重跑')
+            shutil.rmtree(work, ignore_errors=True); return
+    cache_hits = []  # F-99m：桶缓存命中仓列表（线程 append，GIL 安全）
     url_map = {}
     if getattr(args, 'origin_urls', None):
         try: url_map = json.loads(Path(args.origin_urls).read_text(encoding='utf-8'))
@@ -193,7 +204,12 @@ def main(argv=None):
         try:
             repo_work.mkdir(parents=True, exist_ok=True)
             try:
-                img_ref = entry.get('image_ref') or (args.image or (args.images or '').split(',')[0]); meta_ref = args.meta; (_, _, m, dec_tar) = fetch_repo_tar(img_ref, meta_ref, entry.get('name'), key=args.key, decoder=args.decoder, work=str(repo_work), quiet=True)
+                import inspect as _ins
+                img_ref = entry.get('image_ref') or (args.image or (args.images or '').split(',')[0]); meta_ref = args.meta; _cache = str(root / '.bucket-cache' / bucket_name_of(img_ref))
+                if entry.get('sha256') and (not args.fresh) and (Path(_cache) / ('%s.tar' % entry['sha256'][:32])).is_file(): cache_hits.append(origin)
+                _kw = dict(key=args.key, decoder=args.decoder, work=str(repo_work), quiet=True)
+                if 'cache_dir' in _ins.signature(fetch_repo_tar).parameters: _kw['cache_dir'] = _cache
+                (_, _, m, dec_tar) = fetch_repo_tar(img_ref, meta_ref, entry.get('name'), **_kw)
             except OSError as e:
                 if getattr(e, 'errno', None) == 28: return ('failed', None, 'MIRROR_ENOSPC %s：磁盘空间不足（不是网络/密钥问题）；请换 --landing-root 到大盘或清理空间后重跑，已落位仓会自动续做' % origin)
                 return ('failed', None, 'MIRROR_SKIP %s：%s' % (origin, str(e)[:160]))
@@ -238,7 +254,14 @@ def main(argv=None):
         with open(mm, 'a', encoding='utf-8') as fh:
             for r in done + reused:
                 if r: fh.write('%s\t%s\t%s\n' % (r['origin'], r.get('dest', ''), r.get('head') or '-'))
-        print('mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）' % (mm, len(done), len(reused), len(failed))); print('落位总数 %d，失败 %d' % (len(landed_rows), len(failed))); _bucket_name = bucket_name_of(args.image or (args.images or '').split(',')[0]); _report = {'image': _bucket_name, 'pool_origins': sorted(by_origin), 'landed': sorted([r['origin'] for r in done + reused if r]), 'failed': sorted([f[0] for f in failed if f])}
+        print('mirror-manifest -> %s（落位 %d，复用 %d，失败 %d）' % (mm, len(done), len(reused), len(failed))); print('落位总数 %d，失败 %d' % (len(landed_rows), len(failed)))
+        if cache_hits: print('桶缓存命中 %d 仓（零网络下载）：%s%s' % (len(cache_hits), ', '.join(sorted(cache_hits)[:5]), '…' if len(cache_hits) > 5 else ''))
+        _bc = root / '.bucket-cache'
+        _bucket_name = bucket_name_of(args.image or (args.images or '').split(',')[0]); _report = {'image': _bucket_name, 'pool_origins': sorted(by_origin), 'landed': sorted([r['origin'] for r in done + reused if r]), 'failed': sorted([f[0] for f in failed if f])}
+        if _bc.is_dir():
+            try: _sz = sum(f.stat().st_size for f in _bc.rglob('*.tar') if f.is_file())
+            except OSError: _sz = 0
+            print('桶缓存 -> %s（%.1f MB；同 digest 重跑零网络；本工具不自动清理，手动清理：rm -rf %s）' % (_bc, _sz / (1 << 20), _bc))
         try:
             _rp = root / ('.pool-bucket-%s.json' % _bucket_name); _rp.write_text(json.dumps(_report, ensure_ascii=False, indent=1), encoding='utf-8'); print('桶回执 -> %s（池内 %d，落位 %d，失败 %d）' % (_rp, len(_report['pool_origins']), len(_report['landed']), len(_report['failed'])))
         except OSError as exc: print('warn: 桶回执写入失败（R09 强校验将跳过）：%s' % exc, file=sys.stderr)

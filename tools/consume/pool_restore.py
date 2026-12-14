@@ -66,9 +66,11 @@ def _pull_token(repo_path): (tok, mode) = _ghcr_pat_token(repo_path); return (to
 def http_blob(url, token, dest, resume=True, _retry=3, label=''):
     dest = Path(dest); part = dest.with_suffix(dest.suffix + '.part'); headers = {'Accept': 'application/octet-stream'}
     if token: headers['Authorization'] = 'Bearer %s' % token
-    offset = 0; offset = 0
+    offset = 0
     if resume and part.exists(): offset = part.stat().st_size; headers['Range'] = 'bytes=%d-' % offset
     total = offset; done = offset
+    # F-99m 下载透明化：每个 blob 一行 DL_START（URL+续传点），结束 DL_DONE（体积+耗时）；大文件沿用 DL 百分比行，小文件 10s 心跳
+    print('DL_START %s %s%s' % (label or dest.name, url, ('（续传自 %d MiB）' % (offset >> 20)) if offset else ''), file=sys.stderr, flush=True); _t0 = time.time()
     try:
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=TIMEOUT_BLOB) as resp:
@@ -78,7 +80,9 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=''):
                     chunk = resp.read(1 << 20)
                     if not chunk: break
                     fh.write(chunk); done += len(chunk)
-                    if total > 64 << 20 and done - _next_mark >= 64 << 20: _next_mark = done; print("DL %s %d%%（%dMiB/%dMiB）" % (label or dest.name, done * 100 // max(total, 1), done >> 20, total >> 20), file=sys.stderr, flush=True)
+                    if total > 64 << 20:
+                        if done - _next_mark >= 64 << 20: _next_mark = done; print("DL %s %d%%（%dMiB/%dMiB）" % (label or dest.name, done * 100 // max(total, 1), done >> 20, total >> 20), file=sys.stderr, flush=True)
+                    elif time.time() - _t0 >= 10: print("DL_HEARTBEAT %s（%dMiB/%dMiB，%.0fs）" % (label or dest.name, done >> 20, total >> 20, time.time() - _t0), file=sys.stderr, flush=True); _t0 = time.time()
     except (urllib.error.URLError, ConnectionError, TimeoutError, OSError, ValueError) as exc:
         if _retry > 0:
             wait_s = 2 ** (4 - _retry); fresh = _retry <= 1
@@ -94,6 +98,7 @@ def http_blob(url, token, dest, resume=True, _retry=3, label=''):
         if _retry > 0:
             wait_s = 2 ** (4 - _retry); print('RETRY %s 不完整 %d/%d MiB，%ds 后续传（%d/%d）' % (label or dest.name, done >> 20, total >> 20, wait_s, 4 - _retry, 3), file=sys.stderr, flush=True); time.sleep(wait_s); return http_blob(url, token, dest, resume=True, _retry=_retry - 1, label=label)
         raise RuntimeError('blob 不完整（重试耗尽）: %d/%d 字节 %s' % (done, total, dest))
+    print('DL_DONE %s（%d MiB，%.0fs）' % (label or dest.name, done >> 20, time.time() - _t0), file=sys.stderr, flush=True)
     try: part.replace(dest)
     except FileNotFoundError:
         if dest.is_file(): return
@@ -143,7 +148,7 @@ def _git_head(proj_dir):
     try: r = subprocess.run(['git', '-C', str(proj_dir), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=30); return r.stdout.strip() or None
     except Exception: return None
 def _layers_backward(man): return reversed(man.get('layers', []))
-def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None, quiet=False, out_dir=None, fresh=False):
+def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None, quiet=False, out_dir=None, fresh=False, cache_dir=None):
     if meta is None: meta = image.rsplit(':', 1)[0] + '-meta' + (':' + image.rsplit(':', 1)[1] if ':' in image else '')
     if ':' not in image.rsplit('/', 1)[-1] or ':' not in meta.rsplit('/', 1)[-1]: raise RuntimeError('镜像引用必须带 tag')
     def _full(img):
@@ -174,6 +179,16 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None
                     if not quiet: print('SKIP_RESTORE %s（本地 HEAD 与池清单一致，跳过下载）' % repo)
                     return (repo_path, pools_man, entry, None)
         layer = man['layers'][entry['layer_index']]; is_encrypted = layer['mediaType'].endswith('+encrypted') or 'enc.keys.jwe' in str(layer.get('annotations') or {})
+        # F-99m 桶缓存：以仓 tar 的 sha256（entry['sha256']）为键存 .bucket-cache/<桶>/<sha>.tar；
+        # 命中即零网络（跳过 blob 下载与解密解包），命中前先验哈希，损坏自动回退重新下载。工具自身永不删除缓存。
+        cache_tar = None
+        if cache_dir and entry.get('sha256'): cache_tar = Path(cache_dir) / ('%s.tar' % entry['sha256'][:32])
+        if cache_tar is not None and (not fresh) and cache_tar.is_file():
+            got = hashlib.sha256(cache_tar.read_bytes()).hexdigest()
+            if got == entry['sha256']:
+                if not quiet: print('CACHE_HIT %s（桶缓存命中，零网络下载）' % repo, flush=True)
+                return (repo_path, pools_man, entry, cache_tar)
+            print('WARN 桶缓存条目损坏（sha256 不符），回退重新下载：%s' % repo, file=sys.stderr, flush=True)
         if is_encrypted:
             if not key: raise EncryptedKeyRequired('仓库 %s 位于加密层，还原需 --key <JWE 私钥>' % repo)
             meta_tok = ghcr_token(meta_path)[0]; meta_man = http_json(GHCR_BASE + '/v2/%s/manifests/%s' % (meta_path, meta_ref), meta_tok)
@@ -210,6 +225,15 @@ def fetch_repo_tar(image, meta, repo, key=None, decoder='ctd-decoder', work=None
         if not target.exists(): raise RuntimeError('层内未找到 %s（层解包异常）' % (entry.get('path') or entry.get('tar')))
         got = hashlib.sha256(target.read_bytes()).hexdigest()
         if got != entry['sha256']: raise RuntimeError('sha256 对账失败 %s != %s' % (got[:16], entry['sha256'][:16]))
+        if cache_tar is not None:
+            try:
+                cache_tar.parent.mkdir(parents=True, exist_ok=True); _old_um = os.umask(63)
+                try:
+                    _tmp = cache_tar.with_suffix('.tmp'); shutil.copyfile(target, _tmp); os.replace(_tmp, cache_tar)
+                finally:
+                    os.umask(_old_um)
+                if not quiet: print('CACHE_STORE %s -> %s' % (repo, cache_tar), flush=True)
+            except OSError as _e: print('WARN 桶缓存写入失败（不影响落位）：%s' % _e, file=sys.stderr)
         return (repo_path, pools_man, entry, target)
     finally:
         if own_work: shutil.rmtree(work, ignore_errors=True)

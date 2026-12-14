@@ -39,13 +39,22 @@ def precheck_images(groups: Iterable[str], repositories: List[Dict], published_t
         if not (base_ok and (not meta_required or meta_present)): missing.append(image)
     return {'ok': not missing, 'required': sorted(routed), 'missing': missing, 'impact': routed, 'detail': detail, 'tag': wanted}
 def json_load(path: str) -> Dict: return json.loads(Path(path).read_text(encoding='utf-8'))
+def bucket_cache_summary(landing_root):
+    """F-99m：落位根 .bucket-cache 统计（个数/体积 MB）；目录不存在返回 None（零缓存时 plan 不加行，不扰动既有断言）。"""
+    cd = Path(str(landing_root)).expanduser() / '.bucket-cache'
+    if not cd.is_dir(): return None
+    files = [f for f in cd.rglob('*.tar') if f.is_file()]
+    return {'count': len(files), 'size_mb': round(sum(f.stat().st_size for f in files) / (1 << 20), 1)}
 def render_plan_text(plan_data: Dict) -> str:
     lines = ['== 还原计划（零下载）==', '选中组数: %d' % len(plan_data.get('groups', [])), '组: %s' % (', '.join(plan_data.get('groups', [])) or '(无)'), '仓库数: %d' % plan_data.get('repo_count', 0), '所需镜像(%d): %s' % (plan_data.get('image_count', 0), ', '.join(plan_data.get('images', {}).keys()) or '(无)')]
     for (image, mb) in sorted(plan_data.get('volume_mb', {}).items()): lines.append('  - %s: %.1f MB（%d 仓）' % (image, mb, len(plan_data.get('images', {}).get(image, []))))
     lines.append('总体积: %.1f MB' % plan_data.get('total_volume_mb', 0)); lines.append('是否需要私钥: %s' % ('是（含私有仓，一次询问 key）' if plan_data.get('need_key') else '否（全公开仓，无需 key）')); _lr = str(plan_data.get('landing_root', 'mirror'))
     try: _lr = str(Path(_lr).expanduser().resolve())
     except (OSError, RuntimeError): pass
-    lines.append('落位目录: %s' % _lr); return '\n'.join(lines)
+    lines.append('落位目录: %s' % _lr)
+    _cs = bucket_cache_summary(plan_data.get('landing_root', ''))
+    if _cs: lines.append('桶缓存: %d 个（%.1f MB，同 digest 重跑零网络；手动清理 rm -rf <落位目录>/.bucket-cache）' % (_cs['count'], _cs['size_mb']))
+    return '\n'.join(lines)
 def write_local_manifest(plan_data: Dict) -> Optional[str]:
     root = Path(str(plan_data.get('landing_root') or 'mirror')).expanduser().resolve(); mdir = root / 'manifest'; src = mdir / 'default.xml'
     if not src.is_file(): return None
@@ -127,7 +136,7 @@ def run(groups: Iterable[str], snapshot_path: str, executor: Callable[[str, List
     else:
         vp = verify(plan_data, landing_root=landing_root)
     return {'plan': plan_data, 'apply': applied, 'verify': vp, 'local_manifest': local_manifest, 'tag': str(tag or ''), 'ok': vp['ok'] and (not vp.get('missing', []))}
-def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', decoder: str='', jobs: int=4, repositories: Optional[List[Dict]]=None, tag: str='', snapshot_path: str='') -> Callable[[str, List[str], bool], None]:
+def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', decoder: str='', jobs: int=4, repositories: Optional[List[Dict]]=None, tag: str='', snapshot_path: str='', yes: bool=False) -> Callable[[str, List[str], bool], None]:
     import subprocess; from pool_config import image_encryption_map; py = sys.executable; tools_abs = str(Path(tools_dir).resolve()); mirror_py = str(Path(tools_abs) / 'pool_mirror.py'); landing_abs = str(Path(landing_root).resolve()); enc_map = image_encryption_map(repositories or [])
     # F-99c：落位写死 origin——快照派生 origin→真源 URL 映射，随 --origin-urls 传给 pool_mirror（gitee 双源仓取 gitee URL）
     origin_urls = {}
@@ -144,6 +153,7 @@ def kit_executor_factory(tools_dir: str, landing_root: str, key_file: str='', de
     def _exec(image: str, origins: List[str], need_key: bool) -> None:
         suffix = '-' + str(tag).strip() if str(tag or '').strip() else ''; ref = 'manifests:' + image + suffix; meta_ref = 'manifests:' + image + '-meta' + suffix; cmd = [py, mirror_py, '--image', ref, '--mirror-root', landing_abs, '--jobs', str(max(1, int(jobs or 4)))]; meta_required = bool(enc_map.get(image, False))
         if origin_urls: cmd += ['--origin-urls', str(Path(landing_abs) / '.origin-urls.json')]
+        if yes: cmd += ['--yes']
         if meta_required:
             cmd += ["--meta", meta_ref]
             if need_key and key_file: cmd += ['--key', key_file]
@@ -180,6 +190,7 @@ def main(argv=None):
     rn.add_argument('--jobs', type=int, default=4, help='B10-1：pool_mirror 落位并发度（默认 4）')
     rn.add_argument("--tag", default='', help='B14/P0-3：固定镜像日期/ci tag（空=稳定 tag）')
     rn.add_argument('--verify-only', action='store_true')
+    rn.add_argument('--yes', action='store_true', help='F-99m：透传 pool_mirror --yes（非交互默认更新桶）')
     rn.add_argument("--result-json", default='', help='B17/P1-2：结果 JSON 额外落盘路径（stdout 仍输出；落盘失败仅告警）')
     args = p.parse_args(argv)
     if args.cmd == 'plan': result = plan_from_snapshot([g.strip() for g in args.groups.split(',') if g.strip()], args.snapshot, landing_root=args.landing_root); print(render_plan_text(result) if args.text else json.dumps(result, ensure_ascii=False, indent=2))
@@ -200,7 +211,7 @@ def main(argv=None):
         if args.executor == 'noop':
             def executor(image, origins, need_key): print('noop apply[%s]: %d 仓（need_key=%s，零下载）' % (image, len(origins), need_key), file=sys.stderr)
         else:
-            executor = kit_executor_factory(args.tools_dir, args.landing_root, args.key, args.decoder, jobs=args.jobs, tag=args.tag, repositories=json_load(args.snapshot).get('repositories', []), snapshot_path=args.snapshot)
+            executor = kit_executor_factory(args.tools_dir, args.landing_root, args.key, args.decoder, jobs=args.jobs, tag=args.tag, repositories=json_load(args.snapshot).get('repositories', []), snapshot_path=args.snapshot, yes=bool(getattr(args, 'yes', False)))
         result = run(groups, args.snapshot, executor, landing_root=args.landing_root, verify_only=args.verify_only, disk_verify=args.executor != 'noop', tag=args.tag); out = json.dumps({k: result[k] for k in ('plan', 'apply', 'verify', 'local_manifest', 'tag', 'ok')}, ensure_ascii=False, indent=2); print(out)
         if args.result_json:
             try: Path(args.result_json).write_text(out, encoding='utf-8'); print('RESULT_JSON %s' % args.result_json, file=sys.stderr, flush=True)
