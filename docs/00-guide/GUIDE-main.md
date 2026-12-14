@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.11 |
+| 版本 | v1.12 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -182,3 +182,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.9 | 2026-12-14 | F-99j：§6.1 --force/--offline 工具包更新策略（探测失败可见提示、更新后 exec 重启、互斥）、FAQ「还是旧文案→--force」、checkout.sh 运行时文案不再携带迭代号 |
 | v1.10 | 2026-12-14 | F-99m：§6.1 桶缓存（.bucket-cache 按 sha256 缓存仓包，同 digest 重跑零大层下载、不自动清理、手动 rm -rf 说明）；下载透明化（DL_START/DL_DONE/进度心跳）；kit 更新交互 [Y/n]（默认 Y）与 --yes 非交互 |
 | v1.11 | 2026-12-14 | F-99n：§6.1 检出对象本地命中——checkout.sh 直写 project-objects alternates（--reference 不落盘的修复）+ 协商 refs 预置（重跑 sync ~29MB/仓→MB 级）+【检出统计】逐仓 [本地对象]/[网络回退] 与 alternates 自查命令；附录裸命令改 file:// 本地镜像为主、github 真仓回退 |
+| v1.12 | 2026-12-14 | F-99p：新增交叉引用 REF-20261214-001（桶镜像还原与落位使用全解：registry v2 原理/http_blob 日志/桶缓存/离线复用/FAQ，交接向）；本手册仍为操作唯一入口 |
