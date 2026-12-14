@@ -1,0 +1,57 @@
+name: docker-v3
+
+# F-100：Docker v3 链路（base 镜像 → 试点 E2E → 打包链自检）。手动触发为主；
+# M5 真实组发布需用户另行批准后 dispatch。
+on:
+  workflow_dispatch:
+  push:
+    branches: [refactor/docker-v3]
+    paths:
+      - ".github/workflows/docker-v3.yml"
+      - "tools/docker/**"
+      - "tools/ci/build-base.sh"
+      - "tools/consume/pool-unpack.sh"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  docker-v3:
+    runs-on: ubuntu-latest
+    env:
+      OWNER: zeek-zhao
+      IMAGE: ghcr.io/zeek-zhao/manifests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: GHCR 登录（GITHUB_TOKEN，本仓自有包权限）
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$OWNER" --password-stdin
+
+      # ---- M1 基础镜像（哈希一致 SKIP，不一致 build+push）----
+      - name: M1 build-base
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/ci/build-base.sh
+      - name: M1 base 自检
+        run: docker run --rm "$IMAGE:base" pool-base-info | grep 'manifests.git: bare OK'
+
+      # ---- M2 试点 E2E（CI 与本地同一入口）----
+      - name: M2 E2E run-tests
+        env:
+          POOL_MIRROR_AGE_PUB: ${{ secrets.POOL_MIRROR_AGE_PUB }}
+          GH_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/docker/run-tests.sh
+
+      # ---- M3 打包链自检（cleanup dry-run 已含于 run-tests；此处验证脚本语法）----
+      - name: M3 脚本语法自检
+        run: |
+          bash -n tools/docker/pool-pack.sh tools/docker/pool-tag-cleanup.sh \
+            tools/docker/pool-base-info tools/docker/gen-checkout.sh \
+            tools/docker/run-tests.sh tools/consume/pool-unpack.sh tools/ci/build-base.sh
+          echo "M3_SYNTAX_OK"
+
+      - name: 汇总
+        if: always()
+        run: echo "docker-v3 完成（结果见上）"

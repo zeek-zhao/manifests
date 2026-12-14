@@ -1,0 +1,18 @@
+#!/bin/sh
+# pool-base-info — F-100 v3 基础镜像自检：打印工具清单与内置裸仓状态。
+set -e
+echo "== pool base info =="
+echo "ubuntu: $(lsb_release -ds 2>/dev/null || cat /etc/os-release | head -1)"
+echo "git: $(git --version)"
+echo "python3: $(python3 --version 2>&1)"
+echo "jq: $(jq --version)"
+echo "age: $(age --version 2>/dev/null || echo missing)"
+echo "age-keygen: $(age-keygen --version 2>/dev/null || echo missing)"
+echo "repo: $(repo --version 2>&1 | head -1)"
+echo "REPO_URL: ${REPO_URL:-unset}"
+echo "MANIFESTS_MIRROR: ${MANIFESTS_MIRROR:-unset}"
+if [ -n "${MANIFESTS_MIRROR}" ] && git -C "${MANIFESTS_MIRROR}" rev-parse --is-bare-repository >/dev/null 2>&1; then
+  echo "manifests.git: bare OK @ $(git -C "${MANIFESTS_MIRROR}" rev-parse --short HEAD)"
+else
+  echo "manifests.git: MISSING"
+fi

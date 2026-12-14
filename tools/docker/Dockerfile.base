@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+# F-100 v3 基础镜像：ubuntu 24.04 + git/python3/jq/repo/age + 内置 manifests.git 裸仓。
+# 重建判定：tools/ci/build-base.sh 用 sha256(Dockerfile.base + pool-base-info + 工具清单) 前 12 位
+# 与最新 base tag 的 LABEL org.opencontainers.image.version 比对，一致 SKIP。
+# __BASE_VERSION__ 占位符由 build-base.sh 替换。
+FROM ubuntu:24.04
+ARG DEBIAN_FRONTEND=noninteractive
+ARG AGE_VERSION=1.2.1
+ARG REPO_URL_PRIMARY=https://raw.githubusercontent.com/GerritCodeReview/git-repo/main/repo
+ARG REPO_URL_FALLBACK=https://dl.google.com/dl/googlesource/git-repo/repo
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates python3 jq curl xz-utils lsb-release gpg gnupg \
+ && rm -rf /var/lib/apt/lists/*
+# repo launcher：主源失败时用 fallback（墙内可再注入 --build-arg REPO_URL_FALLBACK=清华源）
+RUN set -e; tmp=$(mktemp); \
+    curl -fsSL --max-time 60 "$REPO_URL_PRIMARY" -o "$tmp" \
+    || curl -fsSL --max-time 60 "$REPO_URL_FALLBACK" -o "$tmp"; \
+    install -m 0755 "$tmp" /usr/local/bin/repo; rm -f "$tmp"
+ENV REPO_URL=https://github.com/GerritCodeReview/git-repo
+# age 静态二进制（GitHub release）
+RUN set -e; cd /tmp; \
+    curl -fsSL --max-time 120 -o age.tar.gz "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz"; \
+    tar xzf age.tar.gz; \
+    install -m 0755 age/age age/age-keygen /usr/local/bin/; \
+    rm -rf age age.tar.gz
+# 构建期内置 manifests.git 裸仓（由 build-base.sh 从真仓 clone --mirror 快照注入；离线取 manifests 不走网络）
+COPY manifests.git /opt/manifests.git
+ENV MANIFESTS_MIRROR=/opt/manifests.git
+COPY pool-base-info /usr/local/bin/pool-base-info
+RUN chmod 0755 /usr/local/bin/pool-base-info
+LABEL org.opencontainers.image.title="pool-manifests-base" \
+      org.opencontainers.image.version="__BASE_VERSION__"
+CMD ["/usr/local/bin/pool-base-info"]

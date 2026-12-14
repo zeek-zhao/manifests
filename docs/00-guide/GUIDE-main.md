@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.12 |
+| 版本 | v1.13 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -100,6 +100,30 @@ python3 tools/build/pool_build.py --group <g>                    # fetch→build
 - `docs/90-archive/` 冻结历史文档（含旧 GUIDE，带三处版本一致性门禁）；任务书在 `docs/10-task/`，操作日志在 `docs/40-log/`。
 - 行为验收：`cd tests && python3 -m unittest test_bdd_features`（259 场景）；静态门禁见 `.github/workflows/checks.yml`。
 
+## 7. Docker v3 链路（F-100，分支 refactor/docker-v3）
+
+与旧桶链（§3/§4/§5）**过渡期并存**：旧链仍走 ghcr 桶镜像 + installer；v3 把「裸仓镜像 + 工具」整体封进 Docker 镜像，消费侧只需 docker。原理与命令详解见 `docs/60-reference/REF-20261214-002-*-docker-v3*.md`。
+
+```bash
+# 私钥（一次；公钥需配成 GitHub Secrets 的 POOL_MIRROR_AGE_PUB）
+age-keygen -o .secrets/pool-mirror.key && chmod 600 .secrets/pool-mirror.key
+age-keygen -y .secrets/pool-mirror.key > .secrets/pool-mirror.pub
+
+# 维护侧：base 镜像（哈希一致自动 SKIP）→ 按组打包加密镜像
+bash tools/ci/build-base.sh                     # → manifests:base-<YYYYMMDDHHmm> + 浮标 base
+bash tools/docker/pool-pack.sh demo-plain --push   # → manifests:demo-plain-<分钟>；digest 记 pool-digests.txt；同类型保留最新 3 tag
+bash tools/docker/pool-tag-cleanup.sh demo-plain --yes   # 清理该类型旧版本 tag（默认 dry-run）
+
+# 消费侧：解包落位 → 生成检出器 → 离线检出（可 save/load 全离线）
+bash tools/consume/pool-unpack.sh demo-plain /path/mirror -k .secrets/pool-mirror.key   # 有新版 tty 询问 [Y/n]，--yes 自动更新
+bash tools/docker/gen-checkout.sh -m file://<fixture或manifests.git> -g demo-plain --reference /path/mirror -o work
+bash work/checkout.sh                              # repo init+sync（--reference 吃本地对象）→ 自动切分支 → 幂等
+```
+
+- 产物核对：`pool-digests.txt`（仓根，`<类型>\t<tag>\tdigest\t日期`）；落位统计/检出统计逐行可见（[本地对象]/[网络回退]）。
+- 密钥只放 `.secrets/`（已 gitignore）；镜像整包 age 加密，私钥错误在 unpack 阶段明确报 `UNPACK_FAIL`。
+
+
 ## 6. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）
 
 落位根不是一次性产物：`tools/consume/mirror-sync.sh` 提供日常增量同步与镜像层校验（kit 内随包分发）：
@@ -174,6 +198,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.1 | 2026-12-12 | F-99：新增 §6 mirror 增量同步与 GIT_URL_PREFIX/GHCR_BASE 前缀开关 |
 | v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
 | v1.3 | 2026-12-13 | F-99c：§6.1 落位裸仓自带 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写说明 |
+| v1.13 | 2026-12-15 | F-100：新增 §7 Docker v3 链路（base/pack/unpack/checkout 命令链、age 密钥、与旧桶链并存说明） |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |

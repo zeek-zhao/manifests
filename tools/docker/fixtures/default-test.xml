@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- F-100 v3 M2 试点 manifest：demo-plain（2 公开仓）/ demo-enc（2 公开仓，整包 age 加密模拟私有路径）。
+     remote 与 revision 固定；组间独立构建（"拉两次"）。 -->
+<manifest>
+  <remote name="gh" fetch="https://github.com/" review="https://github.com/"/>
+  <default remote="gh" revision="refs/heads/main" sync-j="4" sync-c="true"/>
+  <project name="zeek-zhao/product-sample" path="product-sample" groups="demo-plain" revision="refs/heads/main" dest-branch="main"/>
+  <project name="zeek-zhao/jenkins-shared-library" path="jenkins-shared-library" groups="demo-plain" revision="refs/heads/main" dest-branch="main"/>
+  <project name="zeek-zhao/yp-distro" path="yp-distro" groups="demo-enc" revision="refs/heads/main" dest-branch="main"/>
+  <project name="zeek-zhao/manifests" path="manifests-src" groups="demo-enc" revision="refs/heads/main" dest-branch="main"/>
+</manifest>

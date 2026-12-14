@@ -1,0 +1,144 @@
+#!/bin/bash
+# run-tests.sh — F-100 v3 E2E（CI 与本地同一入口）。
+# 用法: bash tools/docker/run-tests.sh [阶段...]    # 无参=全链；阶段: build-base build pull unpack checkout
+#       encrypt-negative update-ask cleanup-assert skip-assert cleanup
+# 环境: OWNER、AGE_PUB(.secrets/pool-mirror.pub)、GH_PAT/GHCR_TOKEN（push/pull ghcr）、POOL_MIRROR_AGE_PUB（CI 注入公钥内容）
+set -uo pipefail
+DOCKER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(git -C "$DOCKER_DIR/../.." rev-parse --show-toplevel 2>/dev/null || echo "$DOCKER_DIR/../..")"
+OWNER="${OWNER:-zeek-zhao}"; IMAGE="ghcr.io/${OWNER}/manifests"
+WS="${POOL_TEST_WS:-/tmp/pool-docker-tests}"
+PASS=0; FAIL=0
+say() { echo "[$(date +%T)] $*"; }
+phase() { # phase <名> <命令...>
+  local name="$1"; shift
+  say "▶ $name"
+  local log; log="$WS/log-$name.txt"
+  if "$@" >"$log" 2>&1; then
+    PASS=$((PASS+1)); echo "PASS $name"
+    grep -E "SKIP|BUILD_OK|PACK_OK|UNPACK_DONE|落位统计|【检出统计】|BRANCH|CLEANUP|UNPACK_FAIL|PUSH_OK" "$log" | head -12 | sed 's/^/    /'
+  else
+    FAIL=$((FAIL+1)); echo "FAIL $name（log: $log）"; tail -15 "$log" | sed 's/^/    ! /'
+  fi
+}
+assert() { # assert <名> <文件> <grep -E 模式> — 在阶段日志内断言证据行
+  local name="$1" file="$2" pat="$3"
+  if grep -qE "$pat" "$file" 2>/dev/null; then PASS=$((PASS+1)); echo "PASS assert:$name"
+  else FAIL=$((FAIL+1)); echo "FAIL assert:$name（缺 '$pat'，log: $file）"; tail -8 "$file" | sed 's/^/    ! /'; fi
+}
+
+# ---- 环境准备 ----
+mkdir -p "$WS"
+# 容器内 root 写过的文件宿主普通用户删不掉：统一用容器 root 清理（镜像缺失时回退宿主 rm）
+clean_ws() {
+  docker run --rm -v "$WS":/w "$IMAGE:base" sh -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1 || rm -rf "$WS"/* "$WS"/.[!.]* 2>/dev/null || true
+}
+clean_ws
+PUB="${AGE_PUB:-$REPO_ROOT/.secrets/pool-mirror.pub}"
+if [ -z "${POOL_MIRROR_AGE_PUB:-}" ] && [ ! -f "$PUB" ]; then
+  mkdir -p "$REPO_ROOT/.secrets"
+  KEYTMP="$REPO_ROOT/.secrets/pool-mirror.key"
+  if command -v age-keygen >/dev/null 2>&1; then
+    age-keygen -o "$KEYTMP" >/dev/null 2>&1
+  else
+    docker run --rm --user "$(id -u):$(id -g)" -v "$REPO_ROOT/.secrets:/k" "$IMAGE:base" age-keygen -o /k/pool-mirror.key >/dev/null 2>&1 || docker run --rm --user "$(id -u):$(id -g)" -v "$REPO_ROOT/.secrets:/k" "ghcr.io/$OWNER/manifests:base" age-keygen -o /k/pool-mirror.key
+  fi
+  chmod 600 "$KEYTMP"
+  if command -v age-keygen >/dev/null 2>&1; then age-keygen -y "$KEYTMP" > "$PUB"
+  else docker run --rm --user "$(id -u):$(id -g)" -v "$REPO_ROOT/.secrets:/k" "$IMAGE:base" bash -c 'age-keygen -y /k/pool-mirror.key > /k/pool-mirror.pub'; cp "$REPO_ROOT/.secrets/pool-mirror.pub" "$PUB"; fi
+  say "生成新 age 密钥对（本地测试用，不提交）"
+fi
+[ -n "${POOL_MIRROR_AGE_PUB:-}" ] && PUB="$WS/age.pub" && printf '%s\n' "$POOL_MIRROR_AGE_PUB" > "$PUB"
+KEY="${AGE_KEY:-${REPO_ROOT}/.secrets/pool-mirror.key}"
+BADKEY="$WS/bad-key"
+if command -v age-keygen >/dev/null 2>&1; then age-keygen -o "$BADKEY" >/dev/null 2>&1
+else docker run --rm --user "$(id -u):$(id -g)" -v "$WS:/k" "$IMAGE:base" age-keygen -o /k/bad-key >/dev/null 2>&1; fi
+chmod 600 "$BADKEY" 2>/dev/null || true
+# fixture manifest git（repo init -u file:// 用）
+FIX_GIT="$WS/fixture-manifests.git"
+rm -rf "$FIX_GIT"; git init -q --bare -b main "$FIX_GIT"
+FGIT="$WS/fixture-manifests-work"; rm -rf "$FGIT"; git init -q -b main "$FGIT"
+cp "$DOCKER_DIR/fixtures/default-test.xml" "$FGIT/default-test.xml"
+git -C "$FGIT" add -A && git -C "$FGIT" -c user.name=test -c user.email=test@local commit -qm "fixture"
+git -C "$FGIT" push -q "$FIX_GIT" main
+export MANIFESTS_FIXTURE="file://$FIX_GIT"
+
+PHASES=("$@")
+if [ "${#PHASES[@]}" -eq 0 ] || [ "${PHASES[0]}" = "all" ]; then
+  PHASES=(build-base build pull unpack checkout encrypt-negative update-ask cleanup-assert skip-assert cleanup)
+fi
+for p in "${PHASES[@]}"; do
+case "$p" in
+  build-base)
+    phase build-base bash "$REPO_ROOT/tools/ci/build-base.sh"
+    docker run --rm "$IMAGE:base" pool-base-info > "$WS/log-base-info.txt" 2>&1 \
+      && assert base-manifests-git "$WS/log-base-info.txt" 'manifests\.git: bare OK' || { FAIL=$((FAIL+1)); echo "FAIL base-info"; }
+    ;;
+  build)
+    phase pack-demo-plain bash "$DOCKER_DIR/pool-pack.sh" demo-plain --pub "$PUB" --push
+    phase pack-demo-enc   bash "$DOCKER_DIR/pool-pack.sh" demo-enc   --pub "$PUB" --push
+    ;;
+  pull)
+    phase pull-demo-plain docker pull -q "$IMAGE:demo-plain"
+    phase pull-demo-enc   docker pull -q "$IMAGE:demo-enc"
+    ;;
+  unpack)
+    docker run --rm -v "$WS":/w "$IMAGE:base" rm -rf /w/plain-mirror /w/enc-mirror
+    phase unpack-demo-plain bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" -k "$KEY" --yes
+    assert unpack-plain-new "$WS/log-unpack-demo-plain.txt" '新增 2，复用 0'
+    phase unpack-demo-enc   bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-enc "$WS/enc-mirror" -k "$KEY" --yes
+    assert unpack-enc-new "$WS/log-unpack-demo-enc.txt" '新增 2，复用 0'
+    phase unpack-again bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" -k "$KEY" --yes
+    assert unpack-reuse-only "$WS/log-unpack-again.txt" '新增 0，复用 2'
+    ;;
+  checkout)
+    for grp in demo-plain demo-enc; do
+      FXML="$WS/manifest-$grp"; rm -rf "$FXML" "$WS/fixture-$grp.git"
+      git init -q --bare -b main "$WS/fixture-$grp.git"
+      git init -q -b main "$FXML"
+      python3 - "$DOCKER_DIR/fixtures/default-test.xml" "$grp" > "$FXML/default-test.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+t = ET.parse(sys.argv[1]); g = sys.argv[2]
+for p in list(t.getroot().findall('project')):
+    if g not in (p.get('groups') or '').split(','): t.getroot().remove(p)
+t.write(sys.stdout, encoding='unicode')
+PY
+      git -C "$FXML" add -A && git -C "$FXML" -c user.name=test -c user.email=test@local commit -qm "fixture $grp"
+      git -C "$FXML" push -q "$WS/fixture-$grp.git" main
+      bash "$DOCKER_DIR/gen-checkout.sh" -m "file:///ws/fixture-$grp.git" -g "$grp" --reference "/ws/$([ "$grp" = demo-plain ] && echo plain-mirror || echo enc-mirror)" -o "$WS/work-$grp" > "$WS/log-gen-checkout-$grp.txt" 2>&1 \
+        && PASS=$((PASS+1)) && echo "PASS gen-checkout:$grp" || { FAIL=$((FAIL+1)); echo "FAIL gen-checkout:$grp"; cat "$WS/log-gen-checkout-$grp.txt"; }
+      docker run --rm -v "$WS":/w "$IMAGE:base" rm -rf "/w/ws-$grp"; mkdir -p "$WS/ws-$grp"
+      docker run --rm -v "$WS":/ws -w "/ws/ws-$grp" -e CHECKOUT_WS=/ws/ws-$grp "$IMAGE:base" bash "/ws/work-$grp/checkout.sh" > "$WS/log-checkout-$grp.txt" 2>&1 \
+        && PASS=$((PASS+1)) && echo "PASS checkout:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout:$grp"; tail -10 "$WS/log-checkout-$grp.txt"; }
+      assert "checkout-branch:$grp" "$WS/log-checkout-$grp.txt" 'BRANCH .* -> main'
+      assert "checkout-local-obj:$grp" "$WS/log-checkout-$grp.txt" '【检出统计】仓数 2（本地对象命中 2 / 网络回退 0）'
+    done
+    docker run --rm -v "$WS":/ws -w "/ws/ws-demo-plain" -e CHECKOUT_WS=/ws/ws-demo-plain "$IMAGE:base" bash "/ws/work-demo-plain/checkout.sh" > "$WS/log-checkout-again.txt" 2>&1 \
+      && PASS=$((PASS+1)) && echo "PASS checkout-idempotent" || { FAIL=$((FAIL+1)); echo "FAIL checkout-idempotent"; tail -5 "$WS/log-checkout-again.txt"; }
+    ;;
+  encrypt-negative)
+    set +e
+    bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-enc "$WS/enc-mirror-neg" -k "$BADKEY" --yes > "$WS/log-enc-neg.txt" 2>&1
+    rc=$?; set -e
+    if [ $rc -ne 0 ] && grep -q "UNPACK_FAIL age 解密失败" "$WS/log-enc-neg.txt"; then PASS=$((PASS+1)); echo "PASS encrypt-negative"
+    else FAIL=$((FAIL+1)); echo "FAIL encrypt-negative（rc=$rc）"; tail -5 "$WS/log-enc-neg.txt"; fi
+    ;;
+  update-ask)
+    phase update-ask bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" -k "$KEY" --tag demo-plain --yes
+    assert update-digest-nochange "$WS/log-update-ask.txt" 'PULL '
+    ;;
+  cleanup-assert)
+    phase cleanup-dryrun bash "$DOCKER_DIR/pool-tag-cleanup.sh" demo-plain
+    ;;
+  skip-assert)
+    phase base-skip bash "$REPO_ROOT/tools/ci/build-base.sh"
+    assert base-skip-line "$WS/log-base-skip.txt" 'SKIP base 重建'
+    ;;
+  cleanup)
+    say "清理 $WS（保留日志目录 $WS/logs 归档可改）"
+    ;;
+  *) echo "未知阶段 $p" >&2; FAIL=$((FAIL+1));;
+esac
+done
+echo "== run-tests 汇总: PASS=$PASS FAIL=$FAIL =="
+[ "$FAIL" -eq 0 ]
