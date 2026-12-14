@@ -35,7 +35,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci/build-base.sh
       - name: M1 base 自检
-        run: docker run --rm "$IMAGE:base" pool-base-info | grep 'manifests.git: bare OK'
+        run: |
+          docker run --rm "$IMAGE:base" pool-base-info | grep 'manifests.git: bare OK'
 
       # ---- M2 试点 E2E（CI 与本地同一入口）----
       - name: M2 E2E run-tests
