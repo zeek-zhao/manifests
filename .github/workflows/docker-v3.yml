@@ -43,6 +43,8 @@ jobs:
       - name: M2 E2E run-tests
         env:
           POOL_MIRROR_AGE_PUB: ${{ secrets.POOL_MIRROR_AGE_PUB }}
+          POOL_MIRROR_AGE_KEY: ${{ secrets.POOL_MIRROR_AGE_KEY }}
+          BUILD_STAMP: $(date -u +%Y%m%d%H%M)
           GH_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/docker/run-tests.sh
 
