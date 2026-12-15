@@ -112,6 +112,9 @@ PY
       docker run --rm -v "$WS":/ws -w "/ws/ws-$grp" -e CHECKOUT_WS=/ws/ws-$grp "$IMAGE:base" bash "/ws/work-$grp/checkout.sh" > "$WS/log-checkout-$grp.txt" 2>&1 \
         && PASS=$((PASS+1)) && echo "PASS checkout:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout:$grp"; tail -10 "$WS/log-checkout-$grp.txt"; }
       assert "checkout-branch:$grp" "$WS/log-checkout-$grp.txt" 'BRANCH .* -> main'
+      CHKB="[ $grp = demo-plain ] && echo product-sample || echo yp-distro"; CHKREPO=$(bash -c "$CHKB")
+      docker run --rm -v "$WS":/ws "$IMAGE:base" bash -c "git -C /ws/ws-$grp/$CHKREPO symbolic-ref -q HEAD" | grep -qx 'refs/heads/main' \
+        && PASS=$((PASS+1)) && echo "PASS checkout-attached:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout-attached:$grp（HEAD 未落在 main）"; }
       assert "checkout-local-obj:$grp" "$WS/log-checkout-$grp.txt" '【检出统计】仓数 2（本地对象命中 2 / 网络回退 0）'
     done
     docker run --rm -v "$WS":/ws -w "/ws/ws-demo-plain" -e CHECKOUT_WS=/ws/ws-demo-plain "$IMAGE:base" bash "/ws/work-demo-plain/checkout.sh" > "$WS/log-checkout-again.txt" 2>&1 \

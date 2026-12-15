@@ -29,7 +29,8 @@ LOCAL_HITS=0; NET_FALLBACK=0; REPO_N=0
 repo list 2>/dev/null | while read -r path _sep name; do
   [ -n "\${name:-}" ] || continue
   [ -d "\$path/.git" ] || continue
-  git -C "\$path" checkout -qB main "origin/main" 2>/dev/null || true
+  REMOTE="\$(git -C "\$path" remote | head -1)"
+  git -C "\$path" checkout -qB main "\$REMOTE/main" 2>/dev/null || echo "WARN \$path 分支切换失败（detached）"
   echo "BRANCH \$path -> main"
   git -C "\$path" pull --ff-only -q >/dev/null 2>&1 || true   # 幂等：重复执行无副作用
   ok=0
