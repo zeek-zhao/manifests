@@ -36,9 +36,17 @@ clean_ws() {
 }
 clean_ws
 # F-100b：测试镜像内置 demo 私钥——PUB/KEY 从镜像取出，用户不再自备密钥
-# （POOL_MIRROR_AGE_PUB 仍可覆盖 PUB；AGE_KEY 覆盖 KEY）
+# （POOL_MIRROR_AGE_PUB 仍可覆盖 PUB；v3.6 密钥固定化：build 需 --age-key 注入私钥文件）
+AGE_KEY_FILE="${POOL_MIRROR_AGE_KEY_FILE:-}"
+[ -n "$AGE_KEY_FILE" ] || for c in "$REPO_ROOT/../.secrets/pool-mirror-demo.key" "$REPO_ROOT/.secrets/pool-mirror-demo.key"; do
+  [ -f "$c" ] && AGE_KEY_FILE="$c" && break
+done
 if ! docker image inspect "$IMAGE:test" >/dev/null 2>&1; then
-  phase build-test bash "$DOCKER_DIR/build-test.sh"
+  if [ -z "$AGE_KEY_FILE" ] || [ ! -f "$AGE_KEY_FILE" ]; then
+    FAIL=$((FAIL+1)); echo "FAIL build-test（镜像不存在且未找到 age 私钥文件：设 POOL_MIRROR_AGE_KEY_FILE 或放置 .secrets/pool-mirror-demo.key）"
+  else
+    phase build-test bash "$DOCKER_DIR/build-test.sh" --age-key "$AGE_KEY_FILE"
+  fi
 else
   PASS=$((PASS+1)); echo "PASS build-test（复用现有 $IMAGE:test）"
 fi
@@ -54,9 +62,9 @@ BADKEY="$WS/bad-key"
 if command -v age-keygen >/dev/null 2>&1; then age-keygen -o "$BADKEY" >/dev/null 2>&1
 else docker run --rm --user "$(id -u):$(id -g)" -v "$WS:/k" "$IMAGE:base" age-keygen -o /k/bad-key >/dev/null 2>&1; fi
 chmod 600 "$BADKEY" 2>/dev/null || true
-# ensure-dec <组> — 拉前校验：ghcr demo 整包必须可用当前 test 镜像内置私钥解开；
-# 解不开（陈旧 float / 旧公钥加密）即本地重 pack（--pub 当前内置公钥）并 push 覆盖同名 tag，
-# 保证「密钥-包同源自洽」——解密成功即视为一致性通过。
+# ensure-dec <组> — v3.6 语义：拉前校验，ghcr demo 整包必须可用当前 test 镜像内置私钥解开；
+# 解不开（陈旧 float / 旧公钥加密）= FAIL（不再静默自愈）。--allow-repack（已解析到 ALLOW_REPACK）才启用旧行为
+# （本地重 pack --pub 当前内置公钥并 push 覆盖，仅供本地调试/修复用）。
 ensure-dec() {
   local grp="$1" chk
   chk="$WS/chk-$grp.age"
@@ -64,10 +72,12 @@ ensure-dec() {
   docker create --name "$CID" "$IMAGE:$grp" >/dev/null 2>&1 || { docker pull -q "$IMAGE:$grp" >/dev/null; docker create --name "$CID" "$IMAGE:$grp" >/dev/null; }
   docker cp "$CID:/opt/pool.tar.gz.age" "$chk" >/dev/null && docker rm -f "$CID" >/dev/null
   if docker run --rm -v "$WS":/w "$IMAGE:test" age -d -i /opt/keys/pool-mirror.key -o "/w/chk-$grp.tar.gz" "/w/chk-$grp.age" >/dev/null 2>&1; then
-    PASS=$((PASS+1)); echo "PASS package-key-consistent:$grp（ghcr 整包可用当前内置私钥解开）"
-  else
-    say "$grp ghcr 整包与当前 test 镜像密钥不一致 → 本地重 pack 并 push 覆盖 $IMAGE:$grp"
+    PASS=$((PASS+1)); echo "PASS package-key-consistent:$grp（ghcr 整包可用当前内置私钥解开=密钥一致）"
+  elif [ "$ALLOW_REPACK" -eq 1 ]; then
+    say "$grp ghcr 整包与当前 test 镜像密钥不一致 → --allow-repack：本地重 pack 并 push 覆盖 $IMAGE:$grp"
     phase "repack-$grp" bash "$DOCKER_DIR/pool-pack.sh" "$grp" --pub "$PUB" --push
+  else
+    FAIL=$((FAIL+1)); echo "FAIL package-key-consistent:$grp（ghcr 整包无法用当前内置私钥解开=密钥不一致；先 pool-pack.sh $grp --pub <当前公钥> --push 覆盖，或本地调试加 --allow-repack）"
   fi
   rm -f "$chk" "$WS/chk-$grp.tar.gz"
 }
@@ -81,7 +91,11 @@ git -C "$FGIT" add -A && git -C "$FGIT" -c user.name=test -c user.email=test@loc
 git -C "$FGIT" push -q "$FIX_GIT" main
 export MANIFESTS_FIXTURE="file://$FIX_GIT"
 
-PHASES=("$@")
+ALLOW_REPACK=0
+PHASES=()
+for a in "$@"; do
+  if [ "$a" = "--allow-repack" ]; then ALLOW_REPACK=1; else PHASES+=("$a"); fi
+done
 if [ "${#PHASES[@]}" -eq 0 ] || [ "${PHASES[0]}" = "all" ]; then
   PHASES=(build-base build pull unpack checkout encrypt-negative update-ask cleanup-assert skip-assert cleanup v35-static demo-entry)
 fi
@@ -178,6 +192,9 @@ PY
     if grep -q 'tags/list?n=1000' "$DOCKER_DIR/demo-entry.sh" && grep -q '选中: 浮标' "$DOCKER_DIR/demo-entry.sh" && grep -q '时间戳包密钥不一致，回退浮标' "$DOCKER_DIR/demo-entry.sh"; then
       PASS=$((PASS+1)); echo "PASS assert:demo-tag-discovery（n=1000 分页 + 浮标优先 + 解密回退浮标防御）"
     else FAIL=$((FAIL+1)); echo "FAIL assert:demo-tag-discovery（缺 n=1000 分页 / 浮标优先 / 解密回退防御）"; fi
+    if grep -q '/opt/build-stamp' "$DOCKER_DIR/demo-entry.sh" && grep -q 'DEMO_SKIP_VERSION_CHECK' "$DOCKER_DIR/demo-entry.sh" && grep -q 'build-stamp' "$DOCKER_DIR/Dockerfile.test"; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-version-check（build-stamp 版本自检 + DEMO_SKIP_VERSION_CHECK）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-version-check（缺 build-stamp / DEMO_SKIP_VERSION_CHECK）"; fi
     ;;
   demo-entry)
     # F-100 v3.5 T3：本地真跑 demo 一键流程（6 步）+ 产物属主断言（UID_GID=当前用户）
@@ -185,6 +202,7 @@ PY
     phase demo-onekey docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo
     assert demo-from-step-or-pass "$WS/log-demo-onekey.txt" 'DEMO PASS|DEMO_FROM_STEP'
     assert demo-six-steps "$WS/log-demo-onekey.txt" '\[步骤 6/6\]'
+    assert demo-repos-nonzero "$WS/log-demo-onekey.txt" '检出工作区.*仓 [1-9][0-9]*'
     FOWNER="$(stat -c '%u' "$DEMO_DIR/plain-mirror" 2>/dev/null || echo none)"
     if [ "$FOWNER" = "$(id -u)" ]; then
       PASS=$((PASS+1)); echo "PASS assert:demo-owner（plain-mirror 属主 uid=$FOWNER=当前用户）"

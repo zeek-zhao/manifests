@@ -1,6 +1,6 @@
 #!/bin/bash
 # demo-entry.sh — F-100 v3.5 demo 一键入口（镜像内安装为 /usr/local/bin/demo）。
-# 严格 6 步：[1]拉镜像 [2]取包 [3]解密 [4]落位 [5]检出 [6]验证；每步打印详情与耗时，失败即停
+# 严格 6+1 步：[0]版本自检 [1]拉镜像 [2]取包 [3]解密 [4]落位 [5]检出 [6]验证；每步打印详情与耗时，失败即停
 # 并提示 DEMO_FROM_STEP=<n> 从失败步骤重跑（已完成产物保留）。
 # 密钥契约：统一读 /opt/keys/pool-mirror.key —— 内置 demo 私钥或 -v 挂载覆盖，脚本零分支差异。
 # ⚠ 内置 demo 私钥仅限测试；真实组请挂载覆盖 /opt/keys/pool-mirror.key。
@@ -44,7 +44,33 @@ git config --global --add safe.directory '*' 2>/dev/null || true
 step() { CUR_STEP=$1; STEP_T0=$SECONDS; echo; echo "[步骤 $CUR_STEP/$TOTAL] $2"; }
 elapsed() { echo "耗时 $((SECONDS-STEP_T0))s"; }
 
-# ---------- [1/6] 拉镜像：最新分钟 tag（ghcr tag 列表推导，本地镜像兜底） ----------
+# ---------- [0/6] 版本自检：本地 /opt/build-stamp vs ghcr 最新 test-<stamp> tag ----------
+if [ "${DEMO_SKIP_VERSION_CHECK:-0}" != "1" ] && [ -f /opt/build-stamp ]; then
+CUR_STEP=0; echo
+echo "[步骤 0/$TOTAL] 版本自检"
+LOCAL_STAMP="$(cat /opt/build-stamp)"
+RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER}/manifests:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
+if [ -n "${RT:-}" ] && [ "$RT" != "null" ]; then
+  TEST_HTTP="$(curl -sS --max-time 30 -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${OWNER}/manifests/tags/list?n=1000" 2>/dev/null | jq -r '[.tags[]? | select(test("^test-[0-9]{12}$"))] | max // ""' 2>/dev/null || true)"
+  LATEST_TEST="${TEST_HTTP#test-}"
+  if [ -n "$LATEST_TEST" ]; then
+    if [ "$LOCAL_STAMP" \> "$LATEST_TEST" ] || [ "$LOCAL_STAMP" = "$LATEST_TEST" ]; then
+      echo "本地 build-stamp=$LOCAL_STAMP == ghcr 最新 test（$LATEST_TEST），镜像为最新，继续"
+    else
+      echo "[FATAL] 本地 test 镜像过旧（本地 build-stamp=$LOCAL_STAMP < ghcr 最新 $LATEST_TEST）。请先执行："
+      echo "  docker pull ${IMAGE_BASE}:test"
+      echo "然后重跑 demo（或设 DEMO_SKIP_VERSION_CHECK=1 跳过本检查）。"
+      exit 10
+    fi
+  else
+    echo "[警告] ghcr 无 test-<stamp> 时间戳 tag，跳过版本比对（不阻断）"
+  fi
+else
+  echo "[警告] ghcr token 获取失败，跳过版本自检（不阻断）"
+fi
+fi
+
+# ---------- [1/6] 拉镜像：浮标优先，时间戳回退（ghcr tag 列表推导，本地镜像兜底） ----------
 if [ "$FROM_STEP" -le 1 ]; then
 step 1 "拉镜像"
 TAG=""

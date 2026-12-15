@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.15 |
+| 版本 | v1.16 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -112,7 +112,8 @@ age-keygen -y .secrets/pool-mirror.key > .secrets/pool-mirror.pub
 # 维护侧：base 镜像（哈希一致自动 SKIP）→ 按组打包加密镜像
 bash tools/ci/build-base.sh                     # → manifests:base-<YYYYMMDDHHmm> + 浮标 base
 bash tools/docker/pool-pack.sh demo-plain --push   # → manifests:demo-plain-<分钟>；digest 记 pool-digests.txt；同类型保留最新 3 tag
-bash tools/docker/pool-tag-cleanup.sh demo-plain --yes   # 清理该类型旧版本 tag（默认 dry-run）
+bash tools/docker/pool-tag-cleanup.sh demo-plain           # 清理旧版本 tag（默认 dry-run；保留浮标+最新1个时间戳）
+bash tools/docker/pool-tag-cleanup.sh demo-plain --apply   # 真删
 
 # 消费侧：解包落位 → 生成检出器 → 离线检出（可 save/load 全离线）
 bash tools/consume/pool-unpack.sh demo-plain /path/mirror -k .secrets/pool-mirror.key   # 有新版 tty 询问 [Y/n]，--yes 自动更新
@@ -123,9 +124,9 @@ bash work/checkout.sh                              # repo init+sync（--referenc
 - 产物核对：`pool-digests.txt`（仓根，`<类型>\t<tag>\tdigest\t日期`）；落位统计/检出统计逐行可见（[本地对象]/[网络回退]）。
 - 密钥只放 `.secrets/`（已 gitignore）；镜像整包 age 加密，私钥错误在 unpack 阶段明确报 `UNPACK_FAIL`。
 
-### 7.1 demo 一键（v3.5 最终形态：一键命令 + 6 步输出 + 断点重跑）
+### 7.1 demo 一键（v3.6 最终形态：一键命令 + 版本自检 + 6 步输出 + 断点重跑）
 
-> ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 demo-plain / demo-enc 测试链路**；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
+> ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 demo-plain / demo-enc 测试链路**（v3.6 起由 GitHub Secret `POOL_MIRROR_AGE_KEY` 构建期注入，不再随机生成）；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
 
 **一键命令**（复制即用；宿主机只需 docker，无需自备密钥，产物落当前目录）：
 
@@ -138,12 +139,20 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 
 | 步骤 | 内容 |
 |---|---|
-| [1/6] 拉镜像 | ghcr tag 列表推导最新 `demo-plain-<YYYYMMDDHHmm>`，本地已有同 tag 跳过 pull |
+| [0/6] 版本自检 | 本地 `/opt/build-stamp` 对比 ghcr 最新 `test-<stamp>`：本地旧则拒绝并提示 `docker pull …:test 后重跑`；ghcr 查询失败降级为警告继续；`-e DEMO_SKIP_VERSION_CHECK=1` 可跳过 |
+| [1/6] 拉镜像 | 浮标优先 + 时间戳回退（见下），本地已有同 tag 跳过 pull |
 | [2/6] 取包 | `docker create`+`docker cp` 取出加密整包，打印体积与 sha256 |
-| [3/6] 解密 | `age -d -i /opt/keys/pool-mirror.key`，打印裸仓清单 |
+| [3/6] 解密 | `age -d -i /opt/keys/pool-mirror.key`，打印裸仓清单；时间戳包解密失败自动回退浮标重试一次 |
 | [4/6] 落位 | 解包到 `/pd/plain-mirror`（已存在则增量 fetch，只增不减） |
 | [5/6] 检出 | repo init（镜像内 fixture，离线）+ sync + 自动切 main，逐仓标注 [本地对象]/[网络回退] |
 | [6/6] 验证 | 逐仓 `git pull --ff-only` 幂等 + symbolic-ref=refs/heads/main 断言，末尾【DEMO PASS】汇总 |
+
+**回滚方法**：若新镜像有问题，把上一个时间戳 tag 回滚为浮标即可（一条命令，推完即生效）：
+
+```bash
+docker tag ghcr.io/zeek-zhao/manifests:test-<上一个stamp> ghcr.io/zeek-zhao/manifests:test \
+  && docker push ghcr.io/zeek-zhao/manifests:test
+```
 
 **断点重跑（DEMO_FROM_STEP）**：某步失败时中止并保留已完成产物，提示 `DEMO_FROM_STEP=<n>`；在命令上追加 `-e DEMO_FROM_STEP=<n>`（如 `DEMO_FROM_STEP=4`）即从该步继续，前序步骤全部跳过。
 
@@ -240,6 +249,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.13 | 2026-12-15 | F-100：新增 §7 Docker v3 链路（base/pack/unpack/checkout 命令链、age 密钥、与旧桶链并存说明） |
 | v1.14 | 2026-12-15 | F-100 v3.5：§7.1 改 demo 一键最终形态（单条 docker run 命令、6 步输出表、DEMO_FROM_STEP 断点、私钥同路径覆盖规则、UID_GID 属主说明） |
 | v1.15 | 2026-12-15 | F-100 v3.5 T6：§7.1 tag 选择改浮标优先（时间戳仅回退 + 解密失败自动回退浮标重试） |
+| v1.16 | 2026-12-16 | F-100 v3.6：§7.1 新增 [0/6] 版本自检（build-stamp vs ghcr 最新 test tag、pull 提示、DEMO_SKIP_VERSION_CHECK）+ 浮标回滚方法；密钥改 Secret POOL_MIRROR_AGE_KEY 注入；清理策略改浮标+最新 1 个时间戳 |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
