@@ -159,6 +159,8 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 
 完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥，含 v3.5 静态断言、demo 一键真跑与产物属主断言）：`bash tools/docker/run-tests.sh`。
 
+> tag 发现：入口先取 ghcr `tags/list?n=1000` 最新 `demo-plain-<YYYYMMDDHHmm>`（debug 行打印 http 码/总数/匹配数），发现失败自动回退浮标 `:demo-plain`；两者皆无才报 FATAL。
+
 
 
 ## 6. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）

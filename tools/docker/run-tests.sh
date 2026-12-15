@@ -175,6 +175,9 @@ PY
     if grep -q '/opt/keys/pool-mirror.key' "$DOCKER_DIR/Dockerfile.test"; then
       PASS=$((PASS+1)); echo "PASS assert:test-image-builtin-key"
     else FAIL=$((FAIL+1)); echo "FAIL assert:test-image-builtin-key（Dockerfile.test 缺内置密钥段）"; fi
+    if grep -q 'tags/list?n=1000' "$DOCKER_DIR/demo-entry.sh" && grep -q '回退浮标' "$DOCKER_DIR/demo-entry.sh"; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-tag-discovery（n=1000 分页 + 浮标兜底）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-tag-discovery（缺 n=1000 分页或浮标兜底）"; fi
     ;;
   demo-entry)
     # F-100 v3.5 T3：本地真跑 demo 一键流程（6 步）+ 产物属主断言（UID_GID=当前用户）
