@@ -52,7 +52,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TS_TAG="$(docker images --format '{{.Tag}}' "$IMAGE:test" | grep -E '^test-' | head -1 || true)"
+          TS_TAG="$(docker images --format '{{.Tag}}' "$IMAGE" | grep -E '^test-[0-9]+$' | sort | tail -1 || true)"
           if [ -z "$TS_TAG" ]; then
             echo "run-tests 未产出本地 test 镜像（可能复用了 ghcr 上的）"
             docker manifest inspect "$IMAGE:test" >/dev/null || { echo "ghcr 上也无 :test，失败"; exit 1; }
