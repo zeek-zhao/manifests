@@ -1,0 +1,19 @@
+# Dockerfile.test — F-100b：测试镜像（仅 demo 链路）。
+# 在 base 之上构建期生成一把 age 密钥对：私钥内嵌 /opt/keys/pool-mirror.key（600），
+# 公钥 /opt/keys/pool-mirror.pub 用于打包 demo-plain / demo-enc 测试组。
+# ⚠ 内置私钥仅限 demo 测试；真实组密钥走 GitHub Secrets/线下分发，绝不内嵌。
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+# demo 两组的 fixture manifest 裸仓（离线 repo init 用；仅测试）
+COPY default-test.xml /tmp/default-test.xml
+COPY demo_filter.py /tmp/demo_filter.py
+RUN install -d -m 755 /opt/fixtures && cd /tmp && for grp in demo-plain demo-enc; do \
+      rm -rf work && git init -q -b main work && python3 /tmp/demo_filter.py "$grp" > work/default-test.xml && \
+      git -C work add -A && git -C work -c user.name=test -c user.email=test@local commit -qm "fixture $grp" && \
+      git clone -q --bare work /opt/fixtures/$grp.git; done && rm -rf work /tmp/demo_filter.py && \
+    install -d -m 700 /opt/keys \
+  && age-keygen -o /opt/keys/pool-mirror.key 2>/dev/null \
+  && chmod 600 /opt/keys/pool-mirror.key \
+  && age-keygen -y /opt/keys/pool-mirror.key > /opt/keys/pool-mirror.pub \
+  && chmod 644 /opt/keys/pool-mirror.pub
+LABEL org.opencontainers.image.description="pool v3 test image with embedded DEMO-ONLY age keypair and demo fixture manifests"

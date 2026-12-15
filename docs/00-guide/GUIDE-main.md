@@ -123,6 +123,25 @@ bash work/checkout.sh                              # repo init+sync（--referenc
 - 产物核对：`pool-digests.txt`（仓根，`<类型>\t<tag>\tdigest\t日期`）；落位统计/检出统计逐行可见（[本地对象]/[网络回退]）。
 - 密钥只放 `.secrets/`（已 gitignore）；镜像整包 age 加密，私钥错误在 unpack 阶段明确报 `UNPACK_FAIL`。
 
+### 7.1 demo 一键测试（F-100b；测试镜像内置 demo 私钥）
+
+> ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 demo-plain / demo-enc 测试链路**；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
+
+```bash
+# demo 一键（复制即用；产物在 ~/pool-demo）
+GH_PAT=$(grep -oP 'GH_PAT=\K.*' ~/.secrets/gh_token | tr -d '"'); docker login ghcr.io -u x --password-stdin <<<"$GH_PAT"
+docker pull ghcr.io/OWNER/manifests:test          # 内嵌 demo 私钥与 fixture manifest 的测试镜像（浮标）
+mkdir -p ~/pool-demo/{plain-mirror,enc-mirror,work,ws}
+bash tools/consume/pool-unpack.sh demo-plain ~/pool-demo/plain-mirror --yes   # demo 组免 -k：自动取内置私钥（打印「使用测试镜像内置 demo 私钥（仅测试）」）
+bash tools/consume/pool-unpack.sh demo-enc   ~/pool-demo/enc-mirror   --yes
+bash tools/docker/gen-checkout.sh -m file:///opt/fixtures/demo-plain.git -g demo-plain --reference /pd/plain-mirror -o ~/pool-demo/work
+docker run --rm -v ~/pool-demo:/pd -w /pd/ws -e CHECKOUT_WS=/pd/ws ghcr.io/OWNER/manifests:test bash /pd/work/checkout.sh   # 离线检出→自动切 main→git pull 幂等
+git -C ~/pool-demo/ws/product-sample log --oneline -1    # 验证
+```
+
+完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥）：`bash tools/docker/run-tests.sh`。
+
+
 
 ## 6. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）
 

@@ -2,7 +2,8 @@
 # run-tests.sh — F-100 v3 E2E（CI 与本地同一入口）。
 # 用法: bash tools/docker/run-tests.sh [阶段...]    # 无参=全链；阶段: build-base build pull unpack checkout
 #       encrypt-negative update-ask cleanup-assert skip-assert cleanup
-# 环境: OWNER、AGE_PUB(.secrets/pool-mirror.pub)、GH_PAT/GHCR_TOKEN（push/pull ghcr）、POOL_MIRROR_AGE_PUB（CI 注入公钥内容）
+# 环境: OWNER、GH_PAT/GHCR_TOKEN（push/pull ghcr）、POOL_MIRROR_AGE_PUB（CI 覆盖 demo 公钥）
+# F-100b：demo 私钥内嵌测试镜像（tools/docker/Dockerfile.test，仅测试），PUB/KEY 自动取出，无需自备
 set -uo pipefail
 DOCKER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(git -C "$DOCKER_DIR/../.." rev-parse --show-toplevel 2>/dev/null || echo "$DOCKER_DIR/../..")"
@@ -34,22 +35,21 @@ clean_ws() {
   docker run --rm -v "$WS":/w "$IMAGE:base" sh -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1 || rm -rf "$WS"/* "$WS"/.[!.]* 2>/dev/null || true
 }
 clean_ws
-PUB="${AGE_PUB:-$REPO_ROOT/.secrets/pool-mirror.pub}"
-if [ -z "${POOL_MIRROR_AGE_PUB:-}" ] && [ ! -f "$PUB" ]; then
-  mkdir -p "$REPO_ROOT/.secrets"
-  KEYTMP="$REPO_ROOT/.secrets/pool-mirror.key"
-  if command -v age-keygen >/dev/null 2>&1; then
-    age-keygen -o "$KEYTMP" >/dev/null 2>&1
-  else
-    docker run --rm --user "$(id -u):$(id -g)" -v "$REPO_ROOT/.secrets:/k" "$IMAGE:base" age-keygen -o /k/pool-mirror.key >/dev/null 2>&1 || docker run --rm --user "$(id -u):$(id -g)" -v "$REPO_ROOT/.secrets:/k" "ghcr.io/$OWNER/manifests:base" age-keygen -o /k/pool-mirror.key
-  fi
-  chmod 600 "$KEYTMP"
-  if command -v age-keygen >/dev/null 2>&1; then age-keygen -y "$KEYTMP" > "$PUB"
-  else docker run --rm --user "$(id -u):$(id -g)" -v "$REPO_ROOT/.secrets:/k" "$IMAGE:base" bash -c 'age-keygen -y /k/pool-mirror.key > /k/pool-mirror.pub'; cp "$REPO_ROOT/.secrets/pool-mirror.pub" "$PUB"; fi
-  say "生成新 age 密钥对（本地测试用，不提交）"
+# F-100b：测试镜像内置 demo 私钥——PUB/KEY 从镜像取出，用户不再自备密钥
+# （POOL_MIRROR_AGE_PUB 仍可覆盖 PUB；AGE_KEY 覆盖 KEY）
+if ! docker image inspect "$IMAGE:test" >/dev/null 2>&1; then
+  phase build-test bash "$DOCKER_DIR/build-test.sh"
+else
+  PASS=$((PASS+1)); echo "PASS build-test（复用现有 $IMAGE:test）"
 fi
-[ -n "${POOL_MIRROR_AGE_PUB:-}" ] && PUB="$WS/age.pub" && printf '%s\n' "$POOL_MIRROR_AGE_PUB" > "$PUB"
-KEY="${AGE_KEY:-${REPO_ROOT}/.secrets/pool-mirror.key}"
+PUB="$WS/age.pub"
+if [ -n "${POOL_MIRROR_AGE_PUB:-}" ]; then printf '%s\n' "$POOL_MIRROR_AGE_PUB" > "$PUB"
+else docker run --rm "$IMAGE:test" cat /opt/keys/pool-mirror.pub > "$PUB"; fi
+KEY="$WS/demo.key"
+CID="pool-key-extract-setup-$$"; docker create --name "$CID" "$IMAGE:test" >/dev/null
+docker cp "$CID:/opt/keys/pool-mirror.key" "$KEY" >/dev/null && docker rm -f "$CID" >/dev/null
+chmod 600 "$KEY"
+say "demo 私钥/公钥已从测试镜像取出（仅测试）"
 BADKEY="$WS/bad-key"
 if command -v age-keygen >/dev/null 2>&1; then age-keygen -o "$BADKEY" >/dev/null 2>&1
 else docker run --rm --user "$(id -u):$(id -g)" -v "$WS:/k" "$IMAGE:base" age-keygen -o /k/bad-key >/dev/null 2>&1; fi
@@ -84,9 +84,10 @@ case "$p" in
     ;;
   unpack)
     docker run --rm -v "$WS":/w "$IMAGE:base" rm -rf /w/plain-mirror /w/enc-mirror
-    phase unpack-demo-plain bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" -k "$KEY" --yes
+    phase unpack-demo-plain bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" --yes
     assert unpack-plain-new "$WS/log-unpack-demo-plain.txt" '新增 2，复用 0'
-    phase unpack-demo-enc   bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-enc "$WS/enc-mirror" -k "$KEY" --yes
+    assert unpack-plain-demakey "$WS/log-unpack-demo-plain.txt" '使用测试镜像内置 demo 私钥'
+    phase unpack-demo-enc   bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-enc "$WS/enc-mirror" --yes
     assert unpack-enc-new "$WS/log-unpack-demo-enc.txt" '新增 2，复用 0'
     phase unpack-again bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" -k "$KEY" --yes
     assert unpack-reuse-only "$WS/log-unpack-again.txt" '新增 0，复用 2'
