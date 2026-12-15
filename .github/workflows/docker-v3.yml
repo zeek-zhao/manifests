@@ -44,9 +44,12 @@ jobs:
         env:
           POOL_MIRROR_AGE_PUB: ${{ secrets.POOL_MIRROR_AGE_PUB }}
           POOL_MIRROR_AGE_KEY: ${{ secrets.POOL_MIRROR_AGE_KEY }}
-          BUILD_STAMP: $(date -u +%Y%m%d%H%M)
           GH_PAT: ${{ secrets.GITHUB_TOKEN }}
-        run: bash tools/docker/run-tests.sh
+        run: |
+          echo "$POOL_MIRROR_AGE_KEY" > /tmp/pool-mirror-age.key
+          export POOL_MIRROR_AGE_KEY_FILE=/tmp/pool-mirror-age.key
+          export BUILD_STAMP=$(date -u +%Y%m%d%H%M)
+          bash tools/docker/run-tests.sh
 
       # ---- M2b 推送测试镜像（run-tests.sh 本身不推 :test——历史根因：
       # CI 本地构建仅存 runner 本地，ghcr 上从未出现 :test）----
