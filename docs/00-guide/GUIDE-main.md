@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.16 |
+| 版本 | v1.16 → v1.17 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -168,7 +168,7 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 
 完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥，含 v3.5 静态断言、demo 一键真跑与产物属主断言）：`bash tools/docker/run-tests.sh`。
 
-> tag 选择：**浮标优先**——先探测 `:demo-plain` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `demo-plain-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。
+> tag 选择：**浮标优先**——先探测 `:demo-plain` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `demo-plain-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。所有 `test-`/`demo-*-` 时间戳 stamp **一律 UTC**（本地与 CI 同口径，字符串比较才可靠）。
 
 
 
@@ -250,6 +250,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.14 | 2026-12-15 | F-100 v3.5：§7.1 改 demo 一键最终形态（单条 docker run 命令、6 步输出表、DEMO_FROM_STEP 断点、私钥同路径覆盖规则、UID_GID 属主说明） |
 | v1.15 | 2026-12-15 | F-100 v3.5 T6：§7.1 tag 选择改浮标优先（时间戳仅回退 + 解密失败自动回退浮标重试） |
 | v1.16 | 2026-12-16 | F-100 v3.6：§7.1 新增 [0/6] 版本自检（build-stamp vs ghcr 最新 test tag、pull 提示、DEMO_SKIP_VERSION_CHECK）+ 浮标回滚方法；密钥改 Secret POOL_MIRROR_AGE_KEY 注入；清理策略改浮标+最新 1 个时间戳 |
+| v1.17 | 2026-12-16 | F-100 v3.6.1：§7.1 注明 stamp 一律 UTC（本地 CST vs CI UTC 字符串比较错位致 CI 误判旧镜像）；run-tests 新增版本自检两分支断言（伪旧 stamp 拦截 exit10 / 真实 UTC stamp 放行）；清理脚本保护挂浮标的 version 不删 |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |

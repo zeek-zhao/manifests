@@ -14,9 +14,9 @@ while [ $# -gt 0 ]; do case "$1" in
   --base) BASE_REF="$2"; shift 2;; --push) PUSH=1; shift;; --age-key) AGE_KEY_FILE="$2"; shift 2;;
   *) echo "未知参数 $1" >&2; exit 2;; esac; done
 [ -n "$AGE_KEY_FILE" ] || AGE_KEY_FILE="$(git rev-parse --show-toplevel 2>/dev/null || echo .)/.secrets/pool-mirror-demo.key"
-[ -f "$AGE_KEY_FILE" ] || { echo "[FATAL] 未找到 age 私钥文件: $AGE_KEY_FILE（--age-key <文件> 或环境变量 POOL_MIRROR_AGE_KEY 或 $REPO/.secrets/pool-mirror-demo.key）" >&2; exit 2; }
+[ -f "$AGE_KEY_FILE" ] || { echo "[FATAL] 未找到 age 私钥文件: $AGE_KEY_FILE（--age-key <文件> 或环境变量 POOL_MIRROR_AGE_KEY 或 <repo>/.secrets/pool-mirror-demo.key）" >&2; exit 2; }
 docker image inspect "$BASE_REF" >/dev/null 2>&1 || docker pull -q "$BASE_REF" >/dev/null
-TS="$(date +%Y%m%d%H%M)"; CTX="$(mktemp -d)"
+TS="$(date -u +%Y%m%d%H%M)"; CTX="$(mktemp -d)"   # stamp 一律 UTC
 trap 'rm -rf "$CTX"' EXIT
 cp "$(dirname "$0")/Dockerfile.test" "$CTX/Dockerfile"
 cp "$(dirname "$0")/fixtures/default-test.xml" "$CTX/default-test.xml"

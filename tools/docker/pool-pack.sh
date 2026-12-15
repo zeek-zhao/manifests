@@ -21,7 +21,7 @@ esac; done
 TOKEN="${GHCR_TOKEN:-${GH_PAT:-${GITHUB_TOKEN:-}}}"
 ghcr_login() { [ -n "$TOKEN" ] && printf '%s' "$TOKEN" | docker login ghcr.io -u "$OWNER" --password-stdin >/dev/null 2>&1 || return 0; }
 
-TS="$(date +%Y%m%d%H%M)"; TAG="$IMAGE:$GROUP-$TS"
+TS="$(date -u +%Y%m%d%H%M)"; TAG="$IMAGE:$GROUP-$TS"   # stamp 一律 UTC
 WORK="$(mktemp -d /tmp/pool-pack-$GROUP.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
 
 # 1) base 钉扎 digest（优先本地浮标，回退远端 pull）
