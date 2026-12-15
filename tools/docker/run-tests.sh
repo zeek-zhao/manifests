@@ -65,7 +65,7 @@ export MANIFESTS_FIXTURE="file://$FIX_GIT"
 
 PHASES=("$@")
 if [ "${#PHASES[@]}" -eq 0 ] || [ "${PHASES[0]}" = "all" ]; then
-  PHASES=(build-base build pull unpack checkout encrypt-negative update-ask cleanup-assert skip-assert cleanup)
+  PHASES=(build-base build pull unpack checkout encrypt-negative update-ask cleanup-assert skip-assert cleanup v35-static demo-entry)
 fi
 for p in "${PHASES[@]}"; do
 case "$p" in
@@ -123,7 +123,7 @@ PY
   encrypt-negative)
     set +e
     bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-enc "$WS/enc-mirror-neg" -k "$BADKEY" --yes > "$WS/log-enc-neg.txt" 2>&1
-    rc=$?; set -e
+    rc=$?; set +e   # 恢复脚本头部初始语义（无 -e）：此前误写 set -e 会污染后续 phase 断言（无匹配证据行时 pipefail rc=1 触发 errexit 静默退出）
     if [ $rc -ne 0 ] && grep -q "UNPACK_FAIL age 解密失败" "$WS/log-enc-neg.txt"; then PASS=$((PASS+1)); echo "PASS encrypt-negative"
     else FAIL=$((FAIL+1)); echo "FAIL encrypt-negative（rc=$rc）"; tail -5 "$WS/log-enc-neg.txt"; fi
     ;;
@@ -140,6 +140,31 @@ PY
     ;;
   cleanup)
     say "清理 $WS（保留日志目录 $WS/logs 归档可改）"
+    ;;
+  v35-static)
+    # F-100 v3.5 T3：v3.5 交付物静态断言（不改 workflow/入口脚本本身）
+    WF="$REPO_ROOT/.github/workflows/docker-v3.yml"
+    if grep -q -- '--push' "$WF" && grep -q '回拉自检' "$WF"; then
+      PASS=$((PASS+1)); echo "PASS assert:workflow-push-pullback"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:workflow-push-pullback（docker-v3.yml 缺 --push 或 回拉自检）"; fi
+    N6="$(grep -cE '^step [0-9] ' "$DOCKER_DIR/demo-entry.sh")"
+    if [ "$N6" -eq 6 ] && grep -q 'UID_GID' "$DOCKER_DIR/demo-entry.sh" && grep -q 'DEMO_FROM_STEP' "$DOCKER_DIR/demo-entry.sh"; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-entry-markers（6 步调用=$N6 + UID_GID + DEMO_FROM_STEP）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-entry-markers（6步标记数=$N6 或缺 UID_GID/DEMO_FROM_STEP）"; fi
+    if grep -q '/opt/keys/pool-mirror.key' "$DOCKER_DIR/Dockerfile.test"; then
+      PASS=$((PASS+1)); echo "PASS assert:test-image-builtin-key"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:test-image-builtin-key（Dockerfile.test 缺内置密钥段）"; fi
+    ;;
+  demo-entry)
+    # F-100 v3.5 T3：本地真跑 demo 一键流程（6 步）+ 产物属主断言（UID_GID=当前用户）
+    DEMO_DIR="$WS/pool-demo"; mkdir -p "$DEMO_DIR"
+    phase demo-onekey docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo
+    assert demo-from-step-or-pass "$WS/log-demo-onekey.txt" 'DEMO PASS|DEMO_FROM_STEP'
+    assert demo-six-steps "$WS/log-demo-onekey.txt" '\[步骤 6/6\]'
+    FOWNER="$(stat -c '%u' "$DEMO_DIR/plain-mirror" 2>/dev/null || echo none)"
+    if [ "$FOWNER" = "$(id -u)" ]; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-owner（plain-mirror 属主 uid=$FOWNER=当前用户）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-owner（plain-mirror 属主 uid=$FOWNER ≠ $(id -u)）"; fi
     ;;
   *) echo "未知阶段 $p" >&2; FAIL=$((FAIL+1));;
 esac

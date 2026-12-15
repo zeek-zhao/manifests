@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.13 |
+| 版本 | v1.14 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -123,23 +123,41 @@ bash work/checkout.sh                              # repo init+sync（--referenc
 - 产物核对：`pool-digests.txt`（仓根，`<类型>\t<tag>\tdigest\t日期`）；落位统计/检出统计逐行可见（[本地对象]/[网络回退]）。
 - 密钥只放 `.secrets/`（已 gitignore）；镜像整包 age 加密，私钥错误在 unpack 阶段明确报 `UNPACK_FAIL`。
 
-### 7.1 demo 一键测试（F-100b；测试镜像内置 demo 私钥）
+### 7.1 demo 一键（v3.5 最终形态：一键命令 + 6 步输出 + 断点重跑）
 
 > ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 demo-plain / demo-enc 测试链路**；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
 
+**一键命令**（复制即用；宿主机只需 docker，无需自备密钥，产物落当前目录）：
+
 ```bash
-# demo 一键（复制即用；产物在 ~/pool-demo）
-GH_PAT=$(grep -oP 'GH_PAT=\K.*' ~/.secrets/gh_token | tr -d '"'); docker login ghcr.io -u x --password-stdin <<<"$GH_PAT"
-docker pull ghcr.io/OWNER/manifests:test          # 内嵌 demo 私钥与 fixture manifest 的测试镜像（浮标）
-mkdir -p ~/pool-demo/{plain-mirror,enc-mirror,work,ws}
-bash tools/consume/pool-unpack.sh demo-plain ~/pool-demo/plain-mirror --yes   # demo 组免 -k：自动取内置私钥（打印「使用测试镜像内置 demo 私钥（仅测试）」）
-bash tools/consume/pool-unpack.sh demo-enc   ~/pool-demo/enc-mirror   --yes
-bash tools/docker/gen-checkout.sh -m file:///opt/fixtures/demo-plain.git -g demo-plain --reference /pd/plain-mirror -o ~/pool-demo/work
-docker run --rm -v ~/pool-demo:/pd -w /pd/ws -e CHECKOUT_WS=/pd/ws ghcr.io/OWNER/manifests:test bash /pd/work/checkout.sh   # 离线检出→自动切 main→git pull 幂等
-git -C ~/pool-demo/ws/product-sample log --oneline -1    # 验证
+docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UID_GID="$(id -u):$(id -g)" ghcr.io/zeek-zhao/manifests:test demo
 ```
 
-完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥）：`bash tools/docker/run-tests.sh`。
+**6 步输出**：入口严格按编号执行并逐段打印详情与耗时，失败即停——
+
+| 步骤 | 内容 |
+|---|---|
+| [1/6] 拉镜像 | ghcr tag 列表推导最新 `demo-plain-<YYYYMMDDHHmm>`，本地已有同 tag 跳过 pull |
+| [2/6] 取包 | `docker create`+`docker cp` 取出加密整包，打印体积与 sha256 |
+| [3/6] 解密 | `age -d -i /opt/keys/pool-mirror.key`，打印裸仓清单 |
+| [4/6] 落位 | 解包到 `/pd/plain-mirror`（已存在则增量 fetch，只增不减） |
+| [5/6] 检出 | repo init（镜像内 fixture，离线）+ sync + 自动切 main，逐仓标注 [本地对象]/[网络回退] |
+| [6/6] 验证 | 逐仓 `git pull --ff-only` 幂等 + symbolic-ref=refs/heads/main 断言，末尾【DEMO PASS】汇总 |
+
+**断点重跑（DEMO_FROM_STEP）**：某步失败时中止并保留已完成产物，提示 `DEMO_FROM_STEP=<n>`；在命令上追加 `-e DEMO_FROM_STEP=<n>`（如 `DEMO_FROM_STEP=4`）即从该步继续，前序步骤全部跳过。
+
+**私钥同路径覆盖规则**：脚本统一读容器内固定路径 `/opt/keys/pool-mirror.key`——内置 demo 私钥（仅测试）或 `-v` 挂载覆盖，脚本零分支差异。真实组把线下私钥挂到同一路径即可：
+
+```bash
+docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/.pool/pool-mirror.key:/opt/keys/pool-mirror.key:ro \
+  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=<真实组> ghcr.io/zeek-zhao/manifests:test demo
+```
+
+**产物属主**：容器默认 root 落盘；务必带 `-e UID_GID="$(id -u):$(id -g)"`，入口在落位/检出/验证各步收尾 `chown -R` 回当前用户，`/pd/plain-mirror` 与 `/pd/work` 属主=宿主当前用户（未设置时提示 root 风险并按 0:0 落盘）。
+
+完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥，含 v3.5 静态断言、demo 一键真跑与产物属主断言）：`bash tools/docker/run-tests.sh`。
 
 
 
@@ -218,6 +236,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
 | v1.3 | 2026-12-13 | F-99c：§6.1 落位裸仓自带 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写说明 |
 | v1.13 | 2026-12-15 | F-100：新增 §7 Docker v3 链路（base/pack/unpack/checkout 命令链、age 密钥、与旧桶链并存说明） |
+| v1.14 | 2026-12-15 | F-100 v3.5：§7.1 改 demo 一键最终形态（单条 docker run 命令、6 步输出表、DEMO_FROM_STEP 断点、私钥同路径覆盖规则、UID_GID 属主说明） |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
