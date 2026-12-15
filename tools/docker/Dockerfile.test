@@ -72,14 +72,29 @@ if [ "$FROM_STEP" -le 1 ]; then
 step 1 "拉镜像"
 TAG=""
 LOCAL_TAGS="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^${IMAGE_BASE}:${GROUP}-[0-9]{12}$" | sed "s|^${IMAGE_BASE}:||" | sort -u || true)"
-RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?scope=repository:${OWNER}/manifests:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
+RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER}/manifests:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
 if [ -n "${RT:-}" ] && [ "$RT" != "null" ]; then
-  REMOTE_TAGS="$(curl -fsS --max-time 30 -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${OWNER}/manifests/tags/list" 2>/dev/null | jq -r '.tags[]?' 2>/dev/null | grep -E "^${GROUP}-[0-9]{12}$" | sort -u || true)"
+  # n=1000：ghcr tags/list 默认分页仅前 100（demo-* 按字典序排后会被截掉，WSL 真机首跑 FATAL 根因）
+  TAGS_HTTP="$(curl -sS --max-time 30 -w $'\n%{http_code}' -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${OWNER}/manifests/tags/list?n=1000" 2>/dev/null || true)"
+  TAGS_CODE="${TAGS_HTTP##*$'\n'}"; TAGS_BODY="${TAGS_HTTP%$'\n'*}"
+  REMOTE_TAGS="$(echo "$TAGS_BODY" | jq -r '.tags[]?' 2>/dev/null | grep -E "^${GROUP}-[0-9]{12}$" | sort -u || true)"
+  NTOTAL="$(echo "$TAGS_BODY" | jq -r '.tags | length' 2>/dev/null || echo 0)"
+  NDEMOS="$(printf '%s' "$REMOTE_TAGS" | grep -c . || true)"
+  echo "[debug] tag 发现: http=$TAGS_CODE 远端 tag 总数 $NTOTAL / 匹配 ${GROUP}-<YYYYMMDDHHmm> $NDEMOS 个"
 else
+  echo "[debug] ghcr token 获取失败，跳过远端 tag 列表（仅用本地镜像）"
   REMOTE_TAGS=""
 fi
 TAG="$(printf '%s\n%s\n' "${REMOTE_TAGS:-}" "${LOCAL_TAGS:-}" | sort -u | tail -1)"
-[ -n "$TAG" ] || { echo "[FATAL] ghcr 与本地均无 ${IMAGE_BASE}:${GROUP}-<YYYYMMDDHHmm> tag。请先运行 pool-pack.sh ${GROUP}（CI push 或本地打包顶替）。"; exit 3; }
+if [ -z "$TAG" ]; then
+  # 兜底：时间戳 tag 发现失败 → 回退浮标 :$GROUP（实证存在且可拉）；浮标也没有才 FATAL
+  echo "[debug] 无 ${GROUP}-<YYYYMMDDHHmm> 时间戳 tag，回退浮标 $IMAGE_BASE:$GROUP"
+  if docker manifest inspect "$IMAGE_BASE:$GROUP" >/dev/null 2>&1; then
+    TAG="$GROUP"
+  else
+    echo "[FATAL] ghcr 与本地均无 ${IMAGE_BASE}:${GROUP}-<YYYYMMDDHHmm> tag，浮标 :$GROUP 也不存在。请先运行 pool-pack.sh ${GROUP}（CI push 或本地打包顶替）。"; exit 3
+  fi
+fi
 IMG="$IMAGE_BASE:$TAG"
 if echo "$LOCAL_TAGS" | grep -qx "$TAG"; then
   echo "使用本地已存在镜像 $IMG（跳过 pull；ghcr 最新 tag 与本地一致或 ghcr 不可达）"
