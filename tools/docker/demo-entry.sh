@@ -44,7 +44,7 @@ git config --global --add safe.directory '*' 2>/dev/null || true
 step() { CUR_STEP=$1; STEP_T0=$SECONDS; echo; echo "[步骤 $CUR_STEP/$TOTAL] $2"; }
 elapsed() { echo "耗时 $((SECONDS-STEP_T0))s"; }
 
-# ---------- [0/6] 版本自检：本地 /opt/build-stamp vs ghcr 最新 test-<stamp> tag ----------
+# ---------- [0/6] 版本自检：本地 /opt/build-stamp vs ghcr 最新 test-<stamp> tag（stamp 一律 UTC，纯字符串比较） ----------
 if [ "${DEMO_SKIP_VERSION_CHECK:-0}" != "1" ] && [ -f /opt/build-stamp ]; then
 CUR_STEP=0; echo
 echo "[步骤 0/$TOTAL] 版本自检"

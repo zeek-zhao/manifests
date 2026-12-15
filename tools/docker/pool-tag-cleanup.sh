@@ -29,10 +29,14 @@ import sys, json, re
 typ = '$TYPE'
 versions = []
 for v in json.load(sys.stdin):
-    tags = [t for t in (v.get('metadata', {}).get('container', {}).get('tags') or [])
-            if re.fullmatch(re.escape(typ) + r'-(\d{12})', t)]
-    if tags:
-        versions.append((max(tags), v['id'], sorted(tags)))
+    all_tags = (v.get('metadata', {}).get('container', {}).get('tags') or [])
+    tags = [t for t in all_tags if re.fullmatch(re.escape(typ) + r'-(\d{12})', t)]
+    if not tags:
+        continue
+    if typ in all_tags:
+        print('#SKIP-FLOAT', max(tags), v['id'], file=sys.stderr)  # 该 version 同时挂浮标，永不删除
+        continue
+    versions.append((max(tags), v['id'], sorted(tags)))
 versions.sort(reverse=True)
 for t, vid, tags in versions[$KEEP:]:
     print(t, vid)

@@ -199,10 +199,34 @@ PY
   demo-entry)
     # F-100 v3.5 T3：本地真跑 demo 一键流程（6 步）+ 产物属主断言（UID_GID=当前用户）
     DEMO_DIR="$WS/pool-demo"; mkdir -p "$DEMO_DIR"
+    # v3.6.1 版本自检两分支验证（stamp 一律 UTC）：先取 ghcr 最新 test-<stamp>
+    GHCR_REPO="$(echo "$IMAGE" | sed 's|^https\?://||')"
+    RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?service=ghcr.io&scope=repository:${GHCR_REPO#ghcr.io/}:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
+    LATEST_TEST_TAG=""
+    for _try in 1 2 3; do
+      LATEST_TEST_TAG="$(curl -sS --max-time 30 -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${GHCR_REPO#ghcr.io/}/tags/list?n=1000" 2>/dev/null | jq -r '[.tags[]? | select(test("^test-[0-9]{12}$"))] | max // ""' 2>/dev/null || true)"
+      [ -n "$LATEST_TEST_TAG" ] && break
+      sleep 2
+    done
+    say "ghcr 最新 test tag: ${LATEST_TEST_TAG:-<无，跳过两分支验证>}"
+    if [ -n "${LATEST_TEST_TAG:-}" ]; then
+      # 分支A 拦截：伪 stamp（UTC 口径略旧）→ 步骤0 必须 FATAL exit 10
+      OLD_STAMP="$(python3 -c "print(str(int('${LATEST_TEST_TAG#test-}')-1).zfill(12))")"
+      printf '%s\n' "$OLD_STAMP" > "$WS/fake-old-stamp"
+      if docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -v "$WS/fake-old-stamp":/opt/build-stamp:ro -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo >"$WS/log-demo-vc-old.txt" 2>&1; then
+        FAIL=$((FAIL+1)); echo "FAIL assert:demo-version-check-old（伪旧 stamp $OLD_STAMP 未被拦截）"
+      elif grep -q 'FATAL] 本地 test 镜像过旧' "$WS/log-demo-vc-old.txt" && grep -q 'docker pull' "$WS/log-demo-vc-old.txt"; then
+        PASS=$((PASS+1)); echo "PASS assert:demo-version-check-old（伪旧 stamp $OLD_STAMP 被拦截 exit10+提示 pull）"
+      else
+        FAIL=$((FAIL+1)); echo "FAIL assert:demo-version-check-old（拦截但文案缺 FATAL/pull 提示）"; fi
+      # 分支B 放行：伪 stamp（略新）→ 步骤0 放行
+      # 放行分支：正式 demo-onekey（本地镜像 stamp 为 UTC 口径，应 >= ghcr 最新）→ 在日志断言「镜像为最新，继续」
+    fi
     phase demo-onekey docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo
     assert demo-from-step-or-pass "$WS/log-demo-onekey.txt" 'DEMO PASS|DEMO_FROM_STEP'
     assert demo-six-steps "$WS/log-demo-onekey.txt" '\[步骤 6/6\]'
     assert demo-repos-nonzero "$WS/log-demo-onekey.txt" '检出工作区.*仓 [1-9][0-9]*'
+    if [ -n "${LATEST_TEST_TAG:-}" ]; then assert demo-version-check-pass "$WS/log-demo-onekey.txt" '镜像为最新，继续'; fi
     FOWNER="$(stat -c '%u' "$DEMO_DIR/plain-mirror" 2>/dev/null || echo none)"
     if [ "$FOWNER" = "$(id -u)" ]; then
       PASS=$((PASS+1)); echo "PASS assert:demo-owner（plain-mirror 属主 uid=$FOWNER=当前用户）"
