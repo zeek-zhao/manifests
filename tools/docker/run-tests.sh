@@ -54,6 +54,24 @@ BADKEY="$WS/bad-key"
 if command -v age-keygen >/dev/null 2>&1; then age-keygen -o "$BADKEY" >/dev/null 2>&1
 else docker run --rm --user "$(id -u):$(id -g)" -v "$WS:/k" "$IMAGE:base" age-keygen -o /k/bad-key >/dev/null 2>&1; fi
 chmod 600 "$BADKEY" 2>/dev/null || true
+# ensure-dec <组> — 拉前校验：ghcr demo 整包必须可用当前 test 镜像内置私钥解开；
+# 解不开（陈旧 float / 旧公钥加密）即本地重 pack（--pub 当前内置公钥）并 push 覆盖同名 tag，
+# 保证「密钥-包同源自洽」——解密成功即视为一致性通过。
+ensure-dec() {
+  local grp="$1" chk
+  chk="$WS/chk-$grp.age"
+  CID="pool-dec-chk-$$-$grp"
+  docker create --name "$CID" "$IMAGE:$grp" >/dev/null 2>&1 || { docker pull -q "$IMAGE:$grp" >/dev/null; docker create --name "$CID" "$IMAGE:$grp" >/dev/null; }
+  docker cp "$CID:/opt/pool.tar.gz.age" "$chk" >/dev/null && docker rm -f "$CID" >/dev/null
+  if docker run --rm -v "$WS":/w "$IMAGE:test" age -d -i /opt/keys/pool-mirror.key -o "/w/chk-$grp.tar.gz" "/w/chk-$grp.age" >/dev/null 2>&1; then
+    PASS=$((PASS+1)); echo "PASS package-key-consistent:$grp（ghcr 整包可用当前内置私钥解开）"
+  else
+    say "$grp ghcr 整包与当前 test 镜像密钥不一致 → 本地重 pack 并 push 覆盖 $IMAGE:$grp"
+    phase "repack-$grp" bash "$DOCKER_DIR/pool-pack.sh" "$grp" --pub "$PUB" --push
+  fi
+  rm -f "$chk" "$WS/chk-$grp.tar.gz"
+}
+
 # fixture manifest git（repo init -u file:// 用）
 FIX_GIT="$WS/fixture-manifests.git"
 rm -rf "$FIX_GIT"; git init -q --bare -b main "$FIX_GIT"
@@ -83,6 +101,9 @@ case "$p" in
     phase pull-demo-enc   docker pull -q "$IMAGE:demo-enc"
     ;;
   unpack)
+    # F-100 v3.5 T4：密钥-包一致性自愈——ghcr demo 整包若不可用当前 test 内置私钥解开（陈旧 float/旧公钥加密），本地重 pack 并 push 覆盖
+    ensure-dec demo-plain
+    ensure-dec demo-enc
     docker run --rm -v "$WS":/w "$IMAGE:base" rm -rf /w/plain-mirror /w/enc-mirror
     phase unpack-demo-plain bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" --yes
     assert unpack-plain-new "$WS/log-unpack-demo-plain.txt" '新增 2，复用 0'
