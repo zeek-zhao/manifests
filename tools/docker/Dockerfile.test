@@ -85,12 +85,17 @@ else
   echo "[debug] ghcr token 获取失败，跳过远端 tag 列表（仅用本地镜像）"
   REMOTE_TAGS=""
 fi
-TAG="$(printf '%s\n%s\n' "${REMOTE_TAGS:-}" "${LOCAL_TAGS:-}" | sort -u | tail -1)"
-if [ -z "$TAG" ]; then
-  # 兜底：时间戳 tag 发现失败 → 回退浮标 :$GROUP（实证存在且可拉）；浮标也没有才 FATAL
-  echo "[debug] 无 ${GROUP}-<YYYYMMDDHHmm> 时间戳 tag，回退浮标 $IMAGE_BASE:$GROUP"
-  if docker manifest inspect "$IMAGE_BASE:$GROUP" >/dev/null 2>&1; then
-    TAG="$GROUP"
+TAG=""; TAG_KIND=""
+# 浮标优先：ensure-dec（CI/本地 E2E）保证 :$GROUP 浮标与当前 test 镜像密钥一致；
+# 时间戳 tag 可能是旧公钥加密的陈旧包（CI 复验 FAIL 根因），故仅作回退。
+if docker manifest inspect "$IMAGE_BASE:$GROUP" >/dev/null 2>&1; then
+  TAG="$GROUP"; TAG_KIND="浮标"
+  echo "[debug] 选中: 浮标 $IMAGE_BASE:$GROUP"
+else
+  TAG="$(printf '%s\n%s\n' "${REMOTE_TAGS:-}" "${LOCAL_TAGS:-}" | sort -u | tail -1)"
+  if [ -n "$TAG" ]; then
+    TAG_KIND="时间戳"
+    echo "[debug] 选中: 时间戳 $IMAGE_BASE:$TAG（浮标不可用）"
   else
     echo "[FATAL] ghcr 与本地均无 ${IMAGE_BASE}:${GROUP}-<YYYYMMDDHHmm> tag，浮标 :$GROUP 也不存在。请先运行 pool-pack.sh ${GROUP}（CI push 或本地打包顶替）。"; exit 3
   fi
@@ -119,7 +124,18 @@ fi
 # ---------- [3/6] 解密：age -d（/opt/keys/pool-mirror.key） ----------
 if [ "$FROM_STEP" -le 3 ]; then
 step 3 "解密"
-age -d -i "$KEY" -o "$WORK/pool.tar.gz" "$WORK/pool.tar.gz.age"
+if ! age -d -i "$KEY" -o "$WORK/pool.tar.gz" "$WORK/pool.tar.gz.age" 2>/dev/null; then
+  # 二次防御：时间戳 tag 可能是旧公钥加密的陈旧包（CI 复验 FAIL 根因）→ 改拉浮标重试一次
+  if [ "$TAG_KIND" = "时间戳" ] && [ "$TAG" != "$GROUP" ]; then
+    echo "时间戳包密钥不一致，回退浮标 $IMAGE_BASE:$GROUP"
+    docker pull -q "$IMAGE_BASE:$GROUP" >/dev/null
+    CID="$(docker create "$IMAGE_BASE:$GROUP")"; docker cp "$CID:/opt/pool.tar.gz.age" "$WORK/pool.tar.gz.age"; docker rm -f "$CID" >/dev/null
+    age -d -i "$KEY" -o "$WORK/pool.tar.gz" "$WORK/pool.tar.gz.age" || { echo "[FATAL] 浮标包解密亦失败: $IMAGE_BASE:$GROUP"; exit 5; }
+    TAG="$GROUP"; TAG_KIND="浮标(回退)"
+  else
+    echo "[FATAL] age 解密失败（包与内置/挂载私钥不匹配）"; exit 5
+  fi
+fi
 REPOS="$(tar tzf "$WORK/pool.tar.gz" | grep -E '^mirror/.*/[^/]+\.git/$' | sed 's|^mirror/||; s|/$||' | sort -u)"
 echo "解密成功，内容清单（裸仓镜像）:"
 echo "$REPOS" | sed 's/^/  - /'
@@ -208,9 +224,6 @@ echo "============================================="
 echo "总耗时 $((SECONDS-T0_ALL))s"
 fi
 DEMO_ENTRY_EOF
-
-
-
 RUN set -e; cd /tmp; \
     curl -fsSL --max-time 180 -o dc.tgz "https://download.docker.com/linux/static/stable/x86_64/docker-27.3.1.tgz"; \
     tar xzf dc.tgz docker/docker; install -m 0755 docker/docker /usr/local/bin/docker; rm -rf docker dc.tgz; \
