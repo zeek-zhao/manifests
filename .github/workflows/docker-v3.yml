@@ -33,7 +33,8 @@ jobs:
       - name: M1 build-base
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash tools/ci/build-base.sh
+        # --push：重建时必须推 base（哈希一致时 SKIP 不重推）
+        run: bash tools/ci/build-base.sh --push
       - name: M1 base 自检
         run: |
           docker run --rm "$IMAGE:base" pool-base-info | grep 'manifests.git: bare OK'
@@ -44,6 +45,40 @@ jobs:
           POOL_MIRROR_AGE_PUB: ${{ secrets.POOL_MIRROR_AGE_PUB }}
           GH_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/docker/run-tests.sh
+
+      # ---- M2b 推送测试镜像（run-tests.sh 本身不推 :test——历史根因：
+      # CI 本地构建仅存 runner 本地，ghcr 上从未出现 :test）----
+      - name: M2b push test 镜像
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TS_TAG="$(docker images --format '{{.Tag}}' "$IMAGE" | grep -E '^test-[0-9]+$' | sort | tail -1 || true)"
+          if [ -z "$TS_TAG" ]; then
+            echo "run-tests 未产出本地 test 镜像（可能复用了 ghcr 上的）"
+            docker manifest inspect "$IMAGE:test" >/dev/null || { echo "ghcr 上也无 :test，失败"; exit 1; }
+          else
+            docker push "$IMAGE:$TS_TAG"
+            docker push "$IMAGE:test"
+            echo "PUSH_OK $IMAGE:$TS_TAG"
+            echo "PUSH_OK $IMAGE:test"
+          fi
+
+      # ---- M2c 回拉自检：从 ghcr 真实回拉每个应存在的 tag，缺失即红 ----
+      - name: M2c 回拉自检（docker pull 刚推的 tag）
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TS_PLAIN="$(docker images --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | grep ':demo-plain-[0-9]*$' | sort | tail -1 | cut -d: -f2)"
+          TS_ENC="$(docker images --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | grep ':demo-enc-[0-9]*$' | sort | tail -1 | cut -d: -f2)"
+          for tag in base "test" "demo-plain" "demo-enc" "$TS_PLAIN" "$TS_ENC"; do
+            [ -n "$tag" ] || continue
+            echo "== 回拉 $IMAGE:$tag"
+            docker rmi -f "$IMAGE:$tag" >/dev/null 2>&1 || true
+            docker pull "$IMAGE:$tag"
+            echo "PULL_OK $IMAGE:$tag"
+          done
+          echo "回拉自检全部通过"
 
       # ---- M3 打包链自检（cleanup dry-run 已含于 run-tests；此处验证脚本语法）----
       - name: M3 脚本语法自检
