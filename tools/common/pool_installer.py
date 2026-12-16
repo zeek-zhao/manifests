@@ -66,7 +66,7 @@ def snapshot_group_listing(snapshot_path, group):
         full = str(r.get('name') or '').strip(); pure = full.rsplit('/', 1)[-1]
         if pure.endswith('.git'): pure = pure[:-4]
         if not pure: continue
-        purpose = str(r.get('description') or '').strip() or '（用途未登记）'; enc = '加密' if _repo_is_private(r) else '明文'; rows.append('  - %s / %s / %s' % (pure, purpose, enc))
+        purpose = str(r.get('description') or r.get('purpose') or '').strip() or '（用途未登记）'; enc = '加密' if _repo_is_private(r) else '明文'; rows.append('  - %s / %s / %s' % (pure, purpose, enc))
     return rows
 def _snapshot_retired(snapshot_path):
     import json; from pathlib import Path as _Path

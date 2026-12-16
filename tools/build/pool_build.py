@@ -35,13 +35,16 @@ def _row_bucket(r):
     from pool_config import _bucket_of; return _bucket_of(r)
 def _row_private(r):
     from pool_config import _repo_is_private; return _repo_is_private(r)
+def _norm_groups(g):
+    if isinstance(g, list): return [str(x).strip() for x in g if str(x).strip()]
+    return [x.strip() for x in str(g or '').split(',') if x.strip()]
 def load_group(snapshot_path, group):
     data = json.loads(Path(snapshot_path).read_text(encoding='utf-8')); pools = []
     for r in data['repositories']:
         groups = r.get('groups') or ''
         if isinstance(groups, list): groups = ','.join((str(x) for x in groups))
         if group not in [g.strip() for g in str(groups).split(',') if g.strip()]: continue
-        pools.append({'name': pure_name(r), 'origin': str(r.get('name') or '').strip(), 'platform': r.get('platform', 'github'), 'encrypted': _row_private(r), 'size_mb': 0.0, 'purpose': str(r.get('description') or '').strip(), 'path': str(r.get('path') or '').strip(), 'branch': str(r.get('branch') or '').strip(), 'groups': [str(r.get('groups') or '').strip()], 'linkfiles': list(r.get('linkfiles') or [])})
+        pools.append({'name': pure_name(r), 'origin': str(r.get('name') or '').strip(), 'platform': r.get('platform', 'github'), 'encrypted': _row_private(r), 'size_mb': 0.0, 'purpose': str(r.get('description') or '').strip(), 'path': str(r.get('path') or '').strip(), 'branch': str(r.get('branch') or '').strip(), 'groups': _norm_groups(r.get('groups')), 'linkfiles': list(r.get('linkfiles') or [])})
     _dup = defaultdict(int)
     for it in pools: _dup[it['name']] += 1
     for it in pools:
@@ -51,7 +54,7 @@ def load_group(snapshot_path, group):
             if _o: it['name'] = _o.replace('/', '__')
     return (pools, [])
 def _entry_from_row(r, image):
-    return {'name': pure_name(r), 'origin': str(r.get('name') or '').strip(), 'image': image, 'platform': r.get('platform', 'github'), 'encrypted': _row_private(r), 'size_mb': 0.0, 'purpose': str(r.get('description') or '').strip(), 'path': str(r.get('path') or '').strip(), 'branch': str(r.get('branch') or '').strip(), 'groups': [str(r.get('groups') or '').strip()], 'linkfiles': list(r.get('linkfiles') or [])}
+    return {'name': pure_name(r), 'origin': str(r.get('name') or '').strip(), 'image': image, 'platform': r.get('platform', 'github'), 'encrypted': _row_private(r), 'size_mb': 0.0, 'purpose': str(r.get('description') or '').strip(), 'path': str(r.get('path') or '').strip(), 'branch': str(r.get('branch') or '').strip(), 'groups': _norm_groups(r.get('groups')), 'linkfiles': list(r.get('linkfiles') or [])}
 def load_image(snapshot_path, image):
     data = json.loads(Path(snapshot_path).read_text(encoding='utf-8')); (entries, dup_paths, seen) = ([], defaultdict(list), set())
     for r in data['repositories']:

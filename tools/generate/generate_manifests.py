@@ -188,3 +188,26 @@ def main() -> int:
         return 0
     write_plan(args.output, plan); return 0
 if __name__ == '__main__': raise SystemExit(main())
+
+def writeback_machine_columns(xlsx_path, merged, col=3):
+    """B20 兼容（F-103c 七列化后保留）：legacy 3 列夹具（name/仓库属性/image）的机器列回写。
+
+    merged['repositories'] 每行 {name, image}；规则：已有值以 big- 开头视为人工
+    覆盖保留，其余按派生值覆盖；返回覆盖行数。"""
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx_path)
+    ws = wb.active
+    m = {str(r.get('name', '')).strip(): str(r.get('image', '')).strip() for r in merged.get('repositories', [])}
+    touched = 0
+    for row in range(3, ws.max_row + 1):
+        name = str(ws.cell(row=row, column=1).value or '').strip()
+        if not name or name == '说明' or name not in m:
+            continue
+        cur = str(ws.cell(row=row, column=col).value or '').strip()
+        if cur.startswith('big-'):
+            continue
+        ws.cell(row=row, column=col).value = m[name]
+        touched += 1
+    wb.save(xlsx_path)
+    wb.close()
+    return touched

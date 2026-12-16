@@ -52,6 +52,7 @@ def when_f102_old(ctx):
 
 @step('when', '报告 mtime 改为刚刚并运行提醒块')
 def when_f102_fresh(ctx):
+    os.utime(str(ctx['f102']['mirror'] / 'pool-sync-report.txt'))
     _run_remind(ctx)
 
 

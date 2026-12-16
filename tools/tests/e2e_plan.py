@@ -43,9 +43,16 @@ def build_plan(images, snapshot=None, max_mb=MAX_MB):
     targets = set(i.strip() for i in images if i and i.strip()) or set(DEFAULT_IMAGES)
 
     # 桶直取：仓 image ∈ 目标桶（B16 后 image 就是还原口径）。
-    closure = [r for r in repos if str(r.get("image") or "").strip() in targets]
-    groups = sorted({g for r in closure for g in (r.get("groups") or [])})
-    closure_images = sorted({str(r.get("image") or "").strip() for r in closure})
+    def _bucket(r):
+        # F-103c 七列口径：桶=groups；兼容旧快照的 image 字段
+        return str(r.get("image") or r.get("groups") or "").strip()
+
+    closure = [r for r in repos if _bucket(r) in targets]
+    def _row_groups(row):
+        g = row.get("groups")
+        return [str(x).strip() for x in g] if isinstance(g, list) else [str(g).strip()]
+    groups = sorted({g for r in closure for g in _row_groups(r) if g})
+    closure_images = sorted({_bucket(r) for r in closure})
 
     total_mb = 0.0
     # B20/R15：仓库大小(MB) 列已从快照退役，总体积恒为 0（体积由构建期
