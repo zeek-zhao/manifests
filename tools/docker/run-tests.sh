@@ -227,6 +227,11 @@ PY
     assert demo-six-steps "$WS/log-demo-onekey.txt" '\[步骤 6/6\]'
     assert demo-repos-nonzero "$WS/log-demo-onekey.txt" '检出工作区.*仓 [1-9][0-9]*'
     if [ -n "${LATEST_TEST_TAG:-}" ]; then assert demo-version-check-pass "$WS/log-demo-onekey.txt" '镜像为最新，继续'; fi
+    assert demo-alt-relpath "$WS/log-demo-onekey.txt" '改写文件 [1-9][0-9]* 个'
+    ALTBAD="$(grep -l '^/pd/' "$DEMO_DIR"/work/.repo/projects/*/objects/info/alternates "$DEMO_DIR"/work/.repo/project-objects/*/*/objects/info/alternates 2>/dev/null | wc -l)"
+    if [ "$ALTBAD" -eq 0 ]; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-alt-no-abs（alternates 无 /pd 绝对前缀）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-alt-no-abs（$ALTBAD 个 alternates 仍含绝对路径）"; fi
     FOWNER="$(stat -c '%u' "$DEMO_DIR/plain-mirror" 2>/dev/null || echo none)"
     if [ "$FOWNER" = "$(id -u)" ]; then
       PASS=$((PASS+1)); echo "PASS assert:demo-owner（plain-mirror 属主 uid=$FOWNER=当前用户）"
