@@ -42,6 +42,9 @@ def then_f99n_tpl(ctx):
     assert 'cat .repo/project-objects/*/*.git.git/objects/info/alternates' in tpl, '缺自查命令'
     assert "'manifests', 'repo'" in tpl, '缺自身排除'
     assert 'os.makedirs' in tpl and "'a'" in tpl, '应为创建目录+追加（不覆盖已有 alternates）'
+    assert 'os.path.relpath' in tpl, '缺 F-101 相对路径化'
+    assert 'alternates 相对路径化' in tpl, '缺相对化汇总行'
+    assert 'dirname' in tpl, '统计块应兼容相对路径行（相对 alternates 所在目录解析）'
 
 
 @step('when', '检查安装器附录裸命令')
@@ -174,7 +177,13 @@ def then_f99n_alternates(ctx):
     alt = ws / '.repo' / 'project-objects' / 'acme' / 'alpha.git.git' / 'objects' / 'info' / 'alternates'
     assert alt.is_file(), 'alternates 未落盘'
     content = alt.read_text(encoding='utf-8')
-    expect = str(fx['mirror'] / 'acme' / 'alpha.git' / 'objects') + '\n'
+    # F-101：alternates 行应为相对路径（相对本文件所在目录），且解析目标真实存在
+    for ln in content.splitlines():
+        assert ln, content
+        assert not ln.startswith('/'), 'alternates 应为相对路径: %r' % ln
+        tgt = os.path.normpath(os.path.join(str(alt.parent), ln))
+        assert os.path.isdir(tgt), '相对行解析目标不存在: %s -> %s' % (ln, tgt)
+    expect = os.path.relpath(str(fx['mirror'] / 'acme' / 'alpha.git' / 'objects'), str(alt.parent)) + '\n'
     assert content == expect, content
     beta_alt = ws / '.repo' / 'project-objects' / 'bob' / 'beta.git.git' / 'objects' / 'info' / 'alternates'
     assert not beta_alt.exists(), '缺镜像仓不应写 alternates'
@@ -210,3 +219,26 @@ def then_f99n_nodes(ctx):
         if re.search(r'rm\s+-rf|unlink|shutil\.rmtree', line):
             assert '.repo/project-objects' not in line and '.repo/projects' not in line, (i, line)
     assert 'rm -rf' not in tpl or all('.repo' not in l for l in tpl.splitlines() if 'rm -rf' in l), '模板出现 .repo 删除'
+
+
+@step('when', '整体搬迁 mirror 与工作区到新路径')
+def when_f99n_mv(ctx):
+    fx = ctx['f99n']
+    newp = Path(str(fx['tmp']) + '-moved')
+    os.rename(str(fx['tmp']), str(newp))
+    fx['tmp'] = newp
+    fx['mirror'] = newp / 'mirror'
+    fx['ws'] = newp / 'ws'
+
+
+@step('then', '搬迁后相对 alternates 仍解析到镜像真身')
+def then_f99n_after_mv(ctx):
+    fx = ctx['f99n']
+    alt = fx['ws'] / '.repo' / 'project-objects' / 'acme' / 'alpha.git.git' / 'objects' / 'info' / 'alternates'
+    lines = [l for l in alt.read_text(encoding='utf-8').splitlines() if l]
+    assert lines, 'alternates 为空'
+    for ln in lines:
+        assert not ln.startswith('/'), '搬迁后仍应只有相对行: %r' % ln
+        tgt = os.path.normpath(os.path.join(str(alt.parent), ln))
+        assert tgt == str(fx['mirror'] / 'acme' / 'alpha.git' / 'objects'), (tgt,)
+        assert os.path.isdir(tgt), '搬迁后相对引用失效: %s' % tgt

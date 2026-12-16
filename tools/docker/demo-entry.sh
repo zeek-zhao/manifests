@@ -180,6 +180,43 @@ FIXTURE="/opt/fixtures/$GROUP.git"
 echo "repo init -u $FIXTURE -m default-test.xml -b main --groups=$GROUP --reference=$MDIR"
 repo init -u "$FIXTURE" -m default-test.xml -b main --groups="$GROUP" --reference="$MDIR" >/dev/null 2>&1 || { echo "[FATAL] repo init 失败（fixture=$FIXTURE reference=$MDIR）"; exit 5; }
 repo sync -c -j4 2>&1 | grep -Ev '^(Fetching|Checking out|From )' || true
+# ---------- [5/6.5] alternates 相对路径化（F-100 T9）----------
+# repo --reference 生成的 objects/info/alternates 写的是容器绝对路径（/pd/plain-mirror/...），
+# 整目录拷回宿主后 git pull 报「unable to normalize alternate object path」。
+# git 官方支持相对引用（相对其所在 objects 目录解析），故统一改写为相对路径；
+# 仅对新检出生效，不做旧迁移。os.path.relpath 纯路径运算，不解析符号链接。
+ALT_FILES=0
+while read -r path _ name; do
+  [ -n "${name:-}" ] || continue
+  for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
+    [ -f "$alt" ] || continue
+    if grep -q '^/' "$alt"; then
+      echo "  [alternates] $alt 改写前: $(paste -sd' ' "$alt")"
+      python3 - "$alt" <<'PYALT' || { echo "[FATAL] alternates 相对化失败: $alt"; exit 5; }
+import os, sys
+alt = sys.argv[1]
+# git 将相对 alternates 解析为该文件「真实路径」所在目录（.git/projects 均为符号链接，
+# 必须对 base 做 realpath；目标 /pd/... 保持字面量不解析符号链接）
+base = os.path.dirname(os.path.dirname(os.path.realpath(alt)))  # git 以 objects 目录为基准解析相对行
+out = []
+for ln in open(alt, encoding='utf-8').read().splitlines():
+    s = ln.strip()
+    if s.startswith('/'):
+        if os.path.exists(s):
+            rel = os.path.relpath(s, base)
+            out.append(rel); print(f'  [alternates]   改写后: {rel}')
+        else:
+            out.append(ln); print(f'  [WARN] alternates 目标不存在，保留原行: {s}')
+    else:
+        out.append(ln)
+open(alt, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+PYALT
+      ALT_FILES=$((ALT_FILES+1))
+    fi
+    break
+  done
+done < <(repo list 2>/dev/null)
+echo "【alternates 相对化】改写文件 $ALT_FILES 个（绝对路径→相对，拷回宿主可直接 git pull）"
 LOCAL_HITS=0; NET_FALLBACK=0; REPO_N=0
 while read -r path _ name; do
   [ -n "${name:-}" ] || continue
@@ -212,6 +249,18 @@ while read -r path _ name; do
   BR="$(git -C "$path" symbolic-ref HEAD)"
   [ "$BR" = "refs/heads/main" ] || { echo "[FATAL] $path symbolic-ref 断言失败: $BR"; exit 6; }
   PULL_N=$((PULL_N+1))
+  # F-100 T9 断言：alternates 相对化——不得含 /pd 绝对前缀；相对行回解析后目标必须存在
+  for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
+    [ -f "$alt" ] || continue
+    if grep -q '^/pd/' "$alt"; then echo "[FATAL] $path alternates 仍含容器绝对路径: $(paste -sd' ' "$alt")"; exit 6; fi
+    while IFS= read -r ln; do
+      [ -n "$ln" ] || continue
+      case "$ln" in /*) continue;; esac
+      TGT="$(readlink -f "$(dirname "$alt")/../$ln")"
+      [ -d "$TGT" ] || { echo "[FATAL] $path alternates 相对行回解析失败: $ln -> $TGT"; exit 6; }
+    done < "$alt"
+    break
+  done
 done < <(repo list 2>/dev/null)
 own "$MDIR" "$PD/work"
 echo
@@ -221,7 +270,7 @@ echo " 镜像:          $IMG"
 echo " 整包 sha256:   $SHA"
 echo " 裸仓镜像:      $MDIR（$(find "$MDIR" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 仓，$(du -sh "$MDIR" | cut -f1)）"
 echo " 检出工作区:    $PD/work（仓 $REPO_N，branch=main，本地对象命中 ${LOCAL_HITS:-0}）"
-echo " git pull 幂等: $PULL_N 仓全部通过 + symbolic-ref=refs/heads/main 断言通过"
+echo " git pull 幂等: $PULL_N 仓全部通过 + symbolic-ref=refs/heads/main + alternates 相对化断言通过"
 echo " 产物属主:      $UID_GID"
 echo "============================================="
 echo "总耗时 $((SECONDS-T0_ALL))s"
