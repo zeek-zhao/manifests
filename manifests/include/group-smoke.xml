@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<manifest>
-    <project path="c++/CThreadPool" remote="github_https" groups="smoke,github,visibility-public" name="ChunelFeng/CThreadPool.git" dest-branch="main" revision="refs/heads/main" />
-</manifest>

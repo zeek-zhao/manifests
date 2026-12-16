@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="Robotics/PlotJuggler" remote="github_https" groups="Robotics" name="facontidavide/PlotJuggler.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="Robotics/rqt_plot" remote="github_https" groups="Robotics" name="ros-visualization/rqt_plot.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/rosconsole" remote="github_https" groups="Robotics" name="ros/rosconsole.git" dest-branch="noetic-devel" revision="refs/heads/noetic-devel" />
+    <project path="Robotics/ros_21_tutorials" remote="github_https" groups="Robotics" name="huchunxu/ros_21_tutorials.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/ros_exploring" remote="github_https" groups="Robotics" name="huchunxu/ros_exploring.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/DynamixelSDK" remote="github_https" groups="Robotics" name="ROBOTIS-GIT/DynamixelSDK.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/hls_lfcd_lds_driver" remote="github_https" groups="Robotics" name="ROBOTIS-GIT/hls_lfcd_lds_driver.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="Robotics/turtlebot3_msgs" remote="github_https" groups="Robotics" name="ROBOTIS-GIT/turtlebot3_msgs.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="Robotics/turtlebot3_simulations" remote="github_https" groups="Robotics" name="ROBOTIS-GIT/turtlebot3_simulations.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="Robotics/demos" remote="github_https" groups="Robotics" name="ros2/demos.git" dest-branch="rolling" revision="refs/heads/rolling" />
+    <project path="Robotics/examples" remote="github_https" groups="Robotics" name="ros2/examples.git" dest-branch="rolling" revision="refs/heads/rolling" />
+    <project path="Robotics/wpr_simulation" remote="github_https" groups="Robotics" name="6-robot/wpr_simulation.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/wpb_home" remote="github_https" groups="Robotics" name="6-robot/wpb_home.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/wpb_cv" remote="github_https" groups="Robotics" name="6-robot/wpb_cv.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/ZZX_RUN" remote="github_https" groups="Robotics" name="kkmd66/ZZX_RUN.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/autoware2020-course" remote="github_https" groups="Robotics" name="t-thanh/autoware2020-course.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="Robotics/autoware" remote="github_https" groups="Robotics" name="autowarefoundation/autoware.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="Robotics/Autodrive_Toolchain" remote="github_https" groups="Robotics" name="ChenJiahao031008/Autodrive_Toolchain.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="Robotics/turtlebot3" remote="github_https" groups="Robotics" name="ROBOTIS-GIT/turtlebot3.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

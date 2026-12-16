@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="base/CGraph" remote="github_https" groups="base" name="ChunelFeng/CGraph.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="base/CThreadPool" remote="github_https" groups="base" name="ChunelFeng/CThreadPool.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="base/C-C-" remote="github_https" groups="base" name="tangtangcoding/C-C-.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="base/cmake-examples" remote="github_https" groups="base" name="ttroy50/cmake-examples.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="base/examples_CMake" remote="github_https" groups="base" name="jacking75/examples_CMake.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="base/examples" remote="github_https" groups="base" name="bazelbuild/examples.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

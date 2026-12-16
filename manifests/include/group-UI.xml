@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="UI/gin-quasar-admin" remote="github_https" groups="UI" name="Junvary/gin-quasar-admin.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="UI/crudapi-admin-web" remote="github_https" groups="UI" name="crudapi/crudapi-admin-web.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="UI/datav-vue" remote="github_https" groups="UI" name="pengxiaotian/datav-vue.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="UI/variant-form" remote="github_https" groups="UI" name="vform666/variant-form.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="UI/vxe-table" remote="github_https" groups="UI" name="x-extends/vxe-table.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="UI/quasar-tutorial" remote="github_https" groups="UI" name="dongwa/quasar-tutorial.git" dest-branch="master" revision="refs/heads/master" />
+</manifest>
