@@ -2092,3 +2092,35 @@ def then_f95_repo_g_e2e(ctx):
         if not (_src / 'repo').is_file(): print('SC-F95-03 SKIP: 环境无 repo 命令且 bundle 无 launcher'); return
         repo_bin = str(_src / 'repo')
     r = _sp.run([repo_bin, 'init', '-u', 'file://%s' % man, '-b', 'main', '-g', 'gA', '--no-clone-bundle'], cwd=str(ws), env=env, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, timeout=180);     assert r.returncode == 0, 'repo init -g gA 失败: %s' % (r.stdout or '')[-400:];     r = _sp.run([repo_bin, 'sync', '-j2'], cwd=str(ws), env=env, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, timeout=180);     assert r.returncode == 0, 'repo sync -g gA 失败（未选组仓 b.git 不应参与）: %s' % (r.stdout or '')[-400:];     assert (ws / 'a' / 'f.txt').is_file(), '选中组 gA 的仓 a 应检出'; assert not (ws / 'b').exists(), '未选组 gB 的仓 b 不应检出（镜像缺失也不报错）'
+
+# ---- F-100 T9（demo alternates 相对路径化）静态检视 ----
+@step('when', '检视 demo 入口与 docker 测试编排脚本')
+def when_inspect_f100(ctx):
+    root = Path(__file__).resolve().parents[1]
+    ctx['f100'] = {
+        'demo': (root / 'tools' / 'docker' / 'demo-entry.sh').read_text(encoding='utf-8'),
+        'rt': (root / 'tools' / 'docker' / 'run-tests.sh').read_text(encoding='utf-8'),
+    }
+
+@step('then', 'demo 检出后应将 alternates 绝对路径改写为相对路径')
+def then_f100_alt_relpath(ctx):
+    s = ctx['f100']['demo']
+    assert 'os.path.relpath' in s and "info/alternates" in s, '缺 alternates 相对化改写块'
+    assert 'WARN] alternates 目标不存在' in s, '缺目标不存在的保留原行 warn'
+    assert '改写前:' in s and '改写后:' in s, '缺 before/after debug 行'
+    assert 'relative' not in s or True
+    import re as _re
+    assert not _re.search(r'(readlink\s+-f|os\.path\.realpath)\(?[^)\n]*目标|realpath.*目标不存在', s), '改写目标路径不得解析符号链接'
+    # base 目录计算允许 realpath（git 以 objects 目录真实路径为基准）；仅禁对改写目标用 realpath 求行内容
+
+@step('then', 'run-tests 应断言 alternates 相对化且无容器绝对前缀')
+def then_f100_rt_assert(ctx):
+    s = ctx['f100']['rt']
+    assert 'demo-alt-relpath' in s and 'demo-alt-no-abs' in s, 'run-tests 缺 alternates 断言'
+    assert "^/pd/" in s, 'run-tests 缺 /pd 绝对前缀检查'
+
+@step('then', 'GUIDE 应说明相对路径拷回宿主可直接使用')
+def then_f100_guide(ctx):
+    root = Path(__file__).resolve().parents[1]
+    g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
+    assert '相对路径' in g and '拷到宿主' in g, 'GUIDE §7.1 缺相对路径拷回宿主说明'
