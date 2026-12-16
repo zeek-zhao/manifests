@@ -12,7 +12,7 @@ def scan(args):
     if clones: failures.append('ctx 残留裸目录（红线 3）: %s' % [str(c) for c in clones])
     man_path = ctx / 'pools-manifest.json'
     if not man_path.is_file(): raise RuntimeError('缺 pools-manifest.json：%s' % man_path)
-    man = json.loads(man_path.read_text(encoding='utf-8')); snapshot = json.loads(Path(args.snapshot).read_text(encoding='utf-8')); priv_names = {pure_name(r) for r in snapshot['repositories'] if str(r.get('仓库属性', '')).strip() == 'private'}; required = {'name', 'layer_index', 'path', 'encrypted', 'sha256'}
+    man = json.loads(man_path.read_text(encoding='utf-8')); snapshot = json.loads(Path(args.snapshot).read_text(encoding='utf-8')); priv_names = {pure_name(r) for r in snapshot['repositories'] if str(r.get('groups', '')).strip() == 'private' or str(r.get('仓库属性', '')).strip() == 'private'}; required = {'name', 'layer_index', 'path', 'encrypted', 'sha256'}
     for m in man['repos']:
         missing = required - set(m)
         if missing: failures.append('manifest 条目 %s 缺字段 %s' % (m.get('name'), sorted(missing)))

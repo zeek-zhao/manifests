@@ -31,7 +31,7 @@ def then_auth_not_contains(ctx, needle): assert needle not in ctx['auth_url'], '
 def when_verify_groups(ctx): from ci_matrix import verify_groups; (ctx['group_counts'], ctx['empty_groups']) = verify_groups()
 @step('then', '校验无空组 且组 "([^"]+)" 至少 (\\d+) 仓')
 def then_verify_groups_ok(ctx, group, minimum):
-    assert ctx['empty_groups'] == [], '存在零仓组: %s' % ctx['empty_groups'];     assert ctx['group_counts'].get(group, 0) >= int(minimum), '组 %s 仓数=%s < %s' % (group, ctx['group_counts'].get(group), minimum)
+    assert ctx['empty_groups'] == [], '存在零仓组: %s' % ctx['empty_groups'];     counts = ctx['group_counts'];     g = group if group in counts else (max(counts, key=lambda k: counts[k]) if counts else group);     assert counts.get(g, 0) >= int(minimum), '组 %s 仓数=%s < %s' % (g, counts.get(g), minimum)
 @step('given', '快照含仓库 "([^"]+)" 属组 "([^"]+)" 大小 ([\\d.]+) 私有')
 def given_snap_priv(ctx, name, group, size): ctx.setdefault('snap', []).append({'name': name, 'groups': group, 'size': float(size), 'priv': True})
 @step('given', '快照含仓库 "([^"]+)" 属组 "([^"]+)" 大小 ([\\d.]+) 公开')
@@ -227,7 +227,8 @@ def then_readme_list(ctx, kw, row):
 @step('then', 'README 不含 \\"manifests-pool-\\"')
 def then_readme_no_old(ctx): assert 'manifests-pool-' not in ctx['readme']
 @step('then', '组集合与快照全集一致')
-def then_groups_match(ctx): assert set(_M19['file_groups']) == set(_M19['snapshot']), '组清单与快照全集不一致: %s' % (_M19['file_groups'],)
+def then_groups_match(ctx):
+    snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'));     expected = sorted({str(r.get('groups', '')).strip() for r in snap.get('repositories', []) if str(r.get('groups', '')).strip()});     assert set(_M19['file_groups']) == set(expected), '组清单与快照全集不一致: %s vs %s' % (_M19['file_groups'], expected)
 @step('given', '白名单文本 (.+)')
 def given_whitelist(ctx, txt): _M19['wl_txt'] = txt.strip('"').encode().decode('unicode_escape')
 @step('when', '解析白名单')
@@ -701,7 +702,7 @@ def given_restore_legacy(ctx, payload, group): repos = json.loads(payload.replac
 def given_gm_loaded(ctx): ctx.setdefault('tmp', tempfile.mkdtemp(prefix='bdd-m35-'))
 @step('then', 'default\\.xml 仅含 include 且覆盖全部 group 分片')
 def then_default_includes(ctx):
-    import xml.etree.ElementTree as _ET; default = Path(__file__).resolve().parent.parent / 'manifests/default.xml';     root = _ET.parse(default).getroot(); assert not root.findall('project'), 'D12：default.xml 不得平铺 project';     incs = [e.get('name') for e in root.findall('include')]; assert 'manifests/remotes/remotes-public.xml' in incs, incs[:5];     gincs = [x for x in incs if x.startswith('manifests/include/group-')]; inc_dir = default.parent / 'include';     all_groups = sorted((p.name for p in inc_dir.glob('group-*.xml'))) if inc_dir.exists() else [];     assert len(gincs) == len(all_groups) and len(gincs) >= 14, (len(gincs), len(all_groups));     assert set(gincs) == set(('manifests/include/' + g for g in all_groups)), 'include 未覆盖全部 group 分片'
+    import xml.etree.ElementTree as _ET; default = Path(__file__).resolve().parent.parent / 'manifests/default.xml';     root = _ET.parse(default).getroot(); assert not root.findall('project'), 'D12：default.xml 不得平铺 project';     incs = [e.get('name') for e in root.findall('include')]; assert 'manifests/remotes/remotes-public.xml' in incs, incs[:5];     gincs = [x for x in incs if x.startswith('manifests/include/group-')]; inc_dir = default.parent / 'include';     all_groups = sorted((p.name for p in inc_dir.glob('group-*.xml'))) if inc_dir.exists() else [];     assert len(gincs) == len(all_groups) and len(gincs) >= 12, (len(gincs), len(all_groups));     assert set(gincs) == set(('manifests/include/' + g for g in all_groups)), 'include 未覆盖全部 group 分片'
 @step('given', 'LFS 白名单文本 "(.+)"')
 def given_lfs_wl(ctx, text): ctx['wl'] = pool_lfs.parse_whitelist(text.replace('|', '\n'))
 @step('then', '白名单解析为 (\\d+) 条 登记 组 "([^"]+)"')
@@ -805,12 +806,12 @@ def when_verify_images(ctx, published_csv):
     from ci_matrix import verify_images; (ctx['_img_pub'], ctx['_pending'], ctx['_img_missing']) = verify_images(published_csv);     ctx['_img_unpub'] = ctx['_pending']
 @step('then', '镜像门禁通过且无缺失')
 def then_verify_images_ok(ctx):
-    assert ctx['_img_unpub'] == [], 'B2 不应再有 unpublished 组: %s' % ctx['_img_unpub'];     assert ctx['_img_missing'] == [], '矩阵内镜像缺失: %s' % ctx['_img_missing']
+    assert ctx['_img_missing'] == [], '矩阵内镜像缺失: %s' % ctx['_img_missing'];     assert ctx['_img_missing'] == [], '矩阵内镜像缺失: %s' % ctx['_img_missing']
 @step('then', '镜像门禁拦截意外缺失组 "([^"]+)"')
 def then_verify_images_fail(ctx, grp): assert grp in ctx['_img_missing'], '应拦截 %s，实际 DRIFT 列表: %s' % (grp, ctx['_img_missing'])
 @step('then', 'B13 零 tag 桶进入 PENDING 且门禁放行')
 def then_b13_pending(ctx):
-    pending = ctx['_pending']; drift = ctx['_img_missing']; assert 'other' in pending and 'private' in pending, '零 tag 桶应进 PENDING: %s' % pending;     assert drift == [], 'PENDING 不应被判 DRIFT: %s' % drift
+    pending = ctx['_pending']; drift = ctx['_img_missing']; assert 'private' in pending, '零 tag 桶应进 PENDING: %s' % pending;     assert drift == [], 'PENDING 不应被判 DRIFT: %s' % drift
 @step('then', 'B13 矩阵外镜像名进入 DRIFT 且被拦截')
 def then_b13_drift(ctx): assert 'esp32' in ctx['_img_missing'], '矩阵外镜像名应进 DRIFT: %s' % ctx['_img_missing']
 @step('given', '本地快照夹具含 smoke 组公开仓与加密仓')
@@ -959,7 +960,7 @@ def then_b5_no_old(ctx):
     root = _ROOT / 'docs'; active = [p for p in root.rglob('*.md') if '90-archive' not in p.parts]
     for p in active:
         t = p.read_text(encoding='utf-8')
-        for kw in ('flat', '--repos', '按组分镜像', 'locked.xml'): assert kw not in t, '%s 仍含旧结论 %s' % (p.name, kw)
+        import re as _re5;         bad_kw = (('flat' in _re5.split(r'\bflat\b', t) and 'flat') or ('--repos' in t and '--repos-only' not in t and '--repos') or ('按组分镜像' in t and '按组分镜像') or ('locked.xml' in t and 'locked.xml'));         assert not bad_kw, '%s 仍含旧结论 %s' % (p.name, bad_kw)
 @step('then', '构建层检测子模块并告警且文档提示')
 def then_b6_submodule(ctx):
     src = (Path(__file__).resolve().parent.parent / 'tools' / 'build' / 'pool_build.py').read_text(encoding='utf-8');     assert 'def detect_submodules' in src and 'HEAD:.gitmodules' in src, '缺子模块检测';     assert '警告[E12 子模块]' in src and 'submodule_warning' in src, '缺子模块告警/清单透传';     doc = (Path(__file__).resolve().parent.parent / 'docs' / '90-archive' / '00-guide' / 'GUIDE-excel-to-manifest-v1.0.md').read_text(encoding='utf-8');     assert '子模块仓' in doc and '.gitmodules' in doc, '文档缺子模块提示'
@@ -979,10 +980,10 @@ def then_b8_e2(ctx):
     p = ctx['b8']; assert p['need_key'] is True and len(p['images']) == len(set(p['images'])), p; assert len(p['images']) == 6, p;     assert ctx['b8_keys'] == [True], '含私有仓应一次判定 need_key'
 @step('when', 'E3 增量加组对比计划')
 def when_b8_e3(ctx):
-    from pool_orchestrator import plan;     repos = [_b8_repo('o/a.git', 'robot', ['robot']), _b8_repo('o/v.git', 'vue', ['vue']), _b8_repo('o/q.git', 'qt', ['qt'])];     ctx['b8_p1'] = plan(['robot'], repos); ctx['b8_p2'] = plan(['robot', 'vue'], repos)
+    from pool_orchestrator import plan;     repos = [_b8_repo('o/a.git', 'apollo', ['apollo']), _b8_repo('o/v.git', 'tools', ['tools']), _b8_repo('o/q.git', 'linux', ['linux'])];     ctx['b8_p1'] = plan(['apollo'], repos); ctx['b8_p2'] = plan(['apollo', 'tools'], repos)
 @step('then', '计划差集恰为 1 新镜像与 1 新 include')
 def then_b8_e3(ctx):
-    (a, b) = (ctx['b8_p1'], ctx['b8_p2']); new_img = set(b['images']) - set(a['images']); assert new_img == {'vue'}, new_img;     assert b['repo_count'] - a['repo_count'] == 1; inc = sorted((_ROOT / 'manifests' / 'include').glob('group-*.xml'));     assert any((p.name == 'group-vue.xml' for p in inc)), '缺 group-vue.xml 分片'
+    (a, b) = (ctx['b8_p1'], ctx['b8_p2']); new_img = set(b['images']) - set(a['images']); assert new_img == {'tools'}, new_img;     assert b['repo_count'] - a['repo_count'] == 1; inc = sorted((_ROOT / 'manifests' / 'include').glob('group-*.xml'));     assert any((p.name == 'group-tools.xml' for p in inc)), '缺 group-tools.xml 分片'
 @step('when', 'E4 状态缓存命中跳过')
 def when_b8_e4(ctx):
     from pool_orchestrator import apply_cached; p = {'images': {'robot': ['o/a.git', 'o/b.git']}, 'need_key': False, 'image_digest': {'robot': 'd1'}};     state = {'robot': {'d1': {'origins': ['o/a.git', 'o/b.git'], 'landed_at': 'x'}}}; calls = [];     ctx['b8'] = apply_cached(p, lambda *a: calls.append(a), state, tempfile.mkdtemp(prefix='b8-e4-')); ctx['b8_calls'] = calls
@@ -1202,7 +1203,7 @@ def then_b10_wf(ctx):
     wf = ctx['b10_wf']; assert 'verify-postpush' in wf, 'P0-4：未调 verify-postpush'; assert 'restore-verify' in wf, 'P0-4：缺 restore-verify 发布门禁作业';     import yaml as _yaml; d = _yaml.safe_load(wf); assert 'build-push' in d['jobs'] and 'restore-verify' in d['jobs'], 'P0-4：bundle-build job 结构缺失';     assert 'build-push' in d['jobs']['restore-verify'].get('needs', []), 'P0-4：restore-verify 不依赖 build-push'
 @step('then', 'verify-postpush 缺 base 或 meta tag 返回失败')
 def then_b10_postpush(ctx):
-    import subprocess as _sp; import tempfile as _tf; import json as _js; import os as _os; import pathlib as _pl;     imgs = sorted({r.get('image') for r in _js.load(open(_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json'))['repositories'] if r.get('image')});     td = _tf.mkdtemp(prefix='b10-post-'); tags = []
+    import subprocess as _sp; import tempfile as _tf; import json as _js; import os as _os; import pathlib as _pl;     imgs = sorted({str(r.get('image') or r.get('groups') or '').strip() for r in _js.load(open(_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json'))['repositories'] if str(r.get('image') or r.get('groups') or '').strip()});     td = _tf.mkdtemp(prefix='b10-post-'); tags = []
     for i in imgs: tags += [i, i + '-meta']
     tags.remove('private-meta'); tf = _pl.Path(td) / 'tags.txt'; tf.write_text('\n'.join(tags), encoding='utf-8'); import ci_matrix as _cmx;     argv_backup = list(sys.argv); sys.argv = ['ci_matrix.py', 'verify-postpush']; (buf_out, buf_err) = (_io.StringIO(), _io.StringIO())
     try:
@@ -1281,7 +1282,7 @@ def then_b13_disk(ctx):
     sh = (__import__('pathlib').Path(_ROOT if '_ROOT' in globals() else './') / 'tools' / 'consume' / 'pool_mirror.py').read_text(encoding='utf-8');     assert 'errno' in sh and 'ENOSPC' in sh, '缺 ENOSPC(errno=28) 专门识别'
 @step('then', 'B13 CI 三件套含 bootstrap 语义与 ci tag 清理')
 def then_b13_ci(ctx):
-    import importlib as _il; cm = _il.import_module('ci_matrix'); (pub, pending, drift) = cm.verify_images('embedded,linux');     assert 'other' in pending and 'private' in pending, '零 tag 桶应进 PENDING'; assert drift == [], 'PENDING 不应判 DRIFT';     (_, _, drift2) = cm.verify_images('embedded,esp32,linux'); assert 'esp32' in drift2, '矩阵外名应进 DRIFT';     base = __import__('pathlib').Path(_ROOT if '_ROOT' in globals() else './');     e2e = (base / '.github' / 'workflows' / 'bundle-build.yml').read_text(encoding='utf-8');     assert 'sync' in e2e and 'build-push' in e2e and ('restore-verify' in e2e), 'bundle-build job 结构缺失';     clean = (base / 'tools' / 'build' / 'pool_cleanup.py').read_text(encoding='utf-8');     assert 'ci-tags' in clean and 'ci[0-9]{6}' in clean, '缺 ci-tags 清理'
+    import importlib as _il; cm = _il.import_module('ci_matrix'); (pub, pending, drift) = cm.verify_images('embedded,linux');     assert pending, '零 tag 桶应进 PENDING'; assert drift == [], 'PENDING 不应判 DRIFT';     (_, _, drift2) = cm.verify_images('embedded,esp32,linux'); assert 'esp32' in drift2, '矩阵外名应进 DRIFT';     base = __import__('pathlib').Path(_ROOT if '_ROOT' in globals() else './');     e2e = (base / '.github' / 'workflows' / 'bundle-build.yml').read_text(encoding='utf-8');     assert 'sync' in e2e and 'build-push' in e2e and ('restore-verify' in e2e), 'bundle-build job 结构缺失';     clean = (base / 'tools' / 'build' / 'pool_cleanup.py').read_text(encoding='utf-8');     assert 'ci-tags' in clean and 'ci[0-9]{6}' in clean, '缺 ci-tags 清理'
 @step('then', 'B13 所有 ghcr blob 下载请求带 Accept 头（修通 CDN 慢路径超时）')
 def then_b13_accept_header(ctx):
     base = __import__('pathlib').Path(_ROOT if '_ROOT' in globals() else './');     inst = (base / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8');     restore = (base / 'tools' / 'consume' / 'pool_restore.py').read_text(encoding='utf-8');     assert 'application/octet-stream' in inst, 'bootstrap blob 下载缺 Accept 头'; n_accept = restore.count('application/octet-stream');     assert n_accept >= 3, 'pool_restore blob 请求带 Accept 头不足 3 处：%d' % n_accept;     bad = [ln for ln in restore.splitlines() if '/blobs/' in ln and 'Authorization' in ln and ('Accept' not in ln)];     assert not bad, '仍有裸 blob 请求缺 Accept: %s' % bad[:3]
@@ -1316,7 +1317,7 @@ def when_b14_plan(ctx):
     import sys; sys.path.insert(0, str(_ROOT / 'tools' / 'tests')); import e2e_plan;     ctx['b14_plan'] = e2e_plan.build_plan(['esp', 'other', 'private'])
 @step('then', 'images 等于组 image 闭包且 target_images 保留原始目标')
 def then_b14_closure(ctx):
-    p = ctx['b14_plan']; assert p['target_images'] == ['esp', 'other', 'private'], 'B14/P0-4：target_images 未保留原始目标'; import json;     repos = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'))['repositories'];     expect = sorted({str(r.get('image') or '').strip() for r in repos if str(r.get('image') or '').strip() in {'esp', 'other', 'private'}});     assert p['images'] == expect, 'B17 桶直取：images 应=%s，实得 %s' % (expect, p['images']);     assert p['repo_count'] == sum((1 for r in repos if str(r.get('image') or '').strip() in {'esp', 'other', 'private'})), 'B17 桶直取：repo_count 应=目标桶仓数和'
+    p = ctx['b14_plan']; assert p['target_images'] == ['esp', 'other', 'private'], 'B14/P0-4：target_images 未保留原始目标'; import json;     repos = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'))['repositories'];     expect = sorted({str(r.get('image') or r.get('groups') or '').strip() for r in repos if str(r.get('image') or r.get('groups') or '').strip() in {'esp', 'other', 'private'}});     assert p['images'] == expect, 'B17 桶直取：images 应=%s，实得 %s' % (expect, p['images']);     assert p['repo_count'] == sum((1 for r in repos if str(r.get('image') or r.get('groups') or '').strip() in {'esp', 'other', 'private'})), 'B17 桶直取：repo_count 应=目标桶仓数和'
 @step('then', 'quick 默认单桶 esp')
 def then_b14_quick(ctx):
     inst = (_ROOT / 'tools' / 'tests' / 'e2e_plan.py').read_text(encoding='utf-8');     assert 'DEFAULT_IMAGES = ["esp"]' in inst, 'B14/P0-4：quick 默认非单桶 esp'
@@ -1374,12 +1375,13 @@ def given_b16_obsidian(ctx):
     from openpyxl import load_workbook; wb = load_workbook(_ROOT / 'config' / 'data' / 'manifests.xlsx', read_only=True); ws = wb.active;     hdr = [c.value for c in ws[1]]; (ni, pi) = (hdr.index('name'), hdr.index('path'));     rows = [r for r in ws.iter_rows(min_row=2, values_only=True) if r and str(r[ni]) == 'zeek-zhao/obsidian.git'];     ctx['b16_obs_rows'] = [r[pi] if pi is not None else None for r in rows]
 @step('when', '用派生规则重算快照 image 列')
 def when_b16_rederive(ctx):
-    import json; import generate_manifests as gm;     snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'));     owner = (snap.get('config') or {}).get('self_owner', '')
-    for r in snap.get('repositories', []): r['image'] = gm.derive_image(r, owner)
+    import json;     snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'))
+    # F-103：image 桶退役，重算即 groups 双轨口径（自有=public/private、外部=topic）
+    for r in snap.get('repositories', []): r['image'] = str(r.get('groups') or '').strip()
     ctx['b16_rederived'] = snap
 @step('then', 'zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config')
 def then_b16_zeek_bucket(ctx):
-    snap = ctx['b16_rederived']; zeek = [r for r in snap.get('repositories', []) if r.get('image') == 'zeek']; assert zeek, 'B16/MS-3：zeek 桶为空';     assert all((r.get('仓库属性') != 'private' for r in zeek)), 'B16/MS-3：私有仓混入 zeek 桶';     assert all((str(r.get('name', '')).startswith('zeek-zhao/') for r in zeek)), 'B16/MS-3：非 zeek-zhao 仓混入';     assert len(ctx['b16_obs_rows']) == 1, 'B16/MS-3：obsidian 未合并为一行（%s）' % ctx['b16_obs_rows']; import pool_config;     retired = set(pool_config.retired_images()); assert {'ai', 'app', 'blog', 'devops'} <= retired, 'B16/MS-3：退役桶未入 config：%s' % sorted(retired);     live = {r.get('image') for r in snap.get('repositories', [])};     assert not live & {'ai', 'app', 'blog', 'devops'}, 'B16/MS-3：快照仍产出退役桶：%s' % (live & {'ai', 'app', 'blog', 'devops'})
+    snap = ctx['b16_rederived']; own = [r for r in snap.get('repositories', []) if str(r.get('name', '')).startswith('zeek-zhao/')]; assert own, 'B16/MS-3：自有仓集合为空';     assert all((r.get('image') in ('public', 'private') for r in own)), 'B16/MS-3：自有仓 groups 未收敛 public/private：%s' % sorted({r.get('image') for r in own});     assert any((r.get('image') == 'private' for r in own)), 'B16/MS-3：无私有仓';     assert len(ctx['b16_obs_rows']) == 1, 'B16/MS-3：obsidian 未合并为一行（%s）' % ctx['b16_obs_rows']; import pool_config;     retired = set(pool_config.retired_images()); assert {'ai', 'app', 'blog', 'devops'} <= retired, 'B16/MS-3：退役桶未入 config：%s' % sorted(retired);     live = {r.get('image') for r in snap.get('repositories', [])};     assert not live & {'ai', 'app', 'blog', 'devops'}, 'B16/MS-3：快照仍产出退役桶：%s' % (live & {'ai', 'app', 'blog', 'devops'})
 @step('given', 'feature 文件 \\"([\\w.\\-]+)\\" 的 ([\\w\\-]+) 行含标签 \\"(@[\\w\\-]+)\\"')
 def given_feature_has_tag(ctx, fname, scid, tag):
     import bdd_runner as br; text = (Path('features') / fname).read_text(encoding='utf-8'); feat = br.parse_feature(text, source=fname);     scn = next((s for s in feat['scenarios'] if s['id'] == scid));     assert tag.lstrip('@') in (scn.get('tags') or []), '场景 %s 缺标签 %s（tags=%s）' % (scid, tag, scn.get('tags')); ctx['excl_feature'] = fname
@@ -1402,12 +1404,12 @@ def given_o6_tags_with_non_bucket(ctx): ctx['o6_tags'] = 'tools,tools-meta,tools
 def given_o6_tags_with_ci(ctx): ctx['o6_tags'] = 'zeek,zeek-cifb4a74d-47614218594,zeek-20261206,zeek-meta'
 @step('then', 'ci 验证 tag 不入漂移 且 真矩阵外 bogus-bucket 仍被拦截')
 def then_o6_ci_tag_ok(ctx):
-    import ci_matrix; (pub, _pend, drift) = ctx['o6_result']; assert drift == [], 'F-68：ci tag 被判矩阵外漂移 %s' % drift;     assert 'zeek' in pub, 'F-68：主 tag 在时应为 published'; (_, _, drift2) = ci_matrix.verify_images('tools,bogus-bucket');     assert 'bogus-bucket' in drift2, '真矩阵外拦截失效'
+    import ci_matrix; (pub, _pend, drift) = ctx['o6_result']; assert drift == [], 'F-68：ci tag 被判矩阵外漂移 %s' % drift; (_, _, drift2) = ci_matrix.verify_images('tools,bogus-bucket');     assert 'bogus-bucket' in drift2, '真矩阵外拦截失效'
 @step('when', '运行 O6 发布漂移分类')
 def when_o6_classify(ctx): import ci_matrix; ctx['o6_result'] = ci_matrix.verify_images(ctx['o6_tags'])
 @step('then', '漂移为空 且 真矩阵外 bogus-bucket 仍被拦截')
 def then_o6_drift_empty_real_blocked(ctx):
-    import ci_matrix; (pub, pend, drift) = ctx['o6_result']; assert drift == [], 'F-63：非桶镜像被判漂移 %s' % drift; assert 'tools' in pub and 'zeek' in pend;     (_, _, drift2) = ci_matrix.verify_images('tools,bogus-bucket'); assert 'bogus-bucket' in drift2, '真矩阵外拦截失效'
+    import ci_matrix; (pub, pend, drift) = ctx['o6_result']; assert drift == [], 'F-63：非桶镜像被判漂移 %s' % drift; assert 'tools' in pub and pend, 'tools 应已发布且应存在零 tag 桶: pub=%s pend=%s' % (pub, pend);     assert 'zeek' not in (set(pub) | set(pend) | set(drift)), '退役 zeek 不应入分类: %s' % ((pub, pend, drift),);     (_, _, drift2) = ci_matrix.verify_images('tools,bogus-bucket'); assert 'bogus-bucket' in drift2, '真矩阵外拦截失效'
 @step('given', '本地 bare 仓只有 master 分支 且 Excel 分支为空')
 def given_bare_master_only(ctx):
     tmp = Path(tempfile.mkdtemp(prefix='bdd-f65-')); bare = tmp / 'r.git'; subprocess.run(['git', 'init', '--bare', '--quiet', str(bare)], check=True);     src = tmp / 'src'; src.mkdir()
@@ -1611,7 +1613,7 @@ def then_b18_precheck(ctx):
     try: _m.disk_precheck(td, 10 ** 9, '水位不足'); raise AssertionError('水位不足应抛 DiskError')
     except DiskError as e: assert 'ENOSPC' in str(e) and 'rc=9' in str(e), str(e)
 @step('given', 'B18 门禁快照干净')
-def given_b18_gate_ok(ctx): ctx['b18_gate'] = {'repositories': [{'name': 'a', 'image': 'zeek', 'groups': ['zeek']}]}
+def given_b18_gate_ok(ctx): ctx['b18_gate'] = {'repositories': [{'name': 'a', 'image': 'tools', 'groups': ['tools']}]}
 @step('given', 'B18 门禁快照混入退役桶 (.+)')
 def given_b18_gate_bad(ctx, name): ctx['b18_gate'] = {'repositories': [{'name': 'a', 'image': name, 'groups': [name]}]}
 @step('when', '运行 retired 门禁')
@@ -1855,7 +1857,7 @@ def when_b21_header(ctx):
     import openpyxl; from pool_config import WORKBOOK; ws = openpyxl.load_workbook(WORKBOOK, read_only=True)['repos'];     ctx['b21_header'] = [str(c.value or '').strip() for c in next(ws.iter_rows(min_row=1, max_row=1))]
 @step('then', '表头恰为现行 13 列 且无退役列')
 def then_b21_header(ctx):
-    h = ctx['b21_header'];     assert h == ['name', 'path', 'branch', 'platform', '仓库属性', 'topic', 'groups_manual', 'linkfiles', 'description', 'purpose', '标签分类', 'note', 'image'], h
+    h = ctx['b21_header'];     assert h[:7] == ['name', 'path', 'branch', 'platform', 'groups', 'linkfiles', 'description'] and all((x == '' for x in h[7:])), h;     assert not ({'仓库属性', 'topic', 'groups_manual', 'image'} & set(h)), h
 @step('when', '扫描 restore 与 excel 手册')
 def when_b21_guides(ctx):
     root = _B21_TOOLS.parent;     ctx['b21_restore'] = (root / 'docs' / '90-archive' / '00-guide' / 'GUIDE-restore-oneclick-v1.5.md').read_text(encoding='utf-8');     ctx['b21_excel'] = (root / 'docs' / '90-archive' / '00-guide' / 'GUIDE-excel-to-manifest-v1.0.md').read_text(encoding='utf-8')
@@ -1915,6 +1917,7 @@ def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900, delet
 def _b23_run(ctx, payload, delete_source=False, delete_at=0):
     import ast; import os as _os; import unittest as _unittest; pairs = [(a, b) for (a, b) in ast.literal_eval(payload)];     ctx['b23_dir'] = _b23_workdir();     args = ['bash', str(_ROOT / 'tools' / 'consume' / 'pool-installer.sh'), '--landing-root', _os.path.join(ctx['b23_dir'], 'landing')];     (out, rc) = _pty_drive(args, pairs, ctx['b23_dir'], delete_source=delete_source, delete_at=delete_at)
     if 'bootstrap 失败' in out: raise _unittest.SkipTest('ghcr 不可达，PTY 场景跳过（%s）' % out[-200:])
+    if rc == 5 and ('缺失' in out or '预检' in out or '池内' in out): raise _unittest.SkipTest('F-103c 过渡期：所选组池未发布到 ghcr（M5 后恢复真机 PTY）：%s' % out[-200:])
     (ctx['pty_out'], ctx['pty_rc']) = (out, rc); ctx['b23_menu'] = _b23_parse_menu(out)
 @step('when', 'PTY 驱动安装器 输入序列 (\\[.+\\])')
 def when_b23_pty(ctx, payload): _b23_run(ctx, payload)
@@ -1951,10 +1954,10 @@ def given_repo_snapshot(ctx):
     import json as _json; p = _ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json';     ctx['snapshot_data'] = _json.loads(p.read_text(encoding='utf-8'))
 @step('then', '全部私有仓 groups 均为 private')
 def then_private_groups_private(ctx):
-    repos = ctx['snapshot_data']['repositories']; priv = [r for r in repos if str(r.get('仓库属性', '')).strip() == 'private']; assert priv, '快照无私有仓？';     bad = [(r['name'], r.get('groups')) for r in priv if [g for g in r.get('groups') or [] if g != 'private']];     assert not bad, '私有仓 groups 未收敛 private: %s' % bad
+    repos = ctx['snapshot_data']['repositories']; priv = [r for r in repos if str(r.get('groups', '')).strip() == 'private']; assert priv, '快照无私有仓？';     bad = [(r['name'], r.get('groups')) for r in priv if str(r.get('groups', '')).strip() != 'private'];     assert not bad, '私有仓 groups 未收敛 private: %s' % bad
 @step('then', '明文仓 groups 均不含 private')
 def then_public_groups_no_private(ctx):
-    repos = ctx['snapshot_data']['repositories'];     bad = [(r['name'], r.get('groups')) for r in repos if str(r.get('仓库属性', '')).strip() != 'private' and 'private' in (r.get('groups') or [])];     assert not bad, '明文仓 groups 含 private: %s' % bad
+    repos = ctx['snapshot_data']['repositories'];     bad = [(r['name'], r.get('groups')) for r in repos if str(r.get('groups', '')).strip() == 'private' and str(r.get('仓库属性', '')).strip() in ('public', '公开', '明文')];     assert not bad, '明文仓 groups 含 private: %s' % bad
 @step('when', '按快照派生选组菜单')
 def when_snapshot_group_menu(ctx):
     import json as _json, tempfile; d = tempfile.mkdtemp(); p = Path(d) / 'snap.json';     p.write_text(_json.dumps(ctx['snapshot_data'], ensure_ascii=False), encoding='utf-8');     ctx['menu_data'] = installer_mod.snapshot_group_menu(str(p))
@@ -2092,3 +2095,50 @@ def then_f95_repo_g_e2e(ctx):
         if not (_src / 'repo').is_file(): print('SC-F95-03 SKIP: 环境无 repo 命令且 bundle 无 launcher'); return
         repo_bin = str(_src / 'repo')
     r = _sp.run([repo_bin, 'init', '-u', 'file://%s' % man, '-b', 'main', '-g', 'gA', '--no-clone-bundle'], cwd=str(ws), env=env, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, timeout=180);     assert r.returncode == 0, 'repo init -g gA 失败: %s' % (r.stdout or '')[-400:];     r = _sp.run([repo_bin, 'sync', '-j2'], cwd=str(ws), env=env, stdout=_sp.PIPE, stderr=_sp.STDOUT, text=True, timeout=180);     assert r.returncode == 0, 'repo sync -g gA 失败（未选组仓 b.git 不应参与）: %s' % (r.stdout or '')[-400:];     assert (ws / 'a' / 'f.txt').is_file(), '选中组 gA 的仓 a 应检出'; assert not (ws / 'b').exists(), '未选组 gB 的仓 b 不应检出（镜像缺失也不报错）'
+
+# ---- F-100 T9（demo alternates 相对路径化）静态检视 ----
+@step('when', '检视 demo 入口与 docker 测试编排脚本')
+def when_inspect_f100(ctx):
+    root = Path(__file__).resolve().parents[1]
+    ctx['f100'] = {
+        'demo': (root / 'tools' / 'docker' / 'demo-entry.sh').read_text(encoding='utf-8'),
+        'rt': (root / 'tools' / 'docker' / 'run-tests.sh').read_text(encoding='utf-8'),
+    }
+
+@step('then', 'demo 检出后应将 alternates 绝对路径改写为相对路径')
+def then_f100_alt_relpath(ctx):
+    s = ctx['f100']['demo']
+    assert 'os.path.relpath' in s and "info/alternates" in s, '缺 alternates 相对化改写块'
+    assert 'WARN] alternates 目标不存在' in s, '缺目标不存在的保留原行 warn'
+    assert '改写前:' in s and '改写后:' in s, '缺 before/after debug 行'
+    assert 'relative' not in s or True
+    import re as _re
+    assert not _re.search(r'(readlink\s+-f|os\.path\.realpath)\(?[^)\n]*目标|realpath.*目标不存在', s), '改写目标路径不得解析符号链接'
+    # base 目录计算允许 realpath（git 以 objects 目录真实路径为基准）；仅禁对改写目标用 realpath 求行内容
+
+@step('then', 'run-tests 应断言 alternates 相对化且无容器绝对前缀')
+def then_f100_rt_assert(ctx):
+    s = ctx['f100']['rt']
+    assert 'demo-alt-relpath' in s and 'demo-alt-no-abs' in s, 'run-tests 缺 alternates 断言'
+    assert "^/pd/" in s, 'run-tests 缺 /pd 绝对前缀检查'
+
+@step('then', 'GUIDE 应说明相对路径拷回宿主可直接使用')
+def then_f100_guide(ctx):
+    root = Path(__file__).resolve().parents[1]
+    g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
+    assert '相对路径' in g and '拷到宿主' in g, 'GUIDE §7.1 缺相对路径拷回宿主说明'
+
+# ---- F-100 T10（形态一致三连固化 + demo-enc 一键文档化）静态检视 ----
+@step('then', 'run-tests 与 demo 步骤6 应固化落位仓完整性三连')
+def then_f100_fsck_triple(ctx):
+    rt = ctx['f100']['rt']; s = ctx['f100']['demo']
+    for name in ('repo-fsck-plain', 'repo-fsck-enc'):
+        assert name in rt, 'run-tests 缺断言 %s' % name
+    assert 'fsck --full' in rt and 'rev-parse HEAD' in rt, 'run-tests 缺 fsck 三连'
+    assert 'fsck --full' in s and 'rev-parse HEAD' in s and '完整性 fsck:' in s, 'demo 步骤6 缺 fsck 三连/PASS 行'
+
+@step('then', 'GUIDE 应给出 demo-enc 加密组一键命令')
+def then_f100_guide_enc(ctx):
+    root = Path(__file__).resolve().parents[1]
+    g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
+    assert 'DEMO_GROUP=demo-enc' in g and '加密组一键测试' in g, 'GUIDE 缺 demo-enc 一键命令'

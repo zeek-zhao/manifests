@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="firefly-linux/u-boot" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/u-boot.git" dest-branch="firefly" revision="refs/heads/firefly" />
+    <project path="firefly-linux/docs-soc_internal" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/docs-soc_internal.git" dest-branch="firefly" revision="refs/heads/firefly" />
+    <project path="firefly-linux/buildroot" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/buildroot.git" dest-branch="firefly" revision="refs/heads/firefly" />
+    <project path="firefly-linux/manifests" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/manifests.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="firefly-linux/docs" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/docs.git" dest-branch="firefly" revision="refs/heads/firefly" />
+    <project path="firefly-linux/firmware_doc" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/firmware_doc.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="firefly-linux/kernel" remote="gitlab_https" groups="firefly-linux" name="firefly-linux/kernel.git" dest-branch="firefly" revision="refs/heads/firefly" />
+</manifest>

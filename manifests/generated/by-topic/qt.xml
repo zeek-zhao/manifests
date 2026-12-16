@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<manifest>
-    <include name="manifests/_remotes.xml" />
-    <include name="manifests/_base.xml" />
-
-    <project path="qt/DBoS-Desktop" remote="github_https" groups="qt,github,visibility-public" name="cocowts/DBoS-Desktop.git" dest-branch="master" revision="refs/heads/master" />
-    <project path="qt/QWidgetDemo" remote="github_https" groups="qt,github,visibility-public" name="feiyangqingyun/QWidgetDemo.git" dest-branch="master" revision="refs/heads/master" />
-    <project path="qt/qtkaifajingyan" remote="github_https" groups="qt,github,visibility-public" name="feiyangqingyun/qtkaifajingyan.git" dest-branch="master" revision="refs/heads/master" />
-</manifest>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <project path="100askTeam/100ask_imx6ull_NoosProgramProject" remote="github_https" groups="100askTeam" name="100askTeam/100ask_imx6ull_NoosProgramProject.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="100askTeam/STM32MP157-M4_Examples" remote="github_https" groups="100askTeam" name="100askTeam/STM32MP157-M4_Examples.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="100askTeam/lv_100ask_modules" remote="github_https" groups="100askTeam" name="100askTeam/lv_100ask_modules.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="100askTeam/awesome-raspberrypipico" remote="github_https" groups="100askTeam" name="100askTeam/awesome-raspberrypipico.git" dest-branch="master" revision="refs/heads/master" />
+    <project path="100askTeam/RTOS-Docs" remote="github_https" groups="100askTeam" name="100askTeam/RTOS-Docs.git" dest-branch="main" revision="refs/heads/main" />
+</manifest>

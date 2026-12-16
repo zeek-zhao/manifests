@@ -32,3 +32,16 @@ Feature: F-99n 检出对象本地命中——alternates 直写/协商 refs 预�
   Scenario: SC-F99N-05 checkout.sh 无删除路径（只新增不删除落位/检出对象）
     When 检查 checkout.sh 删除路径
     Then 无 rm -rf/unlink 指向 .repo/project-objects 或 .repo/projects 或 mirror 落位
+
+  @SC-F99N-06
+  Scenario: SC-F99N-06 alternates 相对路径化（检出后无绝对前缀且解析目标存在）
+    Given 构造镜像落位夹具（双源清单：1 仓有镜像 1 仓缺失）与 stub repo
+    When 运行生成的 checkout.sh
+    Then alternates 指向 mirror 真身且缺镜像仓跳过且协商 refs 已预置
+
+  @SC-F99N-07
+  Scenario: SC-F99N-07 mirror 与工作区整体搬迁后相对 alternates 仍解析到真身
+    Given 构造镜像落位夹具（双源清单：1 仓有镜像 1 仓缺失）与 stub repo
+    When 运行生成的 checkout.sh
+    And 整体搬迁 mirror 与工作区到新路径
+    Then 搬迁后相对 alternates 仍解析到镜像真身

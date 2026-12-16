@@ -1,19 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
     <include name="manifests/remotes/remotes-public.xml" />
-    <include name="manifests/include/group-embedded.xml" />
+    <include name="manifests/include/group-100askTeam.xml" />
+    <include name="manifests/include/group-QT.xml" />
+    <include name="manifests/include/group-Robotics.xml" />
+    <include name="manifests/include/group-UI.xml" />
+    <include name="manifests/include/group-apollo.xml" />
+    <include name="manifests/include/group-base.xml" />
+    <include name="manifests/include/group-firefly-linux.xml" />
     <include name="manifests/include/group-linux.xml" />
     <include name="manifests/include/group-log.xml" />
-    <include name="manifests/include/group-openharmony.xml" />
-    <include name="manifests/include/group-other.xml" />
     <include name="manifests/include/group-private.xml" />
     <include name="manifests/include/group-public.xml" />
-    <include name="manifests/include/group-qt.xml" />
-    <include name="manifests/include/group-rk-bsp.xml" />
-    <include name="manifests/include/group-rk-docs.xml" />
-    <include name="manifests/include/group-robot-auto.xml" />
-    <include name="manifests/include/group-robot-ros.xml" />
-    <include name="manifests/include/group-smoke.xml" />
     <include name="manifests/include/group-tools.xml" />
-    <include name="manifests/include/group-vue.xml" />
 </manifest>

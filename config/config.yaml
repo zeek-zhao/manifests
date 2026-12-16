@@ -48,22 +48,20 @@ build:
   goproxy: https://proxy.golang.org,direct  # genpayload go run 代理（env GOPROXY 可覆写）
 
 lists:
-  groups:                           # B18/P1-3：=活跃桶集合（快照 image 桶 − retired_images），14 组；
+  groups:                           # F-103：=repos.groups 活跃桶集合（12 组，双轨制：自有 public/private + 外部 topic）；
                                     #   退役名只允许出现在 retired_images，出现于此视为配置错误（门禁 SC-B18-05）。
-    - embedded                      # TSK-20261210-009：esp + raspberrypi 合并（超小组）
+    - 100askTeam                    # F-103：外部仓归并（5 行）
+    - QT                            # F-103：原 qt 归并（2 行）
+    - Robotics                      # F-103：原 robot-ros/robot-auto 归并（19 行）
+    - UI                            # F-103：原 vue 归并（6 行）
+    - apollo                        # F-103：ApolloAuto/apollo 单仓组
+    - base                          # F-103：C++/构建示例外部仓（6 行）
+    - firefly-linux                 # F-103：原 rk-bsp/rk-docs 归并（firefly 7 行，gitlab）
     - linux
     - log
-    - openharmony
-    - other                         # B7-2/D4：公开无 topic 兜底镜像/组
-    - private
-    - qt
-    - rk-bsp                        # TSK-20261210-009：rk 拆底层（u-boot/kernel/buildroot/manifests）
-    - rk-docs                       # TSK-20261210-009：rk 拆文档（docs/docs-soc_internal/firmware_doc）
-    - robot-auto                    # TSK-20261210-009：robot 拆自动驾驶（apollo/autoware×2/Autodrive_Toolchain）
-    - robot-ros                     # TSK-20261210-009：robot 拆 ROS 学习仿真（12 仓）
+    - private                       # 自有私有桶（GitHub API 实值）
+    - public                        # 自有公开桶（GitHub API 实值）
     - tools
-    - vue
-    - zeek                          # B7-2/D5：owner 组（普通组，不索要 PAT）
   # B2/D13：unpublished_groups 已删除——verify-images 改为矩阵内镜像必须存在，缺失即 fail。
   # B7-5/B20：旧大仓白名单与 D7 自动拆桶均已退役（B20/R08 改为单仓硬上限 repo_max_gb）。
   # §1：确认不存在的仓（github.com + gitee.com 双 404），已从 Excel 移除，此处留档不参与构建。
@@ -75,7 +73,7 @@ lists:
   # verify-images 的 DRIFT 判定须忽略这些镜像的遗留 tag，避免 O6 死锁（smoke 遗留 tag
   # 被判"矩阵外漂移"→ CI 红→ other/private 永不发布）。新增下线桶在此登记即可。
   retired_images:
-    - mirror-vue     # B12 加密试点退役（用户裁定 20261210：私有仓只能在 private 桶；fron-backframe×2 并入 private）
+    - mirror-vue    # B12 加密试点退役（用户裁定 20261210：私有仓只能在 private 桶；fron-backframe×2 并入 private）
     - esp            # TSK-20261210-009 分组重构退役（并入 embedded；ghcr 旧包待新桶验证后删除）
     - raspberrypi    # TSK-20261210-009 分组重构退役（并入 embedded）
     - rk             # TSK-20261210-009 分组重构退役（拆 rk-bsp / rk-docs）
@@ -85,6 +83,16 @@ lists:
     - app
     - blog
     - devops
+    - openharmony   # F-103c 归并退役（原独立桶并入 groups 七列口径）
+    - other         # F-103c 归并退役
+    - qt            # F-103c 归并退役（现桶名 QT）
+    - vue           # F-103c 归并退役
+    - zeek          # F-103c 桶重组退役（own 仓并入 public/private；ghcr 旧 zeek 包待新桶验证后删除）
+    - embedded      # TSK-20261210-009 承接原 esp/raspberrypi 及 demo 组
+    - rk-bsp
+    - rk-docs
+    - robot-auto
+    - robot-ros
   lfs_repos: []                     # 原 config/pool-lfs-whitelist.txt（空，降级预留）
   proxy_candidates:                 # 原 pool-mirrors.txt + installer 数组（C-2 单一来源）
     - host: ghcr.nju.edu.cn

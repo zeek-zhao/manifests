@@ -1,0 +1,324 @@
+# syntax=docker/dockerfile:1
+# Dockerfile.test — F-100b：测试镜像（仅 demo 链路）。
+# v3.6：age 私钥由 build-arg POOL_MIRROR_AGE_KEY 注入 /opt/keys/pool-mirror.key（600），
+# 公钥 /opt/keys/pool-mirror.pub 用于打包 demo-plain / demo-enc 测试组；并写入 /opt/build-stamp（构建时间）。
+# ⚠ 内置私钥仅限 demo 测试；真实组密钥走 GitHub Secrets/线下分发，绝不内嵌。
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+# demo 两组的 fixture manifest 裸仓（离线 repo init 用；仅测试）
+COPY default-test.xml /tmp/default-test.xml
+COPY demo_filter.py /tmp/demo_filter.py
+RUN install -d -m 755 /opt/fixtures && cd /tmp && for grp in demo-plain demo-enc; do \
+      rm -rf work && git init -q -b main work && python3 /tmp/demo_filter.py "$grp" > work/default-test.xml && \
+      git -C work add -A && git -C work -c user.name=test -c user.email=test@local commit -qm "fixture $grp" && \
+      git clone -q --bare work /opt/fixtures/$grp.git; done && rm -rf work /tmp/demo_filter.py
+# v3.6：密钥固定化——私钥内容由 build-arg POOL_MIRROR_AGE_KEY 注入（来自 GitHub Secret 同名），
+# 不再构建期生成；未提供则报错拒绝 build。真实组语义不变（运行期挂载覆盖同路径）。
+ARG POOL_MIRROR_AGE_KEY=""
+ARG BUILD_STAMP=""
+RUN install -d -m 700 /opt/keys \
+  && if [ -z "$POOL_MIRROR_AGE_KEY" ]; then echo "[FATAL] build-arg POOL_MIRROR_AGE_KEY 未提供（CI 由 GitHub Secret POOL_MIRROR_AGE_KEY 注入；本地用 tools/docker/build-test.sh --age-key <私钥文件>）" >&2 && exit 1; fi \
+  && printf '%s\n' "$POOL_MIRROR_AGE_KEY" > /opt/keys/pool-mirror.key \
+  && chmod 600 /opt/keys/pool-mirror.key \
+  && age-keygen -y /opt/keys/pool-mirror.key > /opt/keys/pool-mirror.pub \
+  && chmod 644 /opt/keys/pool-mirror.pub \
+  && printf '%s\n' "${BUILD_STAMP}" > /opt/build-stamp
+LABEL org.opencontainers.image.description="pool v3 test image with embedded DEMO-ONLY age keypair and demo fixture manifests"
+# demo 一键入口：demo-entry.sh 逐字内嵌（构建上下文不含该文件；改脚本须同步此处与源文件）
+# + 宿主 docker CLI（静态二进制；运行期借挂载的 /var/run/docker.sock 拉镜像/取包）
+COPY <<'DEMO_ENTRY_EOF' /usr/local/bin/demo
+#!/bin/bash
+# demo-entry.sh — F-100 v3.5 demo 一键入口（镜像内安装为 /usr/local/bin/demo）。
+# 严格 6+1 步：[0]版本自检 [1]拉镜像 [2]取包 [3]解密 [4]落位 [5]检出 [6]验证；每步打印详情与耗时，失败即停
+# 并提示 DEMO_FROM_STEP=<n> 从失败步骤重跑（已完成产物保留）。
+# 密钥契约：统一读 /opt/keys/pool-mirror.key —— 内置 demo 私钥或 -v 挂载覆盖，脚本零分支差异。
+# ⚠ 内置 demo 私钥仅限测试；真实组请挂载覆盖 /opt/keys/pool-mirror.key。
+# 注意：本文件在 Dockerfile.test 中以逐字 heredoc 内嵌（构建上下文不含本文件），
+#       修改本脚本必须同步 Dockerfile.test 内嵌副本。
+set -euo pipefail
+GROUP="${DEMO_GROUP:-demo-plain}"
+FROM_STEP="${DEMO_FROM_STEP:-1}"
+OWNER="${GHCR_OWNER:-zeek-zhao}"
+IMAGE_BASE="ghcr.io/${OWNER}/manifests"
+KEY="/opt/keys/pool-mirror.key"
+PD="${PD:-/pd}"
+UID_GID="${UID_GID:-}"
+TOTAL=6
+CUR_STEP=0
+T0_ALL=$SECONDS
+IMG="(未执行)"
+SHA="(未执行)"
+REPO_N=0
+
+case "$GROUP" in
+  demo-plain) MDIR="$PD/plain-mirror";;
+  demo-enc)   MDIR="$PD/enc-mirror";;
+  *) echo "[FATAL] DEMO_GROUP 仅支持 demo-plain / demo-enc（当前: $GROUP）"; exit 2;;
+esac
+WORK="$(mktemp -d /tmp/demo-entry.XXXXXX)"
+trap 'rc=$?; rm -rf "$WORK"; if [ $rc -ne 0 ] && [ "$CUR_STEP" -gt 0 ]; then echo >&2; echo "[FATAL] 步骤 [$CUR_STEP/$TOTAL] 失败，已中止。已完成的落位/检出产物保留，可设置环境变量 DEMO_FROM_STEP=$CUR_STEP 从该步重跑。" >&2; fi' EXIT
+
+echo "== demo 一键入口 | 组 $GROUP | 从步骤 $FROM_STEP/$TOTAL 开始 =="
+if [ -z "$UID_GID" ]; then
+  echo "[提示] UID_GID 未设置，产物将以 root 属主落盘；建议 docker run 追加 -e UID_GID=\"\$(id -u):\$(id -g)\""
+  UID_GID="0:0"
+fi
+echo "[提示] 内置 demo 私钥仅限测试；真实组请挂载覆盖 /opt/keys/pool-mirror.key"
+[ -f "$KEY" ] || { echo "[FATAL] 私钥不存在: $KEY"; exit 1; }
+docker version --format 'docker server {{.Server.Version}}' || { echo "[FATAL] 宿主 docker daemon 不可达（请挂载 -v /var/run/docker.sock:/var/run/docker.sock）"; exit 1; }
+
+own() { chown -R "$UID_GID" "$@" 2>/dev/null || true; }
+export HOME="${HOME:-/root}"; mkdir -p "$HOME" 2>/dev/null || export HOME=/tmp
+git config --global --add safe.directory '*' 2>/dev/null || true
+step() { CUR_STEP=$1; STEP_T0=$SECONDS; echo; echo "[步骤 $CUR_STEP/$TOTAL] $2"; }
+elapsed() { echo "耗时 $((SECONDS-STEP_T0))s"; }
+
+# ---------- [0/6] 版本自检：本地 /opt/build-stamp vs ghcr 最新 test-<stamp> tag（stamp 一律 UTC，纯字符串比较） ----------
+if [ "${DEMO_SKIP_VERSION_CHECK:-0}" != "1" ] && [ -f /opt/build-stamp ]; then
+CUR_STEP=0; echo
+echo "[步骤 0/$TOTAL] 版本自检"
+LOCAL_STAMP="$(cat /opt/build-stamp)"
+RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER}/manifests:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
+if [ -n "${RT:-}" ] && [ "$RT" != "null" ]; then
+  TEST_HTTP="$(curl -sS --max-time 30 -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${OWNER}/manifests/tags/list?n=1000" 2>/dev/null | jq -r '[.tags[]? | select(test("^test-[0-9]{12}$"))] | max // ""' 2>/dev/null || true)"
+  LATEST_TEST="${TEST_HTTP#test-}"
+  if [ -n "$LATEST_TEST" ]; then
+    if [ "$LOCAL_STAMP" \> "$LATEST_TEST" ] || [ "$LOCAL_STAMP" = "$LATEST_TEST" ]; then
+      echo "本地 build-stamp=$LOCAL_STAMP == ghcr 最新 test（$LATEST_TEST），镜像为最新，继续"
+    else
+      echo "[FATAL] 本地 test 镜像过旧（本地 build-stamp=$LOCAL_STAMP < ghcr 最新 $LATEST_TEST）。请先执行："
+      echo "  docker pull ${IMAGE_BASE}:test"
+      echo "然后重跑 demo（或设 DEMO_SKIP_VERSION_CHECK=1 跳过本检查）。"
+      exit 10
+    fi
+  else
+    echo "[警告] ghcr 无 test-<stamp> 时间戳 tag，跳过版本比对（不阻断）"
+  fi
+else
+  echo "[警告] ghcr token 获取失败，跳过版本自检（不阻断）"
+fi
+fi
+
+# ---------- [1/6] 拉镜像：浮标优先，时间戳回退（ghcr tag 列表推导，本地镜像兜底） ----------
+if [ "$FROM_STEP" -le 1 ]; then
+step 1 "拉镜像"
+TAG=""
+LOCAL_TAGS="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^${IMAGE_BASE}:${GROUP}-[0-9]{12}$" | sed "s|^${IMAGE_BASE}:||" | sort -u || true)"
+RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER}/manifests:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
+if [ -n "${RT:-}" ] && [ "$RT" != "null" ]; then
+  # n=1000：ghcr tags/list 默认分页仅前 100（demo-* 按字典序排后会被截掉，WSL 真机首跑 FATAL 根因）
+  TAGS_HTTP="$(curl -sS --max-time 30 -w $'\n%{http_code}' -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${OWNER}/manifests/tags/list?n=1000" 2>/dev/null || true)"
+  TAGS_CODE="${TAGS_HTTP##*$'\n'}"; TAGS_BODY="${TAGS_HTTP%$'\n'*}"
+  REMOTE_TAGS="$(echo "$TAGS_BODY" | jq -r '.tags[]?' 2>/dev/null | grep -E "^${GROUP}-[0-9]{12}$" | sort -u || true)"
+  NTOTAL="$(echo "$TAGS_BODY" | jq -r '.tags | length' 2>/dev/null || echo 0)"
+  NDEMOS="$(printf '%s' "$REMOTE_TAGS" | grep -c . || true)"
+  echo "[debug] tag 发现: http=$TAGS_CODE 远端 tag 总数 $NTOTAL / 匹配 ${GROUP}-<YYYYMMDDHHmm> $NDEMOS 个"
+else
+  echo "[debug] ghcr token 获取失败，跳过远端 tag 列表（仅用本地镜像）"
+  REMOTE_TAGS=""
+fi
+TAG=""; TAG_KIND=""
+# 浮标优先：ensure-dec（CI/本地 E2E）保证 :$GROUP 浮标与当前 test 镜像密钥一致；
+# 时间戳 tag 可能是旧公钥加密的陈旧包（CI 复验 FAIL 根因），故仅作回退。
+if docker manifest inspect "$IMAGE_BASE:$GROUP" >/dev/null 2>&1; then
+  TAG="$GROUP"; TAG_KIND="浮标"
+  echo "[debug] 选中: 浮标 $IMAGE_BASE:$GROUP"
+else
+  TAG="$(printf '%s\n%s\n' "${REMOTE_TAGS:-}" "${LOCAL_TAGS:-}" | sort -u | tail -1)"
+  if [ -n "$TAG" ]; then
+    TAG_KIND="时间戳"
+    echo "[debug] 选中: 时间戳 $IMAGE_BASE:$TAG（浮标不可用）"
+  else
+    echo "[FATAL] ghcr 与本地均无 ${IMAGE_BASE}:${GROUP}-<YYYYMMDDHHmm> tag，浮标 :$GROUP 也不存在。请先运行 pool-pack.sh ${GROUP}（CI push 或本地打包顶替）。"; exit 3
+  fi
+fi
+IMG="$IMAGE_BASE:$TAG"
+if echo "$LOCAL_TAGS" | grep -qx "$TAG"; then
+  echo "使用本地已存在镜像 $IMG（跳过 pull；ghcr 最新 tag 与本地一致或 ghcr 不可达）"
+else
+  docker pull -q "$IMG" || { echo "[FATAL] docker pull 失败: $IMG"; exit 3; }
+  echo "已拉取 $IMG"
+fi
+elapsed
+fi
+
+# ---------- [2/6] 取包：docker create + docker cp 取出加密整包 ----------
+if [ "$FROM_STEP" -le 2 ]; then
+step 2 "取包"
+CID="$(docker create "$IMG")"
+docker cp "$CID:/opt/pool.tar.gz.age" "$WORK/pool.tar.gz.age"
+docker rm -f "$CID" >/dev/null
+SHA="$(sha256sum "$WORK/pool.tar.gz.age" | awk '{print $1}')"
+echo "加密整包 $(du -h "$WORK/pool.tar.gz.age" | cut -f1)  sha256=$SHA"
+elapsed
+fi
+
+# ---------- [3/6] 解密：age -d（/opt/keys/pool-mirror.key） ----------
+if [ "$FROM_STEP" -le 3 ]; then
+step 3 "解密"
+if ! age -d -i "$KEY" -o "$WORK/pool.tar.gz" "$WORK/pool.tar.gz.age" 2>/dev/null; then
+  # 二次防御：时间戳 tag 可能是旧公钥加密的陈旧包（CI 复验 FAIL 根因）→ 改拉浮标重试一次
+  if [ "$TAG_KIND" = "时间戳" ] && [ "$TAG" != "$GROUP" ]; then
+    echo "时间戳包密钥不一致，回退浮标 $IMAGE_BASE:$GROUP"
+    docker pull -q "$IMAGE_BASE:$GROUP" >/dev/null
+    CID="$(docker create "$IMAGE_BASE:$GROUP")"; docker cp "$CID:/opt/pool.tar.gz.age" "$WORK/pool.tar.gz.age"; docker rm -f "$CID" >/dev/null
+    age -d -i "$KEY" -o "$WORK/pool.tar.gz" "$WORK/pool.tar.gz.age" || { echo "[FATAL] 浮标包解密亦失败: $IMAGE_BASE:$GROUP"; exit 5; }
+    TAG="$GROUP"; TAG_KIND="浮标(回退)"
+  else
+    echo "[FATAL] age 解密失败（包与内置/挂载私钥不匹配）"; exit 5
+  fi
+fi
+REPOS="$(tar tzf "$WORK/pool.tar.gz" | grep -E '^mirror/.*/[^/]+\.git/$' | sed 's|^mirror/||; s|/$||' | sort -u)"
+echo "解密成功，内容清单（裸仓镜像）:"
+echo "$REPOS" | sed 's/^/  - /'
+echo "共 $(echo "$REPOS" | grep -c .) 仓"
+elapsed
+fi
+
+# ---------- [4/6] 落位：解包到 $PD/{plain,enc}-mirror（只增不减） ----------
+if [ "$FROM_STEP" -le 4 ]; then
+step 4 "落位"
+mkdir -p "$MDIR"
+tar xzf "$WORK/pool.tar.gz" -C "$WORK"
+N_ADD=0; N_UPD=0
+for src in "$WORK"/mirror/*/*.git; do
+  [ -d "$src" ] || continue
+  rel="${src#"$WORK"/mirror/}"; dst="$MDIR/$rel"
+  if [ -d "$dst" ]; then
+    git -C "$dst" fetch --quiet --tags "$src" '+refs/heads/*:refs/heads/*' || { echo "[FATAL] 增量 fetch 失败: $rel"; exit 4; }
+    N_UPD=$((N_UPD+1)); echo "  已存在→增量 fetch: $rel"
+  else
+    mkdir -p "$(dirname "$dst")"; cp -a "$src" "$dst"
+    N_ADD=$((N_ADD+1)); echo "  新增: $rel"
+  fi
+done
+own "$MDIR"
+echo "落位 $MDIR：裸仓 $(find "$MDIR" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 个（新增 $N_ADD / 增量 $N_UPD），体积 $(du -sh "$MDIR" | cut -f1)"
+elapsed
+fi
+
+# ---------- [5/6] 检出：离线 repo init + sync + checkout 切分支到 /pd/work ----------
+if [ "$FROM_STEP" -le 5 ]; then
+step 5 "检出"
+WS="$PD/work"
+mkdir -p "$WS"; cd "$WS"
+export HOME="$WORK/home"; mkdir -p "$HOME"
+git config --global --add safe.directory '*' 2>/dev/null || true
+FIXTURE="/opt/fixtures/$GROUP.git"
+[ -d "$FIXTURE" ] || { echo "[FATAL] 镜像内 fixture 缺失: $FIXTURE"; exit 5; }
+echo "repo init -u $FIXTURE -m default-test.xml -b main --groups=$GROUP --reference=$MDIR"
+repo init -u "$FIXTURE" -m default-test.xml -b main --groups="$GROUP" --reference="$MDIR" >/dev/null 2>&1 || { echo "[FATAL] repo init 失败（fixture=$FIXTURE reference=$MDIR）"; exit 5; }
+repo sync -c -j4 2>&1 | grep -Ev '^(Fetching|Checking out|From )' || true
+# ---------- [5/6.5] alternates 相对路径化（F-100 T9）----------
+# repo --reference 生成的 objects/info/alternates 写的是容器绝对路径（/pd/plain-mirror/...），
+# 整目录拷回宿主后 git pull 报「unable to normalize alternate object path」。
+# git 官方支持相对引用（相对其所在 objects 目录解析），故统一改写为相对路径；
+# 仅对新检出生效，不做旧迁移。os.path.relpath 纯路径运算，不解析符号链接。
+ALT_FILES=0
+while read -r path _ name; do
+  [ -n "${name:-}" ] || continue
+  for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
+    [ -f "$alt" ] || continue
+    if grep -q '^/' "$alt"; then
+      echo "  [alternates] $alt 改写前: $(paste -sd' ' "$alt")"
+      python3 - "$alt" <<'PYALT' || { echo "[FATAL] alternates 相对化失败: $alt"; exit 5; }
+import os, sys
+alt = sys.argv[1]
+# git 将相对 alternates 解析为该文件「真实路径」所在目录（.git/projects 均为符号链接，
+# 必须对 base 做 realpath；目标 /pd/... 保持字面量不解析符号链接）
+base = os.path.dirname(os.path.dirname(os.path.realpath(alt)))  # git 以 objects 目录为基准解析相对行
+out = []
+for ln in open(alt, encoding='utf-8').read().splitlines():
+    s = ln.strip()
+    if s.startswith('/'):
+        if os.path.exists(s):
+            rel = os.path.relpath(s, base)
+            out.append(rel); print(f'  [alternates]   改写后: {rel}')
+        else:
+            out.append(ln); print(f'  [WARN] alternates 目标不存在，保留原行: {s}')
+    else:
+        out.append(ln)
+open(alt, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+PYALT
+      ALT_FILES=$((ALT_FILES+1))
+    fi
+    break
+  done
+done < <(repo list 2>/dev/null)
+echo "【alternates 相对化】改写文件 $ALT_FILES 个（绝对路径→相对，拷回宿主可直接 git pull）"
+LOCAL_HITS=0; NET_FALLBACK=0; REPO_N=0
+while read -r path _ name; do
+  [ -n "${name:-}" ] || continue
+  [ -d "$path/.git" ] || continue
+  REMOTE="$(git -C "$path" remote | head -1)"
+  git -C "$path" checkout -qB main "$REMOTE/main" 2>/dev/null || { echo "[FATAL] $path 分支切换失败"; exit 5; }
+  REPO_N=$((REPO_N+1))
+  ok=0
+  for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
+    [ -f "$alt" ] || continue
+    if [ -d "$MDIR/$name.git/objects" ]; then echo "  $path [本地对象]"; ok=1; fi
+    break
+  done
+  if [ "$ok" -eq 1 ]; then LOCAL_HITS=$((LOCAL_HITS+1)); else NET_FALLBACK=$((NET_FALLBACK+1)); echo "  $path [网络回退]"; fi
+done < <(repo list 2>/dev/null)
+echo "【本地对象】检出仓 $REPO_N 个（本地对象命中 $LOCAL_HITS / 网络回退 $NET_FALLBACK），branch=main 断言全部通过"
+own "$WS"
+elapsed
+fi
+
+# ---------- [6/6] 验证：git pull 幂等 + symbolic-ref 断言 ----------
+if [ "$FROM_STEP" -le 6 ]; then
+step 6 "验证"
+cd "$PD/work"
+PULL_N=0
+while read -r path _ name; do
+  [ -n "${name:-}" ] || continue
+  [ -d "$path/.git" ] || continue
+  git -C "$path" pull --ff-only -q >/dev/null 2>&1 || { echo "[FATAL] git pull 幂等验证失败: $path"; exit 6; }
+  BR="$(git -C "$path" symbolic-ref HEAD)"
+  [ "$BR" = "refs/heads/main" ] || { echo "[FATAL] $path symbolic-ref 断言失败: $BR"; exit 6; }
+  PULL_N=$((PULL_N+1))
+  # F-100 T9 断言：alternates 相对化——不得含 /pd 绝对前缀；相对行回解析后目标必须存在
+  for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
+    [ -f "$alt" ] || continue
+    if grep -q '^/pd/' "$alt"; then echo "[FATAL] $path alternates 仍含容器绝对路径: $(paste -sd' ' "$alt")"; exit 6; fi
+    while IFS= read -r ln; do
+      [ -n "$ln" ] || continue
+      case "$ln" in /*) continue;; esac
+      TGT="$(readlink -f "$(dirname "$alt")/../$ln")"
+      [ -d "$TGT" ] || { echo "[FATAL] $path alternates 相对行回解析失败: $ln -> $TGT"; exit 6; }
+    done < "$alt"
+    break
+  done
+done < <(repo list 2>/dev/null)
+# F-100 T10「形态一致」三连：对落位裸仓逐仓 git fsck --full / rev-parse HEAD / log -1 --oneline
+FSCK_N=0
+for r in "$MDIR"/*/*.git; do
+  [ -d "$r" ] || continue
+  git -C "$r" fsck --full >/dev/null 2>&1 || { echo "[FATAL] fsck --full 失败: $r"; exit 6; }
+  git -C "$r" rev-parse HEAD >/dev/null 2>&1 || { echo "[FATAL] rev-parse HEAD 失败: $r"; exit 6; }
+  git -C "$r" log -1 --oneline >/dev/null 2>&1 || { echo "[FATAL] log -1 失败: $r"; exit 6; }
+  echo "  [fsck] OK $(basename "$r") HEAD=$(git -C "$r" rev-parse --short HEAD)"
+  FSCK_N=$((FSCK_N+1))
+done
+[ "$FSCK_N" -ge 1 ] || { echo "[FATAL] 落位目录无裸仓: $MDIR"; exit 6; }
+own "$MDIR" "$PD/work"
+echo
+echo "================【DEMO PASS】================"
+echo " 组:            $GROUP"
+echo " 镜像:          $IMG"
+echo " 整包 sha256:   $SHA"
+echo " 裸仓镜像:      $MDIR（$(find "$MDIR" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 仓，$(du -sh "$MDIR" | cut -f1)）"
+echo " 检出工作区:    $PD/work（仓 $REPO_N，branch=main，本地对象命中 ${LOCAL_HITS:-0}）"
+echo " git pull 幂等: $PULL_N 仓全部通过 + symbolic-ref=refs/heads/main + alternates 相对化断言通过"
+echo " 完整性 fsck: $FSCK_N 仓 OK（fsck --full + rev-parse + log 三连）"
+echo " 产物属主:      $UID_GID"
+echo "============================================="
+echo "总耗时 $((SECONDS-T0_ALL))s"
+fi
+DEMO_ENTRY_EOF
+RUN set -e; cd /tmp; \
+    curl -fsSL --max-time 180 -o dc.tgz "https://download.docker.com/linux/static/stable/x86_64/docker-27.3.1.tgz"; \
+    tar xzf dc.tgz docker/docker; install -m 0755 docker/docker /usr/local/bin/docker; rm -rf docker dc.tgz; \
+    chmod 0755 /usr/local/bin/demo
+CMD ["/usr/local/bin/demo"]

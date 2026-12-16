@@ -647,6 +647,14 @@ else
   printf '%s\n%s\n' "$MIRROR_ROOT_ABS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$MARK_FILE"
   echo "落位根标记已写入: $MARK_FILE"
 fi
+# F-102 ①7 天未同步提醒（只提醒不代跑；报告不存在=首次落位不提醒）：
+# mirror-sync.sh 每轮覆写 <mirror根>/pool-sync-report.txt，mtime 即上次同步时间。
+if [ -f "$MIRROR_ROOT_ABS/pool-sync-report.txt" ]; then
+  _sync_age=$(( $(date +%s) - $(stat -c %Y "$MIRROR_ROOT_ABS/pool-sync-report.txt" 2>/dev/null || echo 0) ))
+  if [ "$_sync_age" -gt 604800 ]; then
+    echo "提示: 镜像上次同步为 $(date -d @"$(stat -c %Y "$MIRROR_ROOT_ABS/pool-sync-report.txt")" '+%Y-%m-%d %H:%M')（超过 7 天），建议先执行: bash $MIRROR_ROOT_ABS/mirror-sync.sh --repos-only"
+  fi
+fi
 if [ "$CONFIG_ONLY" = 1 ]; then
   _KEYF=""
   for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }; done
@@ -1045,6 +1053,28 @@ with open(seedf, 'w', encoding='utf-8') as fh:
                 print('warn: alternates/refs 预置失败 %s: %s' % (name, exc), file=sys.stderr)
         fh.write('%s\t%s\t%s\n' % (name, pattr, head or '-'))
 print('alternates 修复与协商 refs 预置: %d 仓（对象本地命中；重跑 sync 近零流量）' % ok)
+# F-101: alternates 相对路径化——把刚写的绝对路径行改写为相对 alternates 文件
+# 所在目录的 relpath。mirror 与工作区整目录一起搬家后相对引用仍成立（宿主路径
+# 环境变化的实证场景）；repo 自写的死指针行目标不存在 → 保留原绝对行（git 忽略）。
+rcnt = 0
+for (name, pattr) in projects:
+    alt = os.path.join(root, '.repo', 'project-objects', name + '.git', 'objects', 'info', 'alternates')
+    if not os.path.isfile(alt): continue
+    adir = os.path.dirname(alt)
+    lines = open(alt, encoding='utf-8').read().splitlines()
+    out = []; changed = False
+    for ln in lines:
+        if ln and os.path.isabs(ln):
+            rel = os.path.relpath(ln, adir)
+            if os.path.isdir(os.path.normpath(os.path.join(adir, rel))):
+                if not changed: print('debug: alternates 相对化 %s: %s -> %s' % (name, ln, rel))
+                out.append(rel); changed = True; continue
+            if ln.startswith(mirror):
+                print('warn: alternates 行目标不存在（保留原绝对行）: %s' % ln, file=sys.stderr)
+        out.append(ln)
+    if changed:
+        open(alt, 'w', encoding='utf-8').write('\n'.join(out) + '\n'); rcnt += 1
+print('alternates 相对路径化: %d 仓（相对 alternates 文件所在目录解析；镜像与工作区整目录搬家仍有效）' % rcnt)
 PY99N
 # F-99e：sync 后自动把各仓切到默认分支（dest-branch → origin/HEAD → master/main），
 # repo sync 的 detached HEAD 只是一次性钉 revision；切上分支后即可正常 git pull。
@@ -1068,7 +1098,15 @@ while IFS=\$'\t' read -r _mn _mp _mh; do
   _CK_TOTAL=\$((_CK_TOTAL+1))
   _altf="\$_DEST_ABS/.repo/project-objects/\$_mn.git/objects/info/alternates"
   _alt_hit=""
-  [ -f "\$_altf" ] && _alt_hit="\$(grep -m1 "^\$MIRROR_ROOT/" "\$_altf" 2>/dev/null || true)"
+  # F-101 后 alternates 行为相对路径（相对 alternates 文件所在目录解析），
+  # 逐行解析并以「解析后目录存在」判定本地命中（兼容旧的绝对路径行）。
+  if [ -f "\$_altf" ]; then
+    while IFS= read -r _al; do
+      [ -n "\$_al" ] || continue
+      case "\$_al" in /*) ;; *) _al="\$(dirname "\$_altf")/\$_al" ;; esac
+      if [ -d "\$_al" ]; then _alt_hit="\$_al"; break; fi
+    done < "\$_altf"
+  fi
   if [ -n "\$_alt_hit" ] && [ -d "\$_alt_hit" ]; then
     _CK_LOCAL=\$((_CK_LOCAL+1)); _CK_ROWS="\$_CK_ROWS  OK \$_mn [本地对象]\n"
   else

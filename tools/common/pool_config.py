@@ -59,10 +59,20 @@ def proxy_candidates():
 def kit_files(): return [str(x) for x in _g('kit', 'files', [])]
 def installer_version(): return str(_g('installer', 'version', 'v1.3'))
 def kit_tag(): return str(_g('installer', 'kit_tag', 'kit'))
-def _repo_is_private(repo): return str((repo or {}).get('仓库属性', '')).strip() == 'private'
+def _bucket_of(repo):
+    # F-103 过渡兼容：旧快照（BDD 合成夹具）带 image 列表桶；新快照 groups 为单值字符串。
+    g = (repo or {}).get('image') or (repo or {}).get('groups') or ''
+    if isinstance(g, (list, tuple)): g = ','.join((str(x) for x in g))
+    return str(g).strip()
+def _repo_is_private(repo):
+    r = repo or {}
+    g = r.get('groups')
+    if isinstance(g, (list, tuple)): g = ','.join((str(x) for x in g))
+    if str(g or '').strip() == 'private': return True
+    return str(r.get('仓库属性', '')).strip() == 'private'
 def image_encryption_map(repositories):
     out = {}
     for r in repositories or []:
-        im = str((r or {}).get('image', '')).strip()
+        im = _bucket_of(r)
         if im: out[im] = out.get(im, False) or _repo_is_private(r)
     return out

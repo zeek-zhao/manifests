@@ -7,14 +7,12 @@ def main():
             tags.add(t)
     today = datetime.date.today().strftime("%Y%m%d"); buckets = collections.defaultdict(lambda: {"n": 0, "gb": 0.0, "enc": 0, "purposes": []})
     for r in repos:
-        img = r.get("image")
+        img = r.get("groups")
         if not img:
             continue
         b = buckets[img]; b["n"] += 1; b["gb"] += float(r.get("size_mb") or 0) / 1024.0
-        if r.get("仓库属性") == "private":
+        if r.get("groups") == "private":
             b["enc"] += 1
-        if r.get("purpose"):
-            b["purposes"].append(r["purpose"])
     lines = [
         "# CONTAINERS.md — 镜像池容器清单",
         "",

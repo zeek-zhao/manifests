@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.12 |
+| 版本 | v1.18 → v1.19 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -14,6 +14,8 @@
 ## 1. 工程是什么
 
 `manifests` 以 `config/data/manifests.xlsx` 为单一事实来源，生成 repo XML 清单，并提供两条消费路径：
+
+- **repos 表七列口径（F-103）**：`name | path | branch | platform | groups | linkfiles | description`。`groups` 双轨制：自有仓（OWNER 前缀）= `public/private`（由 CI 周期任务按 GitHub API 维护），外部仓 = topic 值；`path = <groups>/<仓名去 .git>`；image/topic/groups_manual/仓库属性/标签分类/purpose/note 列已退役（topic 并入 groups、三知识列合并进 description）；动态统计 sheet 的分布公式与图表挂 `groups` 列。
 
 1. **标准 repo 路径**（联网）：`repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/<owner>.xml && repo sync -j30`。
 2. **镜像池路径**（离线/受限网络）：仓库组打包为 ghcr 加密容器镜像池，curl 一个脚本即可交互选组、批量还原为本地裸仓池并一键检出。
@@ -100,6 +102,90 @@ python3 tools/build/pool_build.py --group <g>                    # fetch→build
 - `docs/90-archive/` 冻结历史文档（含旧 GUIDE，带三处版本一致性门禁）；任务书在 `docs/10-task/`，操作日志在 `docs/40-log/`。
 - 行为验收：`cd tests && python3 -m unittest test_bdd_features`（259 场景）；静态门禁见 `.github/workflows/checks.yml`。
 
+## 7. Docker v3 链路（F-100，分支 refactor/docker-v3）
+
+与旧桶链（§3/§4/§5）**过渡期并存**：旧链仍走 ghcr 桶镜像 + installer；v3 把「裸仓镜像 + 工具」整体封进 Docker 镜像，消费侧只需 docker。原理与命令详解见 `docs/60-reference/REF-20261214-002-*-docker-v3*.md`。
+
+```bash
+# 私钥（一次；公钥需配成 GitHub Secrets 的 POOL_MIRROR_AGE_PUB）
+age-keygen -o .secrets/pool-mirror.key && chmod 600 .secrets/pool-mirror.key
+age-keygen -y .secrets/pool-mirror.key > .secrets/pool-mirror.pub
+
+# 维护侧：base 镜像（哈希一致自动 SKIP）→ 按组打包加密镜像
+bash tools/ci/build-base.sh                     # → manifests:base-<YYYYMMDDHHmm> + 浮标 base
+bash tools/docker/pool-pack.sh demo-plain --push   # → manifests:demo-plain-<分钟>；digest 记 pool-digests.txt；同类型保留最新 3 tag
+bash tools/docker/pool-tag-cleanup.sh demo-plain           # 清理旧版本 tag（默认 dry-run；保留浮标+最新1个时间戳）
+bash tools/docker/pool-tag-cleanup.sh demo-plain --apply   # 真删
+
+# 消费侧：解包落位 → 生成检出器 → 离线检出（可 save/load 全离线）
+bash tools/consume/pool-unpack.sh demo-plain /path/mirror -k .secrets/pool-mirror.key   # 有新版 tty 询问 [Y/n]，--yes 自动更新
+bash tools/docker/gen-checkout.sh -m file://<fixture或manifests.git> -g demo-plain --reference /path/mirror -o work
+bash work/checkout.sh                              # repo init+sync（--reference 吃本地对象）→ 自动切分支 → 幂等
+```
+
+- 产物核对：`pool-digests.txt`（仓根，`<类型>\t<tag>\tdigest\t日期`）；落位统计/检出统计逐行可见（[本地对象]/[网络回退]）。
+- 密钥只放 `.secrets/`（已 gitignore）；镜像整包 age 加密，私钥错误在 unpack 阶段明确报 `UNPACK_FAIL`。
+
+### 7.1 demo 一键（v3.6 最终形态：一键命令 + 版本自检 + 6 步输出 + 断点重跑）
+
+> ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 demo-plain / demo-enc 测试链路**（v3.6 起由 GitHub Secret `POOL_MIRROR_AGE_KEY` 构建期注入，不再随机生成）；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
+
+**一键命令**（复制即用；宿主机只需 docker，无需自备密钥，产物落当前目录）：
+
+```bash
+docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UID_GID="$(id -u):$(id -g)" ghcr.io/zeek-zhao/manifests:test demo
+```
+
+**6 步输出**：入口严格按编号执行并逐段打印详情与耗时，失败即停——
+
+| 步骤 | 内容 |
+|---|---|
+| [0/6] 版本自检 | 本地 `/opt/build-stamp` 对比 ghcr 最新 `test-<stamp>`：本地旧则拒绝并提示 `docker pull …:test 后重跑`；ghcr 查询失败降级为警告继续；`-e DEMO_SKIP_VERSION_CHECK=1` 可跳过 |
+| [1/6] 拉镜像 | 浮标优先 + 时间戳回退（见下），本地已有同 tag 跳过 pull |
+| [2/6] 取包 | `docker create`+`docker cp` 取出加密整包，打印体积与 sha256 |
+| [3/6] 解密 | `age -d -i /opt/keys/pool-mirror.key`，打印裸仓清单；时间戳包解密失败自动回退浮标重试一次 |
+| [4/6] 落位 | 解包到 `/pd/plain-mirror`（已存在则增量 fetch，只增不减） |
+| [5/6] 检出 | repo init（镜像内 fixture，离线）+ sync + 自动切 main，逐仓标注 [本地对象]/[网络回退] |
+| [6/6] 验证 | 逐仓 `git pull --ff-only` 幂等 + symbolic-ref=refs/heads/main 断言，末尾【DEMO PASS】汇总 |
+
+**回滚方法**：若新镜像有问题，把上一个时间戳 tag 回滚为浮标即可（一条命令，推完即生效）：
+
+```bash
+docker tag ghcr.io/zeek-zhao/manifests:test-<上一个stamp> ghcr.io/zeek-zhao/manifests:test \
+  && docker push ghcr.io/zeek-zhao/manifests:test
+```
+
+**断点重跑（DEMO_FROM_STEP）**：某步失败时中止并保留已完成产物，提示 `DEMO_FROM_STEP=<n>`；在命令上追加 `-e DEMO_FROM_STEP=<n>`（如 `DEMO_FROM_STEP=4`）即从该步继续，前序步骤全部跳过。
+
+**私钥同路径覆盖规则**：脚本统一读容器内固定路径 `/opt/keys/pool-mirror.key`——内置 demo 私钥（仅测试）或 `-v` 挂载覆盖，脚本零分支差异。真实组把线下私钥挂到同一路径即可：
+
+```bash
+docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+  -v ~/.pool/pool-mirror.key:/opt/keys/pool-mirror.key:ro \
+  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=<真实组> ghcr.io/zeek-zhao/manifests:test demo
+```
+
+**产物属主**：容器默认 root 落盘；务必带 `-e UID_GID="$(id -u):$(id -g)"`，入口在落位/检出/验证各步收尾 `chown -R` 回当前用户，`/pd/plain-mirror` 与 `/pd/work` 属主=宿主当前用户（未设置时提示 root 风险并按 0:0 落盘）。
+
+**demo 产物说明**：检出工作区 `work/.repo` 引用本地镜像用**相对路径**（alternates 相对化，v3.6.2）——整目录 `work/` 拷到宿主后，只要相对结构不变（`work/.repo` 与 `plain-mirror` 同父目录），git 可直接用（pull/log 均正常）；验证完成后 demo 产物可手动删除（`rm -rf pool-demo`）。
+
+**加密组一键测试（demo-enc，v3.6.3）**：带 `-e DEMO_GROUP=demo-enc` 即切换到加密组，落位 `enc-mirror`，解密走镜像内置 demo 私钥（无需自备密钥），其余命令形态与 demo-plain 完全一致：
+
+```bash
+docker pull ghcr.io/zeek-zhao/manifests:test
+docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=demo-enc ghcr.io/zeek-zhao/manifests:test demo
+```
+
+断言集与 demo-plain 完全相同（形态一致口径：6 步输出、本地命中统计、alternates 相对化、git pull 幂等、落位仓 `git fsck --full`+`rev-parse HEAD`+`log -1` 完整性三连、产物属主）；产物验证完可手动删除。
+
+完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥，含 v3.5 静态断言、demo 一键真跑与产物属主断言）：`bash tools/docker/run-tests.sh`。
+
+> tag 选择：**浮标优先**——先探测 `:demo-plain` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `demo-plain-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。所有 `test-`/`demo-*-` 时间戳 stamp **一律 UTC**（本地与 CI 同口径，字符串比较才可靠）。
+
+
+
 ## 6. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）
 
 落位根不是一次性产物：`tools/consume/mirror-sync.sh` 提供日常增量同步与镜像层校验（kit 内随包分发）：
@@ -150,6 +236,14 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 - **工具包强制更新与离线复用**（F-99j）：安装器新增 `--force`（无条件重拉 `:kit`，绕过 digest 比对——南大等拉透代理探测失败静默复用旧工具包时用它）与 `--offline`（跳过远端 digest 探测、GHCR 访问与清单镜像 fetch，直接复用本地工具包与已落位镜像/裸仓；两者互斥）。远端 digest 探测失败不再静默：会打印「无法比对远端 digest…本次沿用本地 kit…要强制更新请 --force 或改 ghcr.io 直连」。工具包更新落盘后自动 exec 重启进新版安装器（原参数剔除 --force，防死循环）。
 - **桶缓存**（F-99m）：落位/镜像同步会在 `<落位根>/.bucket-cache/<桶>/` 按仓 tar 的 sha256 缓存已下载的仓包——同镜像 digest 重跑安装器/mirror-sync 时命中缓存，大层零网络下载（仅重验清单小请求）。该目录**不会被工具自动清理**，磁盘紧张时手动 `rm -rf <落位根>/.bucket-cache` 即可（下次重跑重新生成）。installer 落位完成后的 plan 会显示当前缓存个数与体积。
 - **检出对象本地命中**（F-99n）：checkout.sh 在 repo init 后按清单逐仓直写 `.repo/project-objects/<owner>/<name>.git.git/objects/info/alternates → <mirror>/<owner>/<name>.git/objects`（repo 的 --reference 在本落位布局下不落盘该文件，F-99k 真机实证），并预置协商 refs——**重跑 repo sync 每仓网络从 ~29MB 降到 MB 级**：sync 的网络构成 = 引用协商必联（refs 广告/钉 revision 比对，小流量）+ 对象包下载（修复后仅钉 revision 变化的仓需要）。**自查**：`cat .repo/project-objects/*/*.git.git/objects/info/alternates`（有内容且指向落位根=本地对象生效）；检出完成后脚本输出【检出统计】逐仓标注 [本地对象]/[网络回退]。镜像缺仓自动跳过走网络回退。
+- **alternates 相对路径化**（F-101）：上述 alternates 行写为**相对路径**（相对 alternates 文件所在目录解析）——工作区 `.repo` 引用本地 mirror 用相对路径，**mirror 与工作区相对位置不变即可用（两者整目录一起搬家也成立）**，不受宿主路径环境变化影响；旧的绝对路径行仍被统计块兼容识别。镜像根单独移动后重跑 `checkout.sh` 重新检出即可恢复本地命中。
+- **mirror-sync 定位声明**（F-102）：`mirror-sync.sh` 手动触发是镜像同步的**唯一正式入口**（还原/检出前按需刷新）；安装器只做「7 天未同步提醒」（读 `<mirror根>/pool-sync-report.txt` 的 mtime，超过 7 天打印一行建议 `bash <mirror根>/mirror-sync.sh --repos-only`），**绝不代跑**；报告不存在（首次落位）不提醒。两轮验收命令示例（WSL，路径按实际落位根替换）：
+
+  ```bash
+  bash <mirror根>/mirror-sync.sh --repos-only   # 第 1 轮
+  bash <mirror根>/mirror-sync.sh --repos-only   # 第 2 轮（幂等：OK/SKIP 计数应与第 1 轮一致，无 FAIL）
+  grep -cE '^(OK|SKIP|FAIL)' <mirror根>/pool-sync-report.txt
+  ```
 - **FAQ：提示/话术还是旧文案**（F-99j）：说明本地工具包是旧版而探测链路失效。处理：`bash pool-installer.sh --force` 重取一次工具包（更新后自动重启进新版）；网络完全不可用时下次用 `--offline` 直接复用本地落位。
 - **永不删清单**（F-99j 明示）：安装器/同步链路任何路径都不删除清单产物——落位裸仓、`:kit` 工具包镜像、`manifests.git` 种子；清理仅限人工（列表类临时文件在 `pool-tools/.trash/`）。
 - **话术优先封装脚本**（F-99h）：更新镜像 = `bash <mirror根>/mirror-sync.sh`；检出/更新工作区 = `bash <mirror根>/checkout.sh <工作区>`（自动切分支）；代理 = `bash <kit>/github-proxy-config.sh set`；裸 git/repo 命令仅作附录。
@@ -174,6 +268,14 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.1 | 2026-12-12 | F-99：新增 §6 mirror 增量同步与 GIT_URL_PREFIX/GHCR_BASE 前缀开关 |
 | v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
 | v1.3 | 2026-12-13 | F-99c：§6.1 落位裸仓自带 origin（真源 URL，gitee 双源仓取 gitee）+ 存量补写说明 |
+| v1.13 | 2026-12-15 | F-100：新增 §7 Docker v3 链路（base/pack/unpack/checkout 命令链、age 密钥、与旧桶链并存说明） |
+| v1.14 | 2026-12-15 | F-100 v3.5：§7.1 改 demo 一键最终形态（单条 docker run 命令、6 步输出表、DEMO_FROM_STEP 断点、私钥同路径覆盖规则、UID_GID 属主说明） |
+| v1.15 | 2026-12-15 | F-100 v3.5 T6：§7.1 tag 选择改浮标优先（时间戳仅回退 + 解密失败自动回退浮标重试） |
+| v1.16 | 2026-12-16 | F-100 v3.6：§7.1 新增 [0/6] 版本自检（build-stamp vs ghcr 最新 test tag、pull 提示、DEMO_SKIP_VERSION_CHECK）+ 浮标回滚方法；密钥改 Secret POOL_MIRROR_AGE_KEY 注入；清理策略改浮标+最新 1 个时间戳 |
+| v1.17 | 2026-12-16 | F-100 v3.6.1：§7.1 注明 stamp 一律 UTC（本地 CST vs CI UTC 字符串比较错位致 CI 误判旧镜像）；run-tests 新增版本自检两分支断言（伪旧 stamp 拦截 exit10 / 真实 UTC stamp 放行）；清理脚本保护挂浮标的 version 不删 |
+| v1.18 | 2026-12-16 | F-101：§6.1 alternates 相对路径化说明（相对 alternates 所在目录解析，镜像+工作区整目录搬家仍有效；旧绝对行统计兼容；镜像根单独移动后重跑 checkout.sh） |
+| v1.19 | 2026-12-16 | F-102：§6.1 mirror-sync 定位声明（手动触发=唯一正式同步入口；安装器仅 7 天未同步提醒不代跑）+ WSL 两轮幂等验收命令示例 |
+| v1.19 | 2026-12-16 | F-100 v3.6.2/3：§7.1 demo 产物 alternates 相对路径化说明（拷回宿主同结构可直接 git 用，验证完可手动删）+「加密组一键测试」（DEMO_GROUP=demo-enc）+ 落位仓完整性三连固化（fsck/rev-parse/log）
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
@@ -183,3 +285,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.10 | 2026-12-14 | F-99m：§6.1 桶缓存（.bucket-cache 按 sha256 缓存仓包，同 digest 重跑零大层下载、不自动清理、手动 rm -rf 说明）；下载透明化（DL_START/DL_DONE/进度心跳）；kit 更新交互 [Y/n]（默认 Y）与 --yes 非交互 |
 | v1.11 | 2026-12-14 | F-99n：§6.1 检出对象本地命中——checkout.sh 直写 project-objects alternates（--reference 不落盘的修复）+ 协商 refs 预置（重跑 sync ~29MB/仓→MB 级）+【检出统计】逐仓 [本地对象]/[网络回退] 与 alternates 自查命令；附录裸命令改 file:// 本地镜像为主、github 真仓回退 |
 | v1.12 | 2026-12-14 | F-99p：新增交叉引用 REF-20261214-001（桶镜像还原与落位使用全解：registry v2 原理/http_blob 日志/桶缓存/离线复用/FAQ，交接向）；本手册仍为操作唯一入口 |
+| v1.20 | 2026-12-16 | F-103：§1 数据源章节增补 repos 表七列口径（groups 双轨制/path=groups/<repo>/退役列清单/动态统计挂 groups） |

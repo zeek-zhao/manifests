@@ -1,2216 +1,1130 @@
 {
-  "source_digest": "sha256:f284ccbd5da95652a0e3d4ad8072c4031dececfd19c22883d70f400140011e41",
-  "generated_at": "2026-12-10T10:03:40Z",
+  "source_digest": "sha256:6556ce7f11910afb21db6b1c9219998dc6000d097c80f3e58b159549be849cc4",
+  "generated_at": "2026-12-16T09:53:08Z",
   "repositories": [
     {
-      "name": "weidongshan/esp32_100ask_project.git",
-      "path": "esp/esp32_100ask_project",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "embedded",
-      "groups": [
-        "embedded"
-      ],
-      "linkfiles": [],
-      "description": "百问网 ESP32 教程配套项目码；教程例程与工程模板；esp 组教程线；与 AngelLiang/ESP8266-Demos 对照（ESP 双平台）",
-      "purpose": "ESP32 嵌入式学习配套",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "embedded"
-    },
-    {
       "name": "100askTeam/100ask_imx6ull_NoosProgramProject.git",
-      "path": "linux/driver/imx6ull_NoosProgramProject",
+      "path": "100askTeam/100ask_imx6ull_NoosProgramProject",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
+      "groups": "100askTeam",
       "linkfiles": [],
-      "description": "百问网 IMX6ULL 裸机（无 OS）程序集；各外设裸机例程；linux/driver 组；配套 embed_linux_tutorial 教程线",
-      "purpose": "IMX6ULL 裸机驱动学习",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "linux"
+      "description": "百问网 IMX6ULL 裸机（无 OS）程序集；各外设裸机例程；linux/driver 组；配套 embed_linux_tutorial 教程线；IMX6ULL 裸机驱动学习"
     },
     {
       "name": "Embedfire/embed_linux_tutorial.git",
-      "path": "linux/driver/embed_linux_tutorial",
+      "path": "linux/embed_linux_tutorial",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
+      "groups": "linux",
       "linkfiles": [],
-      "description": "野火《嵌入式Linux驱动开发指南》配套示例代码；各章驱动示例；与 imx6ull_NoosProgramProject、stm32mp157-m4 构成教程线；linux-driver 的理论支撑",
-      "purpose": "嵌入式 Linux 驱动系统学习",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "linux"
+      "description": "野火《嵌入式Linux驱动开发指南》配套示例代码；各章驱动示例；与 imx6ull_NoosProgramProject、stm32mp157-m4 构成教程线；linux-driver 的理论支撑；嵌入式 Linux 驱动系统学习"
     },
     {
       "name": "100askTeam/STM32MP157-M4_Examples.git",
-      "path": "linux/driver/stm32mp157-m4",
+      "path": "100askTeam/STM32MP157-M4_Examples",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
+      "groups": "100askTeam",
       "linkfiles": [],
-      "description": "百问网 STM32MP157 Cortex-M4 裸机例程；M4 裸机外设例程；STM32MP157 双核体系（Linux 侧构建见 Buildroot 教程）",
-      "purpose": "MP157 M4 核开发学习",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "linux"
-    },
-    {
-      "name": "xiebaoyou/linux-2.6.12.git",
-      "path": "linux/kernel/linux-2.6.12",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "Linux 2.6.12 内核源码（学习用经典版本）；完整内核树；kernel 学习线；与 linux0.11_note 衔接（0.11→2.6）",
-      "purpose": "内核源码阅读（经典版本）",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "linux"
-    },
-    {
-      "name": "weidongshan/Buildroot.git",
-      "path": "linux/uboot/Buildroot",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "百问网定制 Buildroot；board/config 定制；IMX6ULL/MP157 教程体系；与自研 poky/yp-distro 构建思路对照",
-      "purpose": "嵌入式 rootfs/镜像构建学习",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "",
-      "image": "linux"
+      "description": "百问网 STM32MP157 Cortex-M4 裸机例程；M4 裸机外设例程；STM32MP157 双核体系（Linux 侧构建见 Buildroot 教程）；MP157 M4 核开发学习"
     },
     {
       "name": "100askTeam/lv_100ask_modules.git",
-      "path": "linux/lv_100ask_modules",
+      "path": "100askTeam/lv_100ask_modules",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
+      "groups": "100askTeam",
       "linkfiles": [],
-      "description": "百问网 LVGL 组件模块集；可复用 LVGL 控件/页面模块；与 DBoS-Desktop 同作者生态（嵌入式 GUI）",
-      "purpose": "LVGL UI 模块复用",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "linux"
+      "description": "百问网 LVGL 组件模块集；可复用 LVGL 控件/页面模块；与 DBoS-Desktop 同作者生态（嵌入式 GUI）；LVGL UI 模块复用"
     },
     {
       "name": "kuangyufei/kernel_liteos_a_note.git",
-      "path": "openharmony/kernel_liteos_a_note",
+      "path": "linux/kernel_liteos_a_note",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "openharmony",
-      "groups": [
-        "openharmony"
-      ],
+      "groups": "linux",
       "linkfiles": [],
-      "description": "OpenHarmony LiteOS-A 内核注解（鸿蒙内核源码分析）；注解源码+分析文章；openharmony 组；与 openharmony-oer 教育资源互补",
-      "purpose": "鸿蒙轻内核源码学习",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "openharmony"
-    },
-    {
-      "name": "openatom-university/openharmony-oer.git",
-      "path": "openharmony/openharmony-oer",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "openharmony",
-      "groups": [
-        "openharmony"
-      ],
-      "linkfiles": [],
-      "description": "开放原子 OpenHarmony 开源教育轨资源；课程/实验资料；与 kernel_liteos_a_note 源码注解互补",
-      "purpose": "OpenHarmony 系统化学习",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "openharmony"
-    },
-    {
-      "name": "weidongshan/qemu.git",
-      "path": "qemu/qemu",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "other"
-      ],
-      "linkfiles": [],
-      "description": "百问网 QEMU 仿真环境工程；qemu 镜像与启动脚本；IMX6ULL 教程线（配合裸机/驱动仓库使用）",
-      "purpose": "无板卡仿真学习 IMX6ULL",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "other"
-    },
-    {
-      "name": "cocowts/DBoS-Desktop.git",
-      "path": "qt/DBoS-Desktop",
-      "branch": "master",
-      "platform": "github",
-      "仓库属性": "public",
-      "topic": "qt",
-      "groups": [
-        "qt"
-      ],
-      "linkfiles": [],
-      "description": "百问网基于 LVGL 的嵌入式桌面（DBoS）；桌面应用与主题；依赖 lv_100ask_modules；与 qt 组桌面 GUI 双路线对照",
-      "purpose": "嵌入式 GUI 桌面方案学习",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "qt"
+      "description": "OpenHarmony LiteOS-A 内核注解（鸿蒙内核源码分析）；注解源码+分析文章；openharmony 组；与 openharmony-oer 教育资源互补；鸿蒙轻内核源码学习"
     },
     {
       "name": "feiyangqingyun/QWidgetDemo.git",
-      "path": "qt/QWidgetDemo",
+      "path": "QT/QWidgetDemo",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "qt",
-      "groups": [
-        "qt"
-      ],
+      "groups": "QT",
       "linkfiles": [],
-      "description": "刘典武（QtCoder）QWidget 控件示例大全；大量控件 demo（仪表盘/自定义控件等）；qt-learn-code 的进阶参考；qtkaifajingyan 为其经验文字版",
-      "purpose": "Qt Widgets 控件效果速查与学习",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "qt"
+      "description": "刘典武（QtCoder）QWidget 控件示例大全；大量控件 demo（仪表盘/自定义控件等）；qt-learn-code 的进阶参考；qtkaifajingyan 为其经验文字版；Qt Widgets 控件效果速查与学习"
     },
     {
       "name": "feiyangqingyun/qtkaifajingyan.git",
-      "path": "qt/qtkaifajingyan",
+      "path": "QT/qtkaifajingyan",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "qt",
-      "groups": [
-        "qt"
-      ],
+      "groups": "QT",
       "linkfiles": [],
-      "description": "Qt 开发经验汇总（Qter 社区）；经验条目文档；配套 QWidgetDemo 实践",
-      "purpose": "Qt 踩坑经验检索",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "qt"
+      "description": "Qt 开发经验汇总（Qter 社区）；经验条目文档；配套 QWidgetDemo 实践；Qt 踩坑经验检索"
     },
     {
       "name": "100askTeam/awesome-raspberrypipico.git",
-      "path": "raspberrypi/awesome-raspberrypipico",
+      "path": "100askTeam/awesome-raspberrypipico",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "embedded",
-      "groups": [
-        "embedded"
-      ],
+      "groups": "100askTeam",
       "linkfiles": [],
-      "description": "树莓派 Pico（RP2040）资料汇总；教程/项目链接清单；与 pico-micropython 配套",
-      "purpose": "Pico 生态入口导航",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "embedded"
-    },
-    {
-      "name": "weidongshan/pico-micropython.git",
-      "path": "raspberrypi/pico-micropython",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "embedded",
-      "groups": [
-        "embedded"
-      ],
-      "linkfiles": [],
-      "description": "树莓派 Pico MicroPython 固件与示例；固件/示例；awesome 列表配套；Python 学习与嵌入式交叉点",
-      "purpose": "Pico MicroPython 开发",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "embedded"
+      "description": "树莓派 Pico（RP2040）资料汇总；教程/项目链接清单；与 pico-micropython 配套；Pico 生态入口导航"
     },
     {
       "name": "ApolloAuto/apollo.git",
-      "path": "robot/apollo",
+      "path": "apollo/apollo",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-auto",
-      "groups": [
-        "robot-auto"
-      ],
+      "groups": "apollo",
       "linkfiles": [],
-      "description": "百度 Apollo 自动驾驶开放平台；感知/规划/控制完整代码；robot 组自动驾驶线（autoware 对照）；仓库体积大，建议稀疏检出",
-      "purpose": "自动驾驶全栈平台学习/研究",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-auto"
+      "description": "百度 Apollo 自动驾驶开放平台；感知/规划/控制完整代码；robot 组自动驾驶线（autoware 对照）；仓库体积大，建议稀疏检出；自动驾驶全栈平台学习/研究"
     },
     {
       "name": "zhengqingya/docker-compose.git",
       "path": "tools/docker-compose",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "tools",
-      "groups": [
-        "tools"
-      ],
+      "groups": "tools",
       "linkfiles": [],
-      "description": "常用服务 docker-compose 编排合集（zhengqingya）；中间件与工具栈 compose 文件；tools 组；jenkins/nas-server 等自托管部署参考",
-      "purpose": "开发/测试环境一键起",
-      "标签分类": "DevOps与CI/CD",
-      "note": "",
-      "image": "tools"
+      "description": "常用服务 docker-compose 编排合集（zhengqingya）；中间件与工具栈 compose 文件；tools 组；jenkins/nas-server 等自托管部署参考；开发/测试环境一键起"
     },
     {
       "name": "chenxuan520/vim-fast.git",
-      "path": "tools/vim/vim-fast",
+      "path": "tools/vim-fast",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "tools",
-      "groups": [
-        "tools"
-      ],
+      "groups": "tools",
       "linkfiles": [],
-      "description": "开箱即用 Vim 配置（mirrorvim）；插件化配置；tools/vim 组（与 PowerVim、vim-galore-zh_cn 对照）",
-      "purpose": "快速获得现代 Vim 体验",
-      "标签分类": "元工具与工程流程",
-      "note": "",
-      "image": "tools"
+      "description": "开箱即用 Vim 配置（mirrorvim）；插件化配置；tools/vim 组（与 PowerVim、vim-galore-zh_cn 对照）；快速获得现代 Vim 体验"
     },
     {
       "name": "Junvary/gin-quasar-admin.git",
-      "path": "vue/gin-quasar-admin",
+      "path": "UI/gin-quasar-admin",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
+      "groups": "UI",
       "linkfiles": [],
-      "description": "Gin-Quasar Admin 全栈后台框架（上游）；RBAC/代码生成等；fron-backframe 的二开上游",
-      "purpose": "Go+Vue 后台管理框架基座",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
+      "description": "Gin-Quasar Admin 全栈后台框架（上游）；RBAC/代码生成等；fron-backframe 的二开上游；Go+Vue 后台管理框架基座"
     },
     {
       "name": "crudapi/crudapi-admin-web.git",
-      "path": "vue/crudapi-admin-web",
+      "path": "UI/crudapi-admin-web",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
+      "groups": "UI",
       "linkfiles": [],
-      "description": "CrudApi 零代码后台管理前端；Vue3 管理端；vue 组；与 gin-quasar-admin 同为管理后台路线",
-      "purpose": "CRUD 零代码管理界面",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
+      "description": "CrudApi 零代码后台管理前端；Vue3 管理端；vue 组；与 gin-quasar-admin 同为管理后台路线；CRUD 零代码管理界面"
     },
     {
       "name": "pengxiaotian/datav-vue.git",
-      "path": "vue/datav-vue",
+      "path": "UI/datav-vue",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
+      "groups": "UI",
       "linkfiles": [],
-      "description": "DataV 数据大屏 Vue3 版；大屏组件集；vue 组；与 vue-big-screen-plugin 同为大屏方案",
-      "purpose": "数据可视化大屏开发",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
+      "description": "DataV 数据大屏 Vue3 版；大屏组件集；vue 组；与 vue-big-screen-plugin 同为大屏方案；数据可视化大屏开发"
     },
     {
       "name": "vform666/variant-form.git",
-      "path": "vue/variant-form",
+      "path": "UI/variant-form",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
+      "groups": "UI",
       "linkfiles": [],
-      "description": "Variant Form Vue3 低代码表单；表单设计器源码；vue 组低代码线（as-editor 对照）",
-      "purpose": "拖拽生成表单",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
-    },
-    {
-      "name": "MTrun/vue-big-screen-plugin.git",
-      "path": "vue/vue-big-screen-plugin",
-      "branch": "master",
-      "platform": "gitee",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
-      "linkfiles": [],
-      "description": "大屏自适应缩放插件（scale-box）；Vue 插件；datav-vue 大屏配套",
-      "purpose": "大屏分辨率适配",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
+      "description": "Variant Form Vue3 低代码表单；表单设计器源码；vue 组低代码线（as-editor 对照）；拖拽生成表单"
     },
     {
       "name": "x-extends/vxe-table.git",
-      "path": "vue/vxe-table",
+      "path": "UI/vxe-table",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
+      "groups": "UI",
       "linkfiles": [],
-      "description": "Vue PC 端表格组件 vxe-table；表格组件库；vue 组企业表格基座（fron-backframe/FlexDev-Ent 可参考）",
-      "purpose": "企业级表格（虚拟滚动/编辑）",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
+      "description": "Vue PC 端表格组件 vxe-table；表格组件库；vue 组企业表格基座（fron-backframe/FlexDev-Ent 可参考）；企业级表格（虚拟滚动/编辑）"
     },
     {
       "name": "AngelLiang/ESP8266-Demos.git",
-      "path": "esp/ESP8266-Demos",
+      "path": "linux/ESP8266-Demos",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "embedded",
-      "groups": [
-        "embedded"
-      ],
+      "groups": "linux",
       "linkfiles": [],
-      "description": "ESP8266 SDK 示例集（AngelLiang）；WiFi/SDK demo；esp 组；与 gitee esp32 教程对照",
-      "purpose": "ESP8266 入门示例",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "embedded"
+      "description": "ESP8266 SDK 示例集（AngelLiang）；WiFi/SDK demo；esp 组；与 gitee esp32 教程对照；ESP8266 入门示例"
     },
     {
       "name": "sunym1993/flash-linux0.11-talk.git",
-      "path": "linux/kernel/flash-linux0.11-talk",
+      "path": "linux/flash-linux0.11-talk",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
+      "groups": "linux",
       "linkfiles": [],
-      "description": "《Linux 内核 0.11 源码趣谈》配套（闪客）；文章与图示代码；与 linux0.11_note（gitee）同主题；kernel 学习线",
-      "purpose": "内核 0.11 图解式学习",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "linux"
+      "description": "《Linux 内核 0.11 源码趣谈》配套（闪客）；文章与图示代码；与 linux0.11_note（gitee）同主题；kernel 学习线；内核 0.11 图解式学习"
     },
     {
       "name": "armink/EasyLogger.git",
       "path": "log/EasyLogger",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "log",
       "linkfiles": [],
-      "description": "EasyLogger 轻量级 C 日志库（armink）；核心库+flash/文件插件；log 组 C 嵌入式线；与 spdlog（C++ 线）对照",
-      "purpose": "嵌入式日志方案",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "log"
+      "description": "EasyLogger 轻量级 C 日志库（armink）；核心库+flash/文件插件；log 组 C 嵌入式线；与 spdlog（C++ 线）对照；嵌入式日志方案"
     },
     {
       "name": "abumq/easyloggingpp.git",
       "path": "log/easyloggingpp",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "log",
       "linkfiles": [],
-      "description": "easylogging++ 单头 C++ 日志库；单头文件库；log 组 C++ 线（spdlog 竞品）",
-      "purpose": "C++ 轻量日志",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "log"
+      "description": "easylogging++ 单头 C++ 日志库；单头文件库；log 组 C++ 线（spdlog 竞品）；C++ 轻量日志"
     },
     {
       "name": "gabime/spdlog.git",
       "path": "log/spdlog",
       "branch": "v2.x",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "log",
       "linkfiles": [],
-      "description": "spdlog 高性能 C++ 日志库（事实标准之一）；header-only+fmt 集成；spdlog_demo 的依赖库；easyloggingpp 对照",
-      "purpose": "C++ 项目日志基座",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "log"
+      "description": "spdlog 高性能 C++ 日志库（事实标准之一）；header-only+fmt 集成；spdlog_demo 的依赖库；easyloggingpp 对照；C++ 项目日志基座"
     },
     {
       "name": "Fibird/spdlog_demo.git",
       "path": "log/spdlog_demo",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "log",
       "linkfiles": [],
-      "description": "spdlog 用法示例（Fibird）；示例代码；依赖 spdlog",
-      "purpose": "spdlog 上手练习",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "log"
+      "description": "spdlog 用法示例（Fibird）；示例代码；依赖 spdlog；spdlog 上手练习"
     },
     {
       "name": "facontidavide/PlotJuggler.git",
-      "path": "log/PlotJuggler",
+      "path": "Robotics/PlotJuggler",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "PlotJuggler 时序数据可视化工具；Qt 桌面应用+插件体系；log 组可视化；与 rqt_plot/ROS 生态互补（重型绘图）",
-      "purpose": "机器人/车辆调试绘图",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "log"
+      "description": "PlotJuggler 时序数据可视化工具；Qt 桌面应用+插件体系；log 组可视化；与 rqt_plot/ROS 生态互补（重型绘图）；机器人/车辆调试绘图"
     },
     {
       "name": "ros-visualization/rqt_plot.git",
-      "path": "log/rqt_plot",
+      "path": "Robotics/rqt_plot",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "ROS rqt 绘图插件；rqt 插件；ROS 生态；轻量曲线用 rqt_plot，重型分析用 PlotJuggler",
-      "purpose": "ROS 话题实时曲线",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "log"
+      "description": "ROS rqt 绘图插件；rqt 插件；ROS 生态；轻量曲线用 rqt_plot，重型分析用 PlotJuggler；ROS 话题实时曲线"
     },
     {
       "name": "ros/rosconsole.git",
-      "path": "log/rosconsole",
+      "path": "Robotics/rosconsole",
       "branch": "noetic-devel",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "log",
-      "groups": [
-        "log"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "ROS1 日志子系统 rosconsole；日志库与配置；ROS 核心组件；输出可视化可接 rqt_plot",
-      "purpose": "ROS 日志基础设施",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "log"
+      "description": "ROS1 日志子系统 rosconsole；日志库与配置；ROS 核心组件；输出可视化可接 rqt_plot；ROS 日志基础设施"
     },
     {
       "name": "huchunxu/ros_21_tutorials.git",
-      "path": "robot/ros_21_tutorials",
+      "path": "Robotics/ros_21_tutorials",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "public"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "古月《ROS 入门 21 讲》配套代码；21 讲示例；ros 学习路线第 1 环→ros_exploring 进阶；本仓 ros/ 为实践",
-      "purpose": "ROS1 系统入门",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "古月《ROS 入门 21 讲》配套代码；21 讲示例；ros 学习路线第 1 环→ros_exploring 进阶；本仓 ros/ 为实践；ROS1 系统入门"
     },
     {
       "name": "huchunxu/ros_exploring.git",
-      "path": "robot/ros_exploring",
+      "path": "Robotics/ros_exploring",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "古月《ROS 机器人开发实践》配套代码；SLAM/导航/机械臂示例；ros_21_tutorials 进阶；配合 turtlebot3_simulations 仿真",
-      "purpose": "ROS 机器人功能包实战",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "古月《ROS 机器人开发实践》配套代码；SLAM/导航/机械臂示例；ros_21_tutorials 进阶；配合 turtlebot3_simulations 仿真；ROS 机器人功能包实战"
     },
     {
       "name": "ROBOTIS-GIT/DynamixelSDK.git",
-      "path": "robot/ROBOTIS-GIT/DynamixelSDK",
+      "path": "Robotics/DynamixelSDK",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "ROBOTIS Dynamixel 舵机官方 SDK；多语言 SDK；TurtleBot3 硬件体系；hls_lfcd_lds_driver 同厂商",
-      "purpose": "舵机控制开发",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "ROBOTIS Dynamixel 舵机官方 SDK；多语言 SDK；TurtleBot3 硬件体系；hls_lfcd_lds_driver 同厂商；舵机控制开发"
     },
     {
       "name": "ROBOTIS-GIT/hls_lfcd_lds_driver.git",
-      "path": "robot/ROBOTIS-GIT/hls_lfcd_lds_driver",
+      "path": "Robotics/hls_lfcd_lds_driver",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "ROBOTIS HLS 低成本 LDS 激光雷达驱动；ROS 驱动；TurtleBot3 组件（与 msgs/simulations 配套）",
-      "purpose": "TurtleBot3 雷达接入",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "ROBOTIS HLS 低成本 LDS 激光雷达驱动；ROS 驱动；TurtleBot3 组件（与 msgs/simulations 配套）；TurtleBot3 雷达接入"
     },
     {
       "name": "ROBOTIS-GIT/turtlebot3_msgs.git",
-      "path": "robot/ROBOTIS-GIT/turtlebot3_msgs",
+      "path": "Robotics/turtlebot3_msgs",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "TurtleBot3 消息定义；msg/srv 定义；TurtleBot3 三件套之一（SDK/雷达/simulations）",
-      "purpose": "TurtleBot3 通信接口",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "TurtleBot3 消息定义；msg/srv 定义；TurtleBot3 三件套之一（SDK/雷达/simulations）；TurtleBot3 通信接口"
     },
     {
       "name": "ROBOTIS-GIT/turtlebot3_simulations.git",
-      "path": "robot/ROBOTIS-GIT/turtlebot3_simulations",
+      "path": "Robotics/turtlebot3_simulations",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "TurtleBot3 Gazebo 仿真包；burger/waffle 仿真模型；配套 ros_exploring 教程；TurtleBot3 三件套",
-      "purpose": "无实机仿真学习",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "TurtleBot3 Gazebo 仿真包；burger/waffle 仿真模型；配套 ros_exploring 教程；TurtleBot3 三件套；无实机仿真学习"
     },
     {
       "name": "ros2/demos.git",
-      "path": "robot/ros2/demos",
+      "path": "Robotics/demos",
       "branch": "rolling",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "ROS2 官方演示包（demo_nodes 等）；cpp/py demo 节点；ROS2 入门（与 ros2/examples 并列）；ROS1→ROS2 迁移学习",
-      "purpose": "ROS2 核心概念演示",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "ROS2 官方演示包（demo_nodes 等）；cpp/py demo 节点；ROS2 入门（与 ros2/examples 并列）；ROS1→ROS2 迁移学习；ROS2 核心概念演示"
     },
     {
       "name": "ros2/examples.git",
-      "path": "robot/ros2/examples",
+      "path": "Robotics/examples",
       "branch": "rolling",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "ROS2 官方示例集；client libraries 示例；ros2/demos 补充；ROS2 学习线",
-      "purpose": "ROS2 各功能用法",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "ROS2 官方示例集；client libraries 示例；ros2/demos 补充；ROS2 学习线；ROS2 各功能用法"
     },
     {
       "name": "6-robot/wpr_simulation.git",
-      "path": "robot/6-robot/wpr_simulation",
+      "path": "Robotics/wpr_simulation",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "国内机器人课程仿真包（6-robot/wpr）；课堂仿真场景；6-robot 教程体系（wpb_home/wpb_cv 配套）",
-      "purpose": "ROS 课程仿真环境",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "国内机器人课程仿真包（6-robot/wpr）；课堂仿真场景；6-robot 教程体系（wpb_home/wpb_cv 配套）；ROS 课程仿真环境"
     },
     {
       "name": "6-robot/wpb_home.git",
-      "path": "robot/6-robot/wpb_home",
+      "path": "Robotics/wpb_home",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "轮式机器人 WPB-HOME 教程配套；导航/语音示例；wpr_simulation 环境配套",
-      "purpose": "家庭服务机器人学习",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "轮式机器人 WPB-HOME 教程配套；导航/语音示例；wpr_simulation 环境配套；家庭服务机器人学习"
     },
     {
       "name": "6-robot/wpb_cv.git",
-      "path": "robot/6-robot/wpb_cv",
+      "path": "Robotics/wpb_cv",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "WPB 机器视觉版教程配套；OpenCV 示例；wpb_home 系列视觉篇",
-      "purpose": "视觉应用学习",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "WPB 机器视觉版教程配套；OpenCV 示例；wpb_home 系列视觉篇；视觉应用学习"
     },
     {
       "name": "kkmd66/ZZX_RUN.git",
-      "path": "robot/ZZX_RUN",
+      "path": "Robotics/ZZX_RUN",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "robot-ros"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "机器人课程运行框架（据名称与分组推断，待核）；待核（仓库内容未知）；robot 组课程线",
-      "purpose": "课程配套运行程序（推断）",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-ros"
+      "description": "机器人课程运行框架（据名称与分组推断，待核）；待核（仓库内容未知）；robot 组课程线；课程配套运行程序（推断）"
     },
     {
       "name": "t-thanh/autoware2020-course.git",
-      "path": "robot/autoware2020-course",
+      "path": "Robotics/autoware2020-course",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-auto",
-      "groups": [
-        "robot-auto"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "Autoware 2020 课程练习（t-thanh）；课程练习代码；autoware 主仓的学习入口",
-      "purpose": "自动驾驶课程实操",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-auto"
+      "description": "Autoware 2020 课程练习（t-thanh）；课程练习代码；autoware 主仓的学习入口；自动驾驶课程实操"
     },
     {
       "name": "autowarefoundation/autoware.git",
-      "path": "robot/autoware",
+      "path": "Robotics/autoware",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-auto",
-      "groups": [
-        "robot-auto"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "Autoware.Universe 自动驾驶开源软件栈；完整 colcon 工作区；autoware2020-course 的主仓；apollo 对照线；体积大建议稀疏检出",
-      "purpose": "自动驾驶全栈（感知/规划/控制）",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-auto"
+      "description": "Autoware.Universe 自动驾驶开源软件栈；完整 colcon 工作区；autoware2020-course 的主仓；apollo 对照线；体积大建议稀疏检出；自动驾驶全栈（感知/规划/控制）"
     },
     {
       "name": "ChenJiahao031008/Autodrive_Toolchain.git",
-      "path": "robot/Autodrive_Toolchain",
+      "path": "Robotics/Autodrive_Toolchain",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-auto",
-      "groups": [
-        "robot-auto"
-      ],
+      "groups": "Robotics",
       "linkfiles": [],
-      "description": "自动驾驶工具链学习整理（规控/仿真笔记）；笔记+小工具；autoware/apollo 学习辅助",
-      "purpose": "自动驾驶工具链入门",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "robot-auto"
+      "description": "自动驾驶工具链学习整理（规控/仿真笔记）；笔记+小工具；autoware/apollo 学习辅助；自动驾驶工具链入门"
     },
     {
       "name": "youngyangyang04/PowerVim.git",
-      "path": "tools/vim/PowerVim",
+      "path": "tools/PowerVim",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "tools",
-      "groups": [
-        "tools"
-      ],
+      "groups": "tools",
       "linkfiles": [],
-      "description": "PowerVim 开箱即用 C++ Vim 配置（代码随想录作者）；.vimrc+插件；tools/vim 组（vim-fast/vim-galore-zh_cn 对照）",
-      "purpose": "快速 Vim IDE",
-      "标签分类": "元工具与工程流程",
-      "note": "",
-      "image": "tools"
+      "description": "PowerVim 开箱即用 C++ Vim 配置（代码随想录作者）；.vimrc+插件；tools/vim 组（vim-fast/vim-galore-zh_cn 对照）；快速 Vim IDE"
     },
     {
       "name": "dongwa/quasar-tutorial.git",
-      "path": "vue/quasar-tutorial",
+      "path": "UI/quasar-tutorial",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "vue",
-      "groups": [
-        "vue"
-      ],
+      "groups": "UI",
       "linkfiles": [],
-      "description": "Quasar 框架教程代码（dongwa）；教程示例；vue 组；fron-backframe 前端栈（Quasar）的学习前置",
-      "purpose": "Quasar(Vue) 框架学习",
-      "标签分类": "Web与前端",
-      "note": "",
-      "image": "vue"
+      "description": "Quasar 框架教程代码（dongwa）；教程示例；vue 组；fron-backframe 前端栈（Quasar）的学习前置；Quasar(Vue) 框架学习"
     },
     {
       "name": "firefly-linux/u-boot.git",
-      "path": "rk/u-boot",
+      "path": "firefly-linux/u-boot",
       "branch": "firefly",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-bsp",
-      "groups": [
-        "rk-bsp"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly RK 平台 U-Boot（板级定制）；Rockchip port；Firefly RK 三件套之一（kernel/buildroot/manifests）",
-      "purpose": "RK 系列 bootloader",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "rk-bsp"
+      "description": "Firefly RK 平台 U-Boot（板级定制）；Rockchip port；Firefly RK 三件套之一（kernel/buildroot/manifests）；RK 系列 bootloader"
     },
     {
       "name": "firefly-linux/docs-soc_internal.git",
-      "path": "rk/docs-soc_internal",
+      "path": "firefly-linux/docs-soc_internal",
       "branch": "firefly",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-docs",
-      "groups": [
-        "rk-docs"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly SoC 内部资料文档；内部文档；与 docs/firmware_doc 同体系",
-      "purpose": "SoC 内部机制参考",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "rk-docs"
+      "description": "Firefly SoC 内部资料文档；内部文档；与 docs/firmware_doc 同体系；SoC 内部机制参考"
     },
     {
       "name": "firefly-linux/buildroot.git",
-      "path": "rk/buildroot",
+      "path": "firefly-linux/buildroot",
       "branch": "firefly",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-bsp",
-      "groups": [
-        "rk-bsp"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly RK Buildroot；board/config；kernel/u-boot 配套",
-      "purpose": "RK rootfs 构建",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "",
-      "image": "rk-bsp"
+      "description": "Firefly RK Buildroot；board/config；kernel/u-boot 配套；RK rootfs 构建"
     },
     {
       "name": "firefly-linux/manifests.git",
-      "path": "rk/manifests",
+      "path": "firefly-linux/manifests",
       "branch": "master",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-bsp",
-      "groups": [
-        "rk-bsp"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly RK 多仓库 manifest（repo 清单）；default.xml 等清单；与本项目 manifests 工程同类（对照学习）；kernel/u-boot/buildroot 检出清单",
-      "purpose": "RK SDK 多仓检出入口",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "rk-bsp"
+      "description": "Firefly RK 多仓库 manifest（repo 清单）；default.xml 等清单；与本项目 manifests 工程同类（对照学习）；kernel/u-boot/buildroot 检出清单；RK SDK 多仓检出入口"
     },
     {
       "name": "firefly-linux/docs.git",
-      "path": "rk/docs",
+      "path": "firefly-linux/docs",
       "branch": "firefly",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-docs",
-      "groups": [
-        "rk-docs"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly 文档中心；wiki 文档；firmware_doc/docs-soc_internal 同体系",
-      "purpose": "RK 板卡使用文档",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "rk-docs"
+      "description": "Firefly 文档中心；wiki 文档；firmware_doc/docs-soc_internal 同体系；RK 板卡使用文档"
     },
     {
       "name": "firefly-linux/firmware_doc.git",
-      "path": "rk/firmware_doc",
+      "path": "firefly-linux/firmware_doc",
       "branch": "master",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-docs",
-      "groups": [
-        "rk-docs"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly 固件说明文档；固件文档；docs 配套",
-      "purpose": "固件烧写/版本说明",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "rk-docs"
+      "description": "Firefly 固件说明文档；固件文档；docs 配套；固件烧写/版本说明"
     },
     {
       "name": "firefly-linux/kernel.git",
-      "path": "rk/kernel",
+      "path": "firefly-linux/kernel",
       "branch": "firefly",
       "platform": "gitlab",
-      "仓库属性": "public",
-      "topic": "rk-bsp",
-      "groups": [
-        "rk-bsp"
-      ],
+      "groups": "firefly-linux",
       "linkfiles": [],
-      "description": "Firefly RK Linux 内核；Rockchip 内核树；u-boot/buildroot 配套；驱动学习可参考（配合 linux-driver）",
-      "purpose": "RK 平台内核",
-      "标签分类": "嵌入式与驱动",
-      "note": "",
-      "image": "rk-bsp"
-    },
-    {
-      "name": "poky.git",
-      "path": "linux/yocto/poky",
-      "branch": "master",
-      "platform": "yoctoproject",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "Yocto 官方构建系统 Poky（参考发行版）；bitbake+layers；自研 poky（Vela）与 yp-distro 的上游基座；meta-yocto 内置",
-      "purpose": "Yocto 构建基座",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "",
-      "image": "linux"
-    },
-    {
-      "name": "poky-contrib.git",
-      "path": "linux/yocto/poky-contrib",
-      "branch": "master",
-      "platform": "yoctoproject",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "Poky 贡献/CI 分支仓库；contrib 分支流；poky 的伴生仓（补丁/CI 状态）",
-      "purpose": "社区贡献与自动化测试",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "",
-      "image": "linux"
-    },
-    {
-      "name": "yocto-docs.git",
-      "path": "linux/yocto/yocto-docs",
-      "branch": "master",
-      "platform": "yoctoproject",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "Yocto 官方文档源（yocto-docs）；文档树；poky 使用说明的官方来源",
-      "purpose": "文档构建与查阅",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "",
-      "image": "linux"
-    },
-    {
-      "name": "meta-yocto.git",
-      "path": "linux/yocto/meta-yocto",
-      "branch": "master",
-      "platform": "yoctoproject",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "linux"
-      ],
-      "linkfiles": [],
-      "description": "Yocto 官方 BSP/发行版层；meta-yocto(-bsp)；poky 配套层；自研 DISTRO=vela 的参考",
-      "purpose": "参考硬件与 poky 发行版配置",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "",
-      "image": "linux"
+      "description": "Firefly RK Linux 内核；Rockchip 内核树；u-boot/buildroot 配套；驱动学习可参考（配合 linux-driver）；RK 平台内核"
     },
     {
       "name": "ChunelFeng/CGraph.git",
-      "path": "c++/CGraph",
+      "path": "base/CGraph",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "other"
-      ],
+      "groups": "base",
       "linkfiles": [],
-      "description": "CGraph C++ DAG 任务流调度框架（ChunelFeng）；DAG/调度/算子；CThreadPool 同作者配套；c++ 组框架线",
-      "purpose": "无三方依赖的并行任务编排",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "other"
+      "description": "CGraph C++ DAG 任务流调度框架（ChunelFeng）；DAG/调度/算子；CThreadPool 同作者配套；c++ 组框架线；无三方依赖的并行任务编排"
     },
     {
       "name": "ChunelFeng/CThreadPool.git",
-      "path": "c++/CThreadPool",
+      "path": "base/CThreadPool",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "smoke"
-      ],
+      "groups": "base",
       "linkfiles": [],
-      "description": "C++ 线程池实现（ChunelFeng）；线程池源码+示例；CGraph 底层配套；cpp-sample 进阶",
-      "purpose": "线程池原理与实践",
-      "标签分类": "C++工具与桌面",
-      "note": "",
-      "image": "other"
+      "description": "C++ 线程池实现（ChunelFeng）；线程池源码+示例；CGraph 底层配套；cpp-sample 进阶；线程池原理与实践"
     },
     {
       "name": "tangtangcoding/C-C-.git",
-      "path": "c++/C-C-",
+      "path": "base/C-C-",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "other"
-      ],
+      "groups": "base",
       "linkfiles": [],
-      "description": "C/C++ 面试与学习资料整理（tangtangcoding）；面试题/笔记；c++ 组学习线；LanguageLearning/cpp-sample 延伸",
-      "purpose": "C/C++ 求职知识体系",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "other"
+      "description": "C/C++ 面试与学习资料整理（tangtangcoding）；面试题/笔记；c++ 组学习线；LanguageLearning/cpp-sample 延伸；C/C++ 求职知识体系"
     },
     {
       "name": "ttroy50/cmake-examples.git",
-      "path": "c++/cmake-examples",
+      "path": "base/cmake-examples",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "other"
-      ],
+      "groups": "base",
       "linkfiles": [],
-      "description": "CMake 教程示例（fatezrl）；分级示例工程；c++ 组构建线；examples_CMake 对照",
-      "purpose": "CMake 系统学习",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "other"
+      "description": "CMake 教程示例（fatezrl）；分级示例工程；c++ 组构建线；examples_CMake 对照；CMake 系统学习"
     },
     {
       "name": "jacking75/examples_CMake.git",
-      "path": "c++/examples_CMake",
+      "path": "base/examples_CMake",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "other"
-      ],
+      "groups": "base",
       "linkfiles": [],
-      "description": "CMake 示例集（jacking75，游戏服务向）；多模块 CMake 案例；cmake-examples 对照；与 package-manager（Conan）构建衔接",
-      "purpose": "CMake 实践参考",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "other"
+      "description": "CMake 示例集（jacking75，游戏服务向）；多模块 CMake 案例；cmake-examples 对照；与 package-manager（Conan）构建衔接；CMake 实践参考"
     },
     {
       "name": "bazelbuild/examples.git",
-      "path": "c++/bazel_examples",
+      "path": "base/examples",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "other"
-      ],
+      "groups": "base",
       "linkfiles": [],
-      "description": "Bazel 官方示例仓（bazelbuild）；各语言 bazel 示例；quickstart-https.xml 示例引用本仓；与 CMake 线对照（构建系统双路线）",
-      "purpose": "Bazel 构建学习入口",
-      "标签分类": "学习与示例",
-      "note": "",
-      "image": "other"
+      "description": "Bazel 官方示例仓（bazelbuild）；各语言 bazel 示例；quickstart-https.xml 示例引用本仓；与 CMake 线对照（构建系统双路线）；Bazel 构建学习入口"
     },
     {
       "name": "zeek-zhao/manifests.git",
-      "path": "project/manifests",
+      "path": "public/manifests",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单",
-      "purpose": "全组织多仓检出的唯一事实源与清单工程主仓",
-      "标签分类": "元工具与工程流程",
-      "note": "保留",
-      "image": "zeek"
+      "description": "repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单；全组织多仓检出的唯一事实源与清单工程主仓；保留"
     },
     {
       "name": "zeek-zhao/nas-server.git",
-      "path": "project/nas-server",
+      "path": "private/nas-server",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "linux",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "SWD NAS 服务平台文档中心",
-      "purpose": "SWD NAS 服务平台文档中心",
-      "标签分类": "运维与监控",
-      "note": "保留",
-      "image": "private"
+      "description": "SWD NAS 服务平台文档中心；保留"
     },
     {
       "name": "zeek-zhao/PromWatch.git",
-      "path": "project/PromWatch",
+      "path": "private/PromWatch",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "linux",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Prometheus + Grafana + Uptime Kuma 监控栈部署文档",
-      "purpose": "监控栈部署指南工程",
-      "标签分类": "运维与监控",
-      "note": "保留",
-      "image": "private"
+      "description": "Prometheus + Grafana + Uptime Kuma 监控栈部署文档；监控栈部署指南工程；保留"
     },
     {
       "name": "zeek-zhao/fron-backframe.git",
-      "path": "project/fron-backframe",
+      "path": "private/fron-backframe",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发）",
-      "purpose": "GQA（Gin-Quasar Admin）二开的企业全栈权限管理系统主干",
-      "标签分类": "企业级项目",
-      "note": "保留",
-      "image": "private"
+      "description": "GQA 全栈权限管理系统（Gin-Quasar-Admin 二次开发）；GQA（Gin-Quasar Admin）二开的企业全栈权限管理系统主干；保留"
     },
     {
       "name": "zeek-zhao/fron-backframe-refactor.git",
-      "path": "project/fron-backframe-refactor",
+      "path": "private/fron-backframe-refactor",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "fron-backframe 的可持续重构工程",
-      "purpose": "fron-backframe 的可持续重构工程",
-      "标签分类": "企业级项目",
-      "note": "保留",
-      "image": "private"
+      "description": "fron-backframe 的可持续重构工程；保留"
     },
     {
       "name": "zeek-zhao/FlexDev-Ent.git",
-      "path": "project/FlexDev-Ent",
+      "path": "private/FlexDev-Ent",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "企业级研发效能平台（Vue3 + Go，五大领域整合）",
-      "purpose": "企业级研发效能平台",
-      "标签分类": "企业级项目",
-      "note": "保留",
-      "image": "private"
+      "description": "企业级研发效能平台（Vue3 + Go，五大领域整合）；企业级研发效能平台；保留"
     },
     {
       "name": "zeek-zhao/jenkins.git",
-      "path": "project/jenkins",
+      "path": "private/jenkins",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "linux",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库）",
-      "purpose": "Jenkins 一键部署工程",
-      "标签分类": "DevOps与CI/CD",
-      "note": "保留",
-      "image": "private"
+      "description": "Jenkins 一键部署工程（Docker + JCasC + JJB + 共享库）；Jenkins 一键部署工程；保留"
     },
     {
       "name": "zeek-zhao/package-manager.git",
-      "path": "project/package-manager",
+      "path": "private/package-manager",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Conan 包管理器 demo / 部署 / 笔记",
-      "purpose": "Conan C++ 包管理实践工程",
-      "标签分类": "C++工具与桌面",
-      "note": "保留",
-      "image": "private"
+      "description": "Conan 包管理器 demo / 部署 / 笔记；Conan C++ 包管理实践工程；保留"
     },
     {
       "name": "zeek-zhao/linux-driver.git",
-      "path": "linux/driver/linux-driver",
+      "path": "private/linux-driver",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "linux",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Linux 驱动开发练习与模板工程",
-      "purpose": "Linux 驱动开发练习与模板工程",
-      "标签分类": "嵌入式与驱动",
-      "note": "保留",
-      "image": "private"
+      "description": "Linux 驱动开发练习与模板工程；保留"
     },
     {
       "name": "zeek-zhao/free-rtos-demo.git",
-      "path": "linux/free-rtos-demo",
+      "path": "private/free-rtos-demo",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "linux",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "STM32F407 + FreeRTOS 模板工程与测试例程",
-      "purpose": "FreeRTOS 模板工程",
-      "标签分类": "嵌入式与驱动",
-      "note": "保留",
-      "image": "private"
+      "description": "STM32F407 + FreeRTOS 模板工程与测试例程；FreeRTOS 模板工程；保留"
     },
     {
       "name": "zeek-zhao/qt-learn-code.git",
-      "path": "qt/qt-learn-code",
+      "path": "private/qt-learn-code",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "qt",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Qt 学习代码（聊天 / MDI / 事件系统等示例）",
-      "purpose": "Qt 学习代码集",
-      "标签分类": "C++工具与桌面",
-      "note": "保留",
-      "image": "private"
+      "description": "Qt 学习代码（聊天 / MDI / 事件系统等示例）；Qt 学习代码集；保留"
     },
     {
       "name": "zeek-zhao/ros.git",
-      "path": "robot/ros",
+      "path": "private/ros",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "robot",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "ROS 项目代码",
-      "purpose": "ROS 项目代码仓",
-      "标签分类": "ROS与机器人",
-      "note": "保留",
-      "image": "private"
+      "description": "ROS 项目代码；ROS 项目代码仓；保留"
     },
     {
       "name": "zeek-zhao/frobot.git",
-      "path": "robot/frobot",
+      "path": "private/frobot",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "robot",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "机器人项目",
-      "purpose": "机器人项目仓",
-      "标签分类": "ROS与机器人",
-      "note": "保留",
-      "image": "private"
+      "description": "机器人项目；机器人项目仓；保留"
     },
     {
       "name": "zeek-zhao/devops.git",
-      "path": "project/devops",
+      "path": "private/devops",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系）",
-      "purpose": "DevOps 配置杂项仓",
-      "标签分类": "DevOps与CI/CD",
-      "note": "待确认：无 README，补充说明或并入 orgflow 体系",
-      "image": "private"
+      "description": "DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系）；DevOps 配置杂项仓；待确认：无 README，补充说明或并入 orgflow 体系"
     },
     {
       "name": "zeek-zhao/poky.git",
-      "path": "project/poky",
+      "path": "private/poky",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Yocto/Poky 定制发行版（Vela，DISTRO=vela）",
-      "purpose": "自研 Yocto 发行版（Vela）主仓",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "保留",
-      "image": "private"
+      "description": "Yocto/Poky 定制发行版（Vela，DISTRO=vela）；自研 Yocto 发行版（Vela）主仓；保留"
     },
     {
       "name": "zeek-zhao/obsidian.git",
-      "path": "project/obsidian",
+      "path": "private/obsidian",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Obsidian 笔记库（obsidian / markdown 双分支挂载）",
-      "purpose": "个人知识库 Obsidian 挂载点（notes 内容）",
-      "标签分类": "笔记与知识库",
-      "note": "保留",
-      "image": "private"
+      "description": "Obsidian 笔记库（obsidian / markdown 双分支挂载）；个人知识库 Obsidian 挂载点（notes 内容）；保留"
     },
     {
       "name": "zeek-zhao/attachments.git",
-      "path": "project/obsidian/attachments",
+      "path": "public/attachments",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Obsidian 笔记附件库（图片等静态资源）",
-      "purpose": "Obsidian 笔记静态资源库",
-      "标签分类": "笔记与知识库",
-      "note": "待确认：附件多为个人内容，考虑转私有",
-      "image": "zeek"
+      "description": "Obsidian 笔记附件库（图片等静态资源）；Obsidian 笔记静态资源库；待确认：附件多为个人内容，考虑转私有"
     },
     {
       "name": "zeek-zhao/obsidian-sample.git",
-      "path": "sample/obsidian-sample",
+      "path": "public/obsidian-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Obsidian 插件示例工程",
-      "purpose": "Obsidian 插件开发示例",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "zeek"
+      "description": "Obsidian 插件示例工程；Obsidian 插件开发示例；保留"
     },
     {
       "name": "zeek-zhao/database-sample.git",
-      "path": "sample/database-sample",
+      "path": "private/database-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "数据库示例工程",
-      "purpose": "数据库示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "数据库示例工程；保留"
     },
     {
       "name": "zeek-zhao/vue-sample.git",
-      "path": "sample/vue-sample",
+      "path": "private/vue-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Vue 示例工程",
-      "purpose": "Vue 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "Vue 示例工程；保留"
     },
     {
       "name": "zeek-zhao/rust-sample.git",
-      "path": "sample/rust-sample",
+      "path": "private/rust-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Rust 示例工程",
-      "purpose": "Rust 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "Rust 示例工程；保留"
     },
     {
       "name": "zeek-zhao/standard-version.git",
-      "path": "sample/standard-version",
+      "path": "private/standard-version",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "standard-version 语义化版本管理演示",
-      "purpose": "语义化版本管理演示",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "standard-version 语义化版本管理演示；语义化版本管理演示；保留"
     },
     {
       "name": "zeek-zhao/base-sample.git",
-      "path": "sample/base-sample",
+      "path": "private/base-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "base-sample",
-      "purpose": "编程基础示例仓",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "base-sample；编程基础示例仓；保留"
     },
     {
       "name": "zeek-zhao/python-sample.git",
-      "path": "sample/python-sample",
+      "path": "private/python-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "python-sample",
-      "purpose": "Python 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "python-sample；Python 示例工程；保留"
     },
     {
       "name": "zeek-zhao/go-sample.git",
-      "path": "sample/go-sample",
+      "path": "private/go-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Go 示例工程",
-      "purpose": "Go 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "Go 示例工程；保留"
     },
     {
       "name": "zeek-zhao/java-sample.git",
-      "path": "sample/java-sample",
+      "path": "private/java-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Java 示例工程",
-      "purpose": "Java 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "Java 示例工程；保留"
     },
     {
       "name": "zeek-zhao/ai-knowledge.git",
-      "path": "sample/python-sample/src/ai-knowledge",
+      "path": "private/ai-knowledge",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "AI 知识整理示例工程（catalog 中挂 python-sample 子路径）",
-      "purpose": "AI 知识整理示例工程（子路径检出）",
-      "标签分类": "AI应用与工具",
-      "note": "待确认：定位待明确",
-      "image": "private"
+      "description": "AI 知识整理示例工程（catalog 中挂 python-sample 子路径）；AI 知识整理示例工程（子路径检出）；待确认：定位待明确"
     },
     {
       "name": "zeek-zhao/jenkins-shared-library.git",
-      "path": "sample/java-sample/src/jenkins-shared-library",
+      "path": "public/jenkins-shared-library",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Jenkins 共享库（现行版本）",
-      "purpose": "Jenkins 共享库（现行版）",
-      "标签分类": "DevOps与CI/CD",
-      "note": "保留",
-      "image": "zeek"
+      "description": "Jenkins 共享库（现行版本）；Jenkins 共享库（现行版）；保留"
     },
     {
       "name": "zeek-zhao/cpp-sample.git",
-      "path": "sample/cpp-sample",
+      "path": "private/cpp-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "C++ 示例工程",
-      "purpose": "C++ 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "C++ 示例工程；保留"
     },
     {
       "name": "zeek-zhao/LanguageLearning.git",
-      "path": "sample/LanguageLearning",
+      "path": "private/LanguageLearning",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "各语言学习练习",
-      "purpose": "多语言学习练习仓",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "各语言学习练习；多语言学习练习仓；保留"
     },
     {
       "name": "zeek-zhao/product-sample.git",
-      "path": "sample/product-sample",
+      "path": "public/product-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "产品示例工程",
-      "purpose": "产品原型示例仓",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "zeek"
+      "description": "产品示例工程；产品原型示例仓；保留"
     },
     {
       "name": "zeek-zhao/docker-sample.git",
-      "path": "sample/docker-sample",
+      "path": "private/docker-sample",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [
         {
           "src": ".",
-          "dest": "sample/cpp-sample/docker"
+          "dest": "private/cpp-sample/docker"
         },
         {
           "src": ".",
-          "dest": "sample/python-sample/docker"
+          "dest": "private/python-sample/docker"
         },
         {
           "src": ".",
-          "dest": "sample/java-sample/docker"
+          "dest": "private/java-sample/docker"
         },
         {
           "src": ".",
-          "dest": "sample/go-sample/docker"
+          "dest": "private/go-sample/docker"
         }
       ],
-      "description": "Docker 示例工程",
-      "purpose": "Docker 示例工程",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "private"
+      "description": "Docker 示例工程；保留"
     },
     {
       "name": "zeek-zhao/src800-bootloader.git",
-      "path": "project/src800-bootloader",
+      "path": "private/src800-bootloader",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "SRC800 bootloader 项目",
-      "purpose": "SRC800 bootloader 项目",
-      "标签分类": "嵌入式与驱动",
-      "note": "保留",
-      "image": "private"
+      "description": "SRC800 bootloader 项目；保留"
     },
     {
       "name": "zeek-zhao/ai-obsidian.git",
-      "path": "blog/ai-obsidian",
+      "path": "private/ai-obsidian",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "blog",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库",
-      "purpose": "个人博客源头素材库（AI 驱动内容生产）",
-      "标签分类": "博客与知识发布",
-      "note": "保留",
-      "image": "private"
+      "description": "AI 驱动的 Obsidian 内容库（ob-content），个人博客链路的源头素材库；个人博客源头素材库（AI 驱动内容生产）；保留"
     },
     {
       "name": "zeek-zhao/hexo-engine.git",
-      "path": "blog/hexo-engine",
+      "path": "public/hexo-engine",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "blog",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io",
-      "purpose": "博客装配车间（Hexo 构建引擎）",
-      "标签分类": "博客与知识发布",
-      "note": "保留",
-      "image": "zeek"
+      "description": "Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io；博客装配车间（Hexo 构建引擎）；保留"
     },
     {
       "name": "zeek-zhao/zeek-zhao.github.io.git",
-      "path": "blog/zeek-zhao.github.io",
+      "path": "public/zeek-zhao.github.io",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "blog",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "个人主页 / 博客产物仓库（Hexo 构建产物自动发布）",
-      "purpose": "个人主页/博客产物仓（发布层）",
-      "标签分类": "博客与知识发布",
-      "note": "保留",
-      "image": "zeek"
+      "description": "个人主页 / 博客产物仓库（Hexo 构建产物自动发布）；个人主页/博客产物仓（发布层）；保留"
     },
     {
       "name": "zeek-zhao/PagePipe.git",
-      "path": "blog/pagepipe",
+      "path": "private/PagePipe",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "blog",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路",
-      "purpose": "静态站发布管道试验",
-      "标签分类": "博客与知识发布",
-      "note": "保留",
-      "image": "private"
+      "description": "静态站发布管道试验：GitHub Actions → Cloudflare Pages，独立于博客主链路；静态站发布管道试验；保留"
     },
     {
       "name": "zeek-zhao/meetnote.git",
-      "path": "ai/meetnote",
+      "path": "private/meetnote",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "ai",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端）",
-      "purpose": "个人会议实时转写与纪要生成应用",
-      "标签分类": "AI应用与工具",
-      "note": "保留",
-      "image": "private"
+      "description": "个人跨端会议实时转写与纪要生成（Win/Linux/Android + Docker 后端）；个人会议实时转写与纪要生成应用；保留"
     },
     {
       "name": "zeek-zhao/ai-workflow.git",
-      "path": "ai/ai-workflow",
+      "path": "private/ai-workflow",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "ai",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集",
-      "purpose": "Git/开发/合入工作流脚本集",
-      "标签分类": "AI应用与工具",
-      "note": "保留",
-      "image": "private"
+      "description": "bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集；Git/开发/合入工作流脚本集；保留"
     },
     {
       "name": "zeek-zhao/kuaidian.git",
-      "path": "app/kuaidian",
+      "path": "private/kuaidian",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "app",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发）",
-      "purpose": "筷点小馆微信点单系统",
-      "标签分类": "独立产品与应用",
-      "note": "保留",
-      "image": "private"
+      "description": "筷点小馆 · 微信小程序点单系统（原生小程序 + 微信云开发）；筷点小馆微信点单系统；保留"
     },
     {
       "name": "zeek-zhao/linkManager.git",
-      "path": "app/link-manager",
+      "path": "private/linkManager",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "app",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签",
-      "purpose": "本地优先的浏览器标签/书签管理扩展",
-      "标签分类": "独立产品与应用",
-      "note": "保留",
-      "image": "private"
+      "description": "本地优先的 Chrome 侧边栏扩展：统一管理打开标签页、已保存页面与浏览器书签；本地优先的浏览器标签/书签管理扩展；保留"
     },
     {
       "name": "zeek-zhao/WorthTrack.git",
-      "path": "app/worth-track",
+      "path": "public/WorthTrack",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "app",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储",
-      "purpose": "记账与 A股/场内基金跟踪应用",
-      "标签分类": "独立产品与应用",
-      "note": "保留",
-      "image": "zeek"
+      "description": "Flutter 记账 + A股/场内基金跟踪，数据 100% 本地存储；记账与 A股/场内基金跟踪应用；保留"
     },
     {
       "name": "zeek-zhao/orgflow-devops.git",
-      "path": "devops/orgflow-devops",
+      "path": "public/orgflow-devops",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "devops",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus",
-      "purpose": "企业 DevOps 平台引导工程（orgflow 主入口）",
-      "标签分类": "DevOps与CI/CD",
-      "note": "保留",
-      "image": "zeek"
+      "description": "企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus；企业 DevOps 平台引导工程（orgflow 主入口）；保留"
     },
     {
       "name": "zeek-zhao/orgflow-jenkins.git",
-      "path": "devops/orgflow-jenkins",
+      "path": "private/orgflow-jenkins",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "devops",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排",
-      "purpose": "组织流程整合平台（Jenkins/Jira/Gerrit/邮件 API 层与编排）",
-      "标签分类": "DevOps与CI/CD",
-      "note": "保留",
-      "image": "private"
+      "description": "组织流程整合平台：Jenkins / Jira / Gerrit / 邮件 API 层与编排；组织流程整合平台（Jenkins/Jira/Gerrit/邮件 API 层与编排）；保留"
     },
     {
       "name": "zeek-zhao/srvkit.git",
-      "path": "ops/srvkit",
+      "path": "private/srvkit",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase",
-      "purpose": "Linux 服务器批量巡检/维护工具",
-      "标签分类": "运维与监控",
-      "note": "保留",
-      "image": "private"
+      "description": "Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase；Linux 服务器批量巡检/维护工具；保留"
     },
     {
       "name": "zeek-zhao/yp-distro.git",
-      "path": "linux/yocto/yp-distro",
+      "path": "public/yp-distro",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "linux",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。",
-      "purpose": "Yocto 多版本×双 variant 容器化构建工程",
-      "标签分类": "Yocto与嵌入式构建",
-      "note": "保留",
-      "image": "zeek"
+      "description": "Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。；Yocto 多版本×双 variant 容器化构建工程；保留"
     },
     {
       "name": "zeek-zhao/devbox.git",
-      "path": "sample/devbox",
+      "path": "public/devbox",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0",
-      "purpose": "可运行学习母仓（九条轨道）",
-      "标签分类": "学习与示例",
-      "note": "保留",
-      "image": "zeek"
+      "description": "十轨学习仓库：9 门语言 + shared 工具箱 · 821 个可跑用例 · 11 层镜像 · 门禁 CI · v0.1.0；可运行学习母仓（九条轨道）；保留"
     },
     {
       "name": "zeek-zhao/ROS-Academy-for-Beginners.git",
-      "path": "project/ROS-Academy-for-Beginners",
+      "path": "public/ROS-Academy-for-Beginners",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "中国大学MOOC《机器人操作系统入门》课程代码示例",
-      "purpose": "教学参考：保存中国大学MOOC《机器人操作系统入门》课程配套代码，作为 ROS 学习基准副本（自有同步）",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "zeek"
+      "description": "中国大学MOOC《机器人操作系统入门》课程代码示例；教学参考：保存中国大学MOOC《机器人操作系统入门》课程配套代码，作为 ROS 学习基准副本（自有同步）"
     },
     {
       "name": "zeek-zhao/ai-book.git",
-      "path": "project/ai-book",
+      "path": "private/ai-book",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "ai",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "",
-      "purpose": "据名称与分组推断/待核：AI 方向学习笔记、书稿或文档沉淀",
-      "标签分类": "AI应用与工具",
-      "note": "",
-      "image": "private"
+      "description": "据名称与分组推断/待核：AI 方向学习笔记、书稿或文档沉淀"
     },
     {
       "name": "zeek-zhao/ai-docker.git",
-      "path": "project/ai-docker",
+      "path": "public/ai-docker",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "ai",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "",
-      "purpose": "据名称与分组推断/待核：AI 相关 Docker 镜像构建与容器化运行环境",
-      "标签分类": "AI应用与工具",
-      "note": "",
-      "image": "zeek"
+      "description": "据名称与分组推断/待核：AI 相关 Docker 镜像构建与容器化运行环境"
     },
     {
       "name": "zeek-zhao/ai-mcp.git",
-      "path": "project/ai-mcp",
+      "path": "public/ai-mcp",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "ai",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "",
-      "purpose": "据名称与分组推断/待核：MCP（Model Context Protocol）服务器/客户端实践",
-      "标签分类": "AI应用与工具",
-      "note": "",
-      "image": "zeek"
+      "description": "据名称与分组推断/待核：MCP（Model Context Protocol）服务器/客户端实践"
     },
     {
       "name": "zeek-zhao/ai-server.git",
-      "path": "project/ai-server",
+      "path": "private/ai-server",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "ai",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "",
-      "purpose": "据名称与分组推断/待核：AI 能力服务端（推理/API 服务）",
-      "标签分类": "AI应用与工具",
-      "note": "",
-      "image": "private"
+      "description": "据名称与分组推断/待核：AI 能力服务端（推理/API 服务）"
     },
     {
       "name": "zeek-zhao/ai-tools.git",
-      "path": "project/ai-tools",
+      "path": "private/ai-tools",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "ai",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "",
-      "purpose": "据名称与分组推断/待核：AI 辅助开发脚本与工具集合",
-      "标签分类": "AI应用与工具",
-      "note": "",
-      "image": "private"
+      "description": "据名称与分组推断/待核：AI 辅助开发脚本与工具集合"
     },
     {
       "name": "zeek-zhao/backup.git",
-      "path": "project/backup",
+      "path": "private/backup",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "tools",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "",
-      "purpose": "据名称与分组推断/待核：配置与数据的备份归档仓",
-      "标签分类": "运维与监控",
-      "note": "",
-      "image": "private"
+      "description": "据名称与分组推断/待核：配置与数据的备份归档仓"
     },
     {
       "name": "zeek-zhao/jenkins-Shared-Library1.git",
-      "path": "project/jenkins-Shared-Library1",
+      "path": "public/jenkins-Shared-Library1",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "devops",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library）",
-      "purpose": "历史归档：旧版 Jenkins Pipeline 共享库，仅供追溯，勿在此继续演进（上游描述：已归档，现行版本见 jenkins-shared-library）",
-      "标签分类": "DevOps与CI/CD",
-      "note": "",
-      "image": "zeek"
+      "description": "旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library）；历史归档：旧版 Jenkins Pipeline 共享库，仅供追溯，勿在此继续演进（上游描述：已归档，现行版本见 jenkins-shared-library）"
     },
     {
       "name": "zeek-zhao/ros_21_tutorials.git",
-      "path": "project/ros_21_tutorials",
+      "path": "public/ros_21_tutorials",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "robot-ros",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "《古月 · ROS入门21讲》课件&源码",
-      "purpose": "教学参考：《古月·ROS入门21讲》课件与源码的自有同步副本",
-      "标签分类": "ROS与机器人",
-      "note": "",
-      "image": "zeek"
+      "description": "《古月 · ROS入门21讲》课件&源码；教学参考：《古月·ROS入门21讲》课件与源码的自有同步副本"
     },
     {
       "name": "zeek-zhao/tabharbor.git",
-      "path": "project/tabharbor",
+      "path": "public/tabharbor",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "app",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环",
-      "purpose": "个人产品：TabHarbor v2 —— Chrome MV3 标签管理扩展（窗口/分组/标签三层树·严格实时同步）",
-      "标签分类": "独立产品与应用",
-      "note": "",
-      "image": "zeek"
+      "description": "TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环；个人产品：TabHarbor v2 —— Chrome MV3 标签管理扩展（窗口/分组/标签三层树·严格实时同步）"
     },
     {
       "name": "zeek-zhao/wf4-selftest.git",
-      "path": "project/wf4-selftest",
+      "path": "private/wf4-selftest",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "private",
-      "topic": "tools",
-      "groups": [
-        "private"
-      ],
+      "groups": "private",
       "linkfiles": [],
-      "description": "WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除）",
-      "purpose": "工程流程自检：验证 issue→分支→验收→PR→合并全链路（上游描述：验证完可删除）",
-      "标签分类": "元工具与工程流程",
-      "note": "",
-      "image": "private"
+      "description": "WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除）；工程流程自检：验证 issue→分支→验收→PR→合并全链路（上游描述：验证完可删除）"
     },
     {
       "name": "zeek-zhao/HuiYan.git",
-      "path": "project/HuiYan",
+      "path": "public/HuiYan",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "",
-      "purpose": "",
-      "标签分类": "",
-      "note": "",
-      "image": "zeek"
+      "description": ""
     },
     {
       "name": "zeek-zhao/OmniGame.git",
-      "path": "project/OmniGame",
+      "path": "public/OmniGame",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow",
-      "purpose": "",
-      "标签分类": "",
-      "note": "",
-      "image": "zeek"
+      "description": "Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow"
     },
     {
       "name": "zeek-zhao/agent-harness.git",
-      "path": "project/agent-harness",
+      "path": "public/agent-harness",
       "branch": "main",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "",
-      "groups": [
-        "public"
-      ],
+      "groups": "public",
       "linkfiles": [],
-      "description": "",
-      "purpose": "",
-      "标签分类": "",
-      "note": "",
-      "image": "zeek"
+      "description": ""
     },
     {
       "name": "wsdjeg/vim-galore-zh_cn.git",
-      "path": "tools/vim/vim-galore-zh_cn",
+      "path": "tools/vim-galore-zh_cn",
       "branch": "master",
       "platform": "github",
-      "仓库属性": "public",
-      "topic": "tools",
-      "groups": [
-        "tools"
-      ],
+      "groups": "tools",
       "linkfiles": [],
-      "description": "Vim 中文教程（vim-galore 中文翻译）；gitlab 托管",
-      "purpose": "Vim 学习资料",
-      "标签分类": "元工具与工程流程",
-      "note": "",
-      "image": "tools"
+      "description": "Vim 中文教程（vim-galore 中文翻译）；gitlab 托管；Vim 学习资料"
+    },
+    {
+      "name": "yoctoproject/poky.git",
+      "path": "linux/poky",
+      "branch": "main",
+      "platform": "github",
+      "groups": "linux",
+      "linkfiles": [],
+      "description": "Yocto 官方构建系统 Poky（参考发行版）；bitbake+metadata 层集；yocto 基线"
+    },
+    {
+      "name": "yoctoproject/poky-contrib.git",
+      "path": "linux/poky-contrib",
+      "branch": "main",
+      "platform": "github",
+      "groups": "linux",
+      "linkfiles": [],
+      "description": "Poky 贡献/CI 分支仓库；contrib 分支流"
+    },
+    {
+      "name": "yoctoproject/yocto-docs.git",
+      "path": "linux/yocto-docs",
+      "branch": "main",
+      "platform": "github",
+      "groups": "linux",
+      "linkfiles": [],
+      "description": "Yocto 官方文档源；文档树"
+    },
+    {
+      "name": "yoctoproject/meta-yocto.git",
+      "path": "linux/meta-yocto",
+      "branch": "main",
+      "platform": "github",
+      "groups": "linux",
+      "linkfiles": [],
+      "description": "Yocto 官方 BSP/发行版层；meta-yocto(-bsp)"
+    },
+    {
+      "name": "100askTeam/RTOS-Docs.git",
+      "path": "100askTeam/RTOS-Docs",
+      "branch": "main",
+      "platform": "github",
+      "groups": "100askTeam",
+      "linkfiles": [],
+      "description": "百问网 RTOS 文档（100askTeam）"
+    },
+    {
+      "name": "ROBOTIS-GIT/turtlebot3.git",
+      "path": "Robotics/turtlebot3",
+      "branch": "main",
+      "platform": "github",
+      "groups": "Robotics",
+      "linkfiles": [],
+      "description": "TurtleBot3 官方主仓（ROBOTIS-GIT）；固件/ROS 功能包；配套 msgs/simulations"
     }
   ],
   "remotes": {

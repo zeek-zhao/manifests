@@ -15,18 +15,21 @@ def load_bucket_sizes(snapshot_path: str) -> Dict[str, float]:
                 try: out[str(bucket)] = float(v.get('size_mb') or 0.0)
                 except (TypeError, ValueError): pass
     return out
-def _is_private(repo: Dict) -> bool: return str(repo.get('仓库属性') or '').strip() == 'private' or str(repo.get('image') or '').strip() == 'private'
+def _is_private(repo: Dict) -> bool:
+    from pool_config import _repo_is_private; return _repo_is_private(repo)
+def _bucket(repo: Dict) -> str:
+    from pool_config import _bucket_of; return _bucket_of(repo)
 def plan(selection: Iterable[str], repositories: List[Dict], image_route: Optional[Dict[str, str]]=None, landing_root: str='mirror', bucket_sizes: Optional[Dict[str, float]]=None) -> Dict:
-    sizes = {k: float(v) for (k, v) in (bucket_sizes or {}).items() if isinstance(v, (int, float))}; sel = set((g.strip() for g in selection or [] if str(g).strip())); selected = [r for r in repositories if (str(r.get('image') or '').strip() or 'other') in sel]; route = image_route or {}; images: Dict[str, List[str]] = defaultdict(list); volume: Dict[str, float] = defaultdict(float); need_key = False
+    sizes = {k: float(v) for (k, v) in (bucket_sizes or {}).items() if isinstance(v, (int, float))}; sel = set((g.strip() for g in selection or [] if str(g).strip())); selected = [r for r in repositories if (_bucket(r) or 'other') in sel]; route = image_route or {}; images: Dict[str, List[str]] = defaultdict(list); volume: Dict[str, float] = defaultdict(float); need_key = False
     for r in selected:
-        origin = _origin(r); image = route.get(origin) or str(r.get('image') or 'other') or 'other'; images[image].append(origin); volume[image] = sizes.get(image, _size_mb(r))
+        origin = _origin(r); image = route.get(origin) or _bucket(r) or 'other'; images[image].append(origin); volume[image] = sizes.get(image, _size_mb(r))
         if _is_private(r): need_key = True
     return {'groups': sorted(sel), 'repo_count': len(selected), 'origins': sorted({_origin(r) for r in selected}), 'images': {k: sorted(set(v)) for (k, v) in sorted(images.items())}, 'image_count': len(images), 'volume_mb': {k: round(v, 1) for (k, v) in sorted(volume.items())}, 'total_volume_mb': round(sum(volume.values()), 1), 'need_key': need_key, 'landing_root': str(landing_root)}
 def plan_from_snapshot(groups: Iterable[str], snapshot_path: str, landing_root: str='mirror') -> Dict: data = json_load(snapshot_path); return plan(groups, data.get('repositories', []), landing_root=landing_root, bucket_sizes=load_bucket_sizes(snapshot_path))
 def route_images(groups: Iterable[str], repositories: List[Dict]) -> Dict[str, List[str]]:
     sel = set((g.strip() for g in groups or [] if str(g).strip())); out: Dict[str, List[str]] = defaultdict(list)
     for r in repositories:
-        image = str(r.get('image') or '').strip() or 'other'; origin = _origin(r)
+        image = _bucket(r) or 'other'; origin = _origin(r)
         if image in sel and origin and (origin not in out[image]): out[image].append(origin)
     return {k: sorted(v) for (k, v) in sorted(out.items())}
 def precheck_images(groups: Iterable[str], repositories: List[Dict], published_tags: Iterable[str], tag: str='') -> Dict:
