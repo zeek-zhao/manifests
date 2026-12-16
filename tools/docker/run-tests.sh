@@ -122,8 +122,33 @@ case "$p" in
     phase unpack-demo-plain bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" --yes
     assert unpack-plain-new "$WS/log-unpack-demo-plain.txt" '新增 2，复用 0'
     assert unpack-plain-demakey "$WS/log-unpack-demo-plain.txt" '使用测试镜像内置 demo 私钥'
+    # F-100 T10「形态一致」三连固化：落位后逐裸仓 git fsck --full / rev-parse HEAD / log -1 --oneline
+    phase repo-fsck-plain bash -c '
+      set -e; RC=0
+      for r in "$1"/plain-mirror/*/*.git; do
+        [ -d "$r" ] || continue
+        git -C "$r" fsck --full >/dev/null 2>&1 || { echo "fsck FAIL: $r"; exit 1; }
+        git -C "$r" rev-parse HEAD >/dev/null 2>&1 || { echo "rev-parse FAIL: $r"; exit 1; }
+        git -C "$r" log -1 --oneline >/dev/null 2>&1 || { echo "log FAIL: $r"; exit 1; }
+        echo "OK $(basename "$r") HEAD=$(git -C "$r" rev-parse --short HEAD)"; RC=$((RC+1))
+      done
+      [ "$RC" -ge 1 ] || { echo "无裸仓"; exit 1; }
+      echo "repo-fsck-plain: $RC 仓 OK"' -- "$WS"
+    assert repo-fsck-plain-ok "$WS/log-repo-fsck-plain.txt" 'repo-fsck-plain: [1-9][0-9]* 仓 OK'
     phase unpack-demo-enc   bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-enc "$WS/enc-mirror" --yes
     assert unpack-enc-new "$WS/log-unpack-demo-enc.txt" '新增 2，复用 0'
+    phase repo-fsck-enc bash -c '
+      set -e; RC=0
+      for r in "$1"/enc-mirror/*/*.git; do
+        [ -d "$r" ] || continue
+        git -C "$r" fsck --full >/dev/null 2>&1 || { echo "fsck FAIL: $r"; exit 1; }
+        git -C "$r" rev-parse HEAD >/dev/null 2>&1 || { echo "rev-parse FAIL: $r"; exit 1; }
+        git -C "$r" log -1 --oneline >/dev/null 2>&1 || { echo "log FAIL: $r"; exit 1; }
+        echo "OK $(basename "$r") HEAD=$(git -C "$r" rev-parse --short HEAD)"; RC=$((RC+1))
+      done
+      [ "$RC" -ge 1 ] || { echo "无裸仓"; exit 1; }
+      echo "repo-fsck-enc: $RC 仓 OK"' -- "$WS"
+    assert repo-fsck-enc-ok "$WS/log-repo-fsck-enc.txt" 'repo-fsck-enc: [1-9][0-9]* 仓 OK'
     phase unpack-again bash "$REPO_ROOT/tools/consume/pool-unpack.sh" demo-plain "$WS/plain-mirror" -k "$KEY" --yes
     assert unpack-reuse-only "$WS/log-unpack-again.txt" '新增 0，复用 2'
     ;;

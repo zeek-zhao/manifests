@@ -12,3 +12,9 @@
   当 检视 demo 入口与 docker 测试编排脚本
   那么 run-tests 应断言 alternates 相对化且无容器绝对前缀
   并且 GUIDE 应说明相对路径拷回宿主可直接使用
+
+@SC-F100-T10-01
+场景: 落位仓完整性三连固化与 demo-enc 一键文档化
+  当 检视 demo 入口与 docker 测试编排脚本
+  那么 run-tests 与 demo 步骤6 应固化落位仓完整性三连
+  并且 GUIDE 应给出 demo-enc 加密组一键命令

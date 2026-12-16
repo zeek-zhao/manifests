@@ -2124,3 +2124,18 @@ def then_f100_guide(ctx):
     root = Path(__file__).resolve().parents[1]
     g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
     assert '相对路径' in g and '拷到宿主' in g, 'GUIDE §7.1 缺相对路径拷回宿主说明'
+
+# ---- F-100 T10（形态一致三连固化 + demo-enc 一键文档化）静态检视 ----
+@step('then', 'run-tests 与 demo 步骤6 应固化落位仓完整性三连')
+def then_f100_fsck_triple(ctx):
+    rt = ctx['f100']['rt']; s = ctx['f100']['demo']
+    for name in ('repo-fsck-plain', 'repo-fsck-enc'):
+        assert name in rt, 'run-tests 缺断言 %s' % name
+    assert 'fsck --full' in rt and 'rev-parse HEAD' in rt, 'run-tests 缺 fsck 三连'
+    assert 'fsck --full' in s and 'rev-parse HEAD' in s and '完整性 fsck:' in s, 'demo 步骤6 缺 fsck 三连/PASS 行'
+
+@step('then', 'GUIDE 应给出 demo-enc 加密组一键命令')
+def then_f100_guide_enc(ctx):
+    root = Path(__file__).resolve().parents[1]
+    g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
+    assert 'DEMO_GROUP=demo-enc' in g and '加密组一键测试' in g, 'GUIDE 缺 demo-enc 一键命令'
