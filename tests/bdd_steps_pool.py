@@ -596,35 +596,35 @@ def when_m32_view_ci(ctx): pass
 def when_m32_view_docs(ctx): pass
 @step('then', '本地仓 tar 的 sha256 与池清单一致时跳过下载（SKIP_RESTORE）')
 def then_m32_incremental(ctx):
-    src = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert 'SKIP_RESTORE' in src, '增量跳过缺失';     assert '--fresh' in src, '--fresh 缺失'
+    src = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert 'SKIP_RESTORE' in src, '增量跳过缺失';     assert '--fresh' in src, '--fresh 缺失'
 @step('then', '提供 --fresh 强制全量还原')
-def then_m32_fresh(ctx): src = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert '--fresh' in src, '--fresh 参数缺失'
+def then_m32_fresh(ctx): src = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert '--fresh' in src, '--fresh 参数缺失'
 @step('then', 'blob 下载支持 Range 续传（.part 段文件与 206 追加与 200 回退全量）')
 def then_m32_resume(ctx):
-    src = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert '.part' in src and 'Range' in src, '续传逻辑缺失';     assert '206' in src and '200' in src, '206/200 分支缺失'
+    src = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert '.part' in src and 'Range' in src, '续传逻辑缺失';     assert '206' in src and '200' in src, '206/200 分支缺失'
 @step('then', '历史版本清理经 GitHub packages API 枚举并删除（registry v2 405 不可删）')
 def then_m32_packages_api(ctx):
-    src = Path('tools/build/pool_build.py').read_text(encoding='utf-8'); assert 'packages/container' in src and 'versions' in src, 'packages API 清理缺失'
+    src = (_ROOT / 'tools/build/pool_build.py').read_text(encoding='utf-8'); assert 'packages/container' in src and 'versions' in src, 'packages API 清理缺失'
 @step('then', '保留策略为每组按日期降序 keep=3（kit 稳定 tag 保护、不成对 stray 全删、dry-run 先行）')
 def then_m32_keep3(ctx):
-    src = Path('tools/build/pool_build.py').read_text(encoding='utf-8'); assert 'keep' in src, 'keep 策略缺失'; assert 'dry' in src.lower(), 'dry-run 缺失';     assert 'kit' in src, 'kit 保护缺失'
+    src = (_ROOT / 'tools/build/pool_build.py').read_text(encoding='utf-8'); assert 'keep' in src, 'keep 策略缺失'; assert 'dry' in src.lower(), 'dry-run 缺失';     assert 'kit' in src, 'kit 保护缺失'
 @step('then', '组菜单行显示每组仓数（如 ai（8 仓））')
 def then_m32_menu_counts(ctx):
-    src = Path('tools/consume/pool-installer.sh').read_text(encoding='utf-8');     assert '仓' in src and 'MB' in src and ('私有仓' in src), 'B10 菜单仓数/体积/私有仓预览缺失'
+    src = (_ROOT / 'tools/consume/pool-installer.sh').read_text(encoding='utf-8');     assert '仓' in src and 'MB' in src and ('私有仓' in src), 'B10 菜单仓数/体积/私有仓预览缺失'
 @step('then', 'owner 模式含私有仓且未注入 GH_PAT 时交互必问（read -s 屏蔽回显）')
 def then_m32_pat(ctx):
-    src = Path('tools/consume/pool-installer.sh').read_text(encoding='utf-8'); assert '请输入 GitHub PAT' not in src, 'B10：仍交互索取 PAT';     assert 'x-access-token:$GH_PAT' not in src, 'B10/P1-4：GH_PAT 仍拼进 clone URL'
+    src = (_ROOT / 'tools/consume/pool-installer.sh').read_text(encoding='utf-8'); assert '请输入 GitHub PAT' not in src, 'B10：仍交互索取 PAT';     assert 'x-access-token:$GH_PAT' not in src, 'B10/P1-4：GH_PAT 仍拼进 clone URL'
 @step('then', '存在巡检级 e2e 冒烟工作流（密钥校验到还原对账全流程）')
 def then_m32_nightly(ctx):
-    p = Path('.github/workflows/restore.yml'); assert p.exists(), 'restore.yml 缺失'; src = p.read_text(encoding='utf-8');     assert 'schedule' in src, 'schedule 缺失（周巡检调度）'; assert '--check-key' in src, '私钥校验缺失'; assert 'precheck' in src, '还原对账（precheck）缺失'
+    p = (_ROOT / '.github/workflows/restore.yml'); assert p.exists(), 'restore.yml 缺失'; src = p.read_text(encoding='utf-8');     assert 'schedule' in src, 'schedule 缺失（周巡检调度）'; assert '--check-key' in src, '私钥校验缺失'; assert 'precheck' in src, '还原对账（precheck）缺失'
 @step('then', '代理清单支持 POOL_PROXIES 环境变量追加')
-def then_m32_proxies(ctx): src = Path('tools/consume/pool-installer.sh').read_text(encoding='utf-8'); assert 'POOL_PROXIES' in src, 'POOL_PROXIES 缺失'
+def then_m32_proxies(ctx): src = (_ROOT / 'tools/consume/pool-installer.sh').read_text(encoding='utf-8'); assert 'POOL_PROXIES' in src, 'POOL_PROXIES 缺失'
 @step('then', 'M32 文档记录历史债清理的执行范围与结果（每组保留最近 3 版）')
 def then_m32_runbook(ctx):
-    doc = Path('docs/90-archive/10-task/TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md').read_text(encoding='utf-8');     assert 'keep=3' in doc and '批次执行记录' in doc, '历史债记录缺失'
+    doc = (_ROOT / 'docs/90-archive/10-task/TSK-20261207-038-b20-repo-limit-bdd-cleanup-v1.0.md').read_text(encoding='utf-8');     assert 'keep=3' in doc and '批次执行记录' in doc, '历史债记录缺失'
 @step('then', '勾选解析越界或 0 序号显式报错带 token（不静默丢弃）')
 def then_m33_pick_err(ctx):
-    src = Path('tools/common/pool_installer.py').read_text(encoding='utf-8'); assert '越界' in src and 'ERR' in src.upper(), '勾选越界显式报错缺失';     assert '1 <= i <= len' not in src.split('def parse_selection')[1].split('def ')[0].replace('\n', ' ⏎ ') or 'raise' in src.split('def parse_selection')[1].split('def ')[0], 'parse_selection 仍静默过滤越界项'
+    src = (_ROOT / 'tools/common/pool_installer.py').read_text(encoding='utf-8'); assert '越界' in src and 'ERR' in src.upper(), '勾选越界显式报错缺失';     assert '1 <= i <= len' not in src.split('def parse_selection')[1].split('def ')[0].replace('\n', ' ⏎ ') or 'raise' in src.split('def parse_selection')[1].split('def ')[0], 'parse_selection 仍静默过滤越界项'
 @step('then', '选定后回显已选清单确认生效')
 def then_m33_pick_echo(ctx):
     s = (_ROOT / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8'); assert '已选' in s and '整组还原' in s, '已选组回显缺失';     assert 'REPOS_CLI' not in s and 'REPOS_ARG' not in s, 'B10：--repos/owner 白名单变量必须删除'; assert 'owner 白名单' not in s, 'B10：owner 白名单口径残留'
@@ -642,13 +642,13 @@ def then_m33_no_default(ctx):
     s = (_ROOT / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8'); assert '重问' in s or '必填' in s, '无默认重问语义缺失'
 @step('then', '产物落盘为 manifests.git 与顶层 <path>.git（池 tar 解压 repo --mirror 原生布局且无平铺 legacy）')
 def then_m33_mirror_layout(ctx):
-    src = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8');     assert '"projects"' in src or "'projects'" in src or 'projects' in src, 'projects 布局缺失'; assert 'mirror-info.txt' in src, 'mirror-info 缺失';     s = (_ROOT / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8');     assert 'restore/manifests.git' not in s, 'B10：restore/manifests.git 残留'; assert 'manifest/' in s and 'default.xml' in s, 'B10：本地清单仓路径缺失'
+    src = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8');     assert '"projects"' in src or "'projects'" in src or 'projects' in src, 'projects 布局缺失'; assert 'mirror-info.txt' in src, 'mirror-info 缺失';     s = (_ROOT / 'tools' / 'consume' / 'pool-installer.sh').read_text(encoding='utf-8');     assert 'restore/manifests.git' not in s, 'B10：restore/manifests.git 残留'; assert 'manifest/' in s and 'default.xml' in s, 'B10：本地清单仓路径缺失'
 @step('then', 'mirror-info.txt 记录选定 URL 分支与 XML')
 def then_m33_mirror_info(ctx):
-    src = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert 'manifest-url' in src or 'manifest_url' in src, 'URL 记录缺失';     assert 'manifest-xml' in src or 'manifest_xml' in src, 'XML 记录缺失'; assert 'manifest-branch' in src or 'manifest_branch' in src, '分支记录缺失'
+    src = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert 'manifest-url' in src or 'manifest_url' in src, 'URL 记录缺失';     assert 'manifest-xml' in src or 'manifest_xml' in src, 'XML 记录缺失'; assert 'manifest-branch' in src or 'manifest_branch' in src, '分支记录缺失'
 @step('when', '审视 ctd-decoder fd3 注入与 decode 串行化锁的相对位置')
 def when_f88_view_decode_lock(ctx):
-    src = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'); i_fn = src.index('def decode_layer');     i_next = src.index('def _verify_tar', i_fn); ctx['f88_src'] = src[i_fn:i_next]
+    src = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'); i_fn = src.index('def decode_layer');     i_next = src.index('def _verify_tar', i_fn); ctx['f88_src'] = src[i_fn:i_next]
 @step('then', 'dup2 到 fd3 必须在 _DECODE_LOCK 锁内执行')
 def then_f88_dup2_in_lock(ctx):
     s = ctx['f88_src']; i_lock = s.index('with _DECODE_LOCK:'); i_dup2 = s.index('os.dup2(fd, 3)');     assert i_dup2 > i_lock, 'F-88：dup2(fd, 3) 在锁外——worker 等锁期间 fd3 被并发线程覆盖，子进程拿到他仓 payload（run 47871103445 实锤）';     i_open = s.index('fd = os.open(payload_bin'); assert i_open > i_lock, 'F-88：payload open 亦须在锁内（fd 编号确定性）'
@@ -656,7 +656,7 @@ def then_f88_dup2_in_lock(ctx):
 def when_m33_view_build_restore(ctx): pass
 @step('then', '构建清单 entry 记录 commit 且还原后 git rev-parse HEAD 与之对账（不一致报缺）')
 def then_m33_commit_check(ctx):
-    b = Path('tools/build/pool_build.py').read_text(encoding='utf-8'); assert '"head"' in b, '构建 entry head（commit）缺失';     r = Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert 'rev-parse' in r or 'rev_parse' in r, '还原 HEAD 对账缺失'
+    b = (_ROOT / 'tools/build/pool_build.py').read_text(encoding='utf-8'); assert '"head"' in b, '构建 entry head（commit）缺失';     r = (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'); assert 'rev-parse' in r or 'rev_parse' in r, '还原 HEAD 对账缺失'
 @step('given', '共享渲染模块 pool_manifest\\.py 存在')
 def given_pm_module(ctx): import pool_manifest; ctx['pm'] = pool_manifest; import importlib; ctx['pm'] = importlib.import_module('pool_manifest')
 @step('given', '构建脚本 generate_manifests\\.py 引用 pool_manifest')
@@ -1384,12 +1384,12 @@ def then_b16_zeek_bucket(ctx):
     snap = ctx['b16_rederived']; own = [r for r in snap.get('repositories', []) if str(r.get('name', '')).startswith('zeek-zhao/')]; assert own, 'B16/MS-3：自有仓集合为空';     assert all((r.get('image') in ('public', 'private') for r in own)), 'B16/MS-3：自有仓 groups 未收敛 public/private：%s' % sorted({r.get('image') for r in own});     assert any((r.get('image') == 'private' for r in own)), 'B16/MS-3：无私有仓';     assert len(ctx['b16_obs_rows']) == 1, 'B16/MS-3：obsidian 未合并为一行（%s）' % ctx['b16_obs_rows']; import pool_config;     retired = set(pool_config.retired_images()); assert {'ai', 'app', 'blog', 'devops'} <= retired, 'B16/MS-3：退役桶未入 config：%s' % sorted(retired);     live = {r.get('image') for r in snap.get('repositories', [])};     assert not live & {'ai', 'app', 'blog', 'devops'}, 'B16/MS-3：快照仍产出退役桶：%s' % (live & {'ai', 'app', 'blog', 'devops'})
 @step('given', 'feature 文件 \\"([\\w.\\-]+)\\" 的 ([\\w\\-]+) 行含标签 \\"(@[\\w\\-]+)\\"')
 def given_feature_has_tag(ctx, fname, scid, tag):
-    import bdd_runner as br; text = (Path('features') / fname).read_text(encoding='utf-8'); feat = br.parse_feature(text, source=fname);     scn = next((s for s in feat['scenarios'] if s['id'] == scid));     assert tag.lstrip('@') in (scn.get('tags') or []), '场景 %s 缺标签 %s（tags=%s）' % (scid, tag, scn.get('tags')); ctx['excl_feature'] = fname
+    import bdd_runner as br; text = (_ROOT / 'features' / fname).read_text(encoding='utf-8'); feat = br.parse_feature(text, source=fname);     scn = next((s for s in feat['scenarios'] if s['id'] == scid));     assert tag.lstrip('@') in (scn.get('tags') or []), '场景 %s 缺标签 %s（tags=%s）' % (scid, tag, scn.get('tags')); ctx['excl_feature'] = fname
 @step('when', '以排除标签 \\"([\\w\\-]+(?:,[\\w\\-]+)*)\\" 构建 BDD 套件（仅 ([\\w.\\-]+)）')
 def when_build_suite_excluding(ctx, tags, fname):
     import bdd_runner as br; old = os.environ.get('BDD_EXCLUDE_TAGS'); os.environ['BDD_EXCLUDE_TAGS'] = tags
     try:
-        tmp = Path(tempfile.mkdtemp(prefix='bdd-excl-')); shutil.copy(Path('features') / fname, tmp / fname); suite = br.build_suite(features_dir=tmp)
+        tmp = Path(tempfile.mkdtemp(prefix='bdd-excl-')); shutil.copy(_ROOT / 'features' / fname, tmp / fname); suite = br.build_suite(features_dir=tmp)
     finally:
         if old is None: os.environ.pop('BDD_EXCLUDE_TAGS', None)
         else:
@@ -1526,7 +1526,7 @@ def then_b17_guard_empty(ctx):
     from pathlib import Path; import pool_manifest_repo as _pmr; assert ctx['b17_err'] is None, ctx['b17_err'];     assert _pmr._check_cross_group_dup(Path(ctx['b17_inc']), ctx['b17_union']) == []
 @step('when', '检视还原工具与编排器脚本')
 def when_b17_inspect_restore(ctx):
-    from pathlib import Path;     ctx['b17_src'] = {'restore': Path('tools/consume/pool_restore.py').read_text(encoding='utf-8'), 'orch': Path('tools/consume/pool_orchestrator.py').read_text(encoding='utf-8'), 'installer': Path('tools/consume/pool-installer.sh').read_text(encoding='utf-8'), 'mirror': Path('tools/consume/pool_mirror.py').read_text(encoding='utf-8')}
+    from pathlib import Path;     ctx['b17_src'] = {'restore': (_ROOT / 'tools/consume/pool_restore.py').read_text(encoding='utf-8'), 'orch': (_ROOT / 'tools/consume/pool_orchestrator.py').read_text(encoding='utf-8'), 'installer': (_ROOT / 'tools/consume/pool-installer.sh').read_text(encoding='utf-8'), 'mirror': (_ROOT / 'tools/consume/pool_mirror.py').read_text(encoding='utf-8')}
 @step('when', '检视编排器脚本')
 def when_b17_inspect_orch(ctx): when_b17_inspect_restore(ctx)
 @step('when', '检视安装器脚本')
@@ -1917,7 +1917,6 @@ def _pty_drive(script_args, inputs, cwd, delete_source=False, timeout=900, delet
 def _b23_run(ctx, payload, delete_source=False, delete_at=0):
     import ast; import os as _os; import unittest as _unittest; pairs = [(a, b) for (a, b) in ast.literal_eval(payload)];     ctx['b23_dir'] = _b23_workdir();     args = ['bash', str(_ROOT / 'tools' / 'consume' / 'pool-installer.sh'), '--landing-root', _os.path.join(ctx['b23_dir'], 'landing')];     (out, rc) = _pty_drive(args, pairs, ctx['b23_dir'], delete_source=delete_source, delete_at=delete_at)
     if 'bootstrap 失败' in out: raise _unittest.SkipTest('ghcr 不可达，PTY 场景跳过（%s）' % out[-200:])
-    if rc == 5 and ('缺失' in out or '预检' in out or '池内' in out): raise _unittest.SkipTest('F-103c 过渡期：所选组池未发布到 ghcr（M5 后恢复真机 PTY）：%s' % out[-200:])
     (ctx['pty_out'], ctx['pty_rc']) = (out, rc); ctx['b23_menu'] = _b23_parse_menu(out)
 @step('when', 'PTY 驱动安装器 输入序列 (\\[.+\\])')
 def when_b23_pty(ctx, payload): _b23_run(ctx, payload)

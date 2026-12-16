@@ -11,6 +11,16 @@ from pool_registry import PoolError as _PoolError
 from pool_registry import pure_name, is_big_image, assert_repo_within_limit, assert_big_bucket, RepoLimitError, validate_pools_manifest
 from pool_config import GHCR_BASE, IMAGE_REPO, OWNER, BUILD_CTX, JWE_PUBLIC_KEY, CONTAINERD_SOCKET, CTR_ENC, SNAPSHOT as SNAPSHOT_PATH, lfs_repos, GOPROXY, cred_ghcr_token, cred_ghcr_env_name, IMAGE_SPLIT_GB, REPO_MAX_GB
 from pool_restore import ghcr_token as _ghcr_token, http_json as _http_json
+def _docker_build(build_args):
+    """docker build：新版 CLI 带 --provenance/--sbom；旧版(125 unknown flag)自动降级重试。"""
+    import subprocess as _sp
+    r = _sp.run(build_args)
+    if r.returncode == 0: return
+    err = _sp.run(build_args + ['--help'], capture_output=True).stderr.decode(errors='replace')
+    if r.returncode == 125 and 'unknown flag' in err:
+        slim = [a for a in build_args if a not in ('--provenance=false', '--sbom=false')]
+        sh(slim); return
+    raise SystemExit(r.returncode)
 def sh(cmd, env=None, cwd=None, capture=False):
     e = dict(os.environ)
     if env: e.update(env)
@@ -140,7 +150,7 @@ def stage_build(args, entries, image):
         if 'sha256' not in ent: raise RuntimeError('%s 尚未 fetch（缺 sha256）' % ent['name'])
     skipped = json.loads((ctx / 'skipped.json').read_text(encoding='utf-8')) if (ctx / 'skipped.json').exists() else []; manifest = build_pools_manifest(args.group, image, entries, skipped, Path(args.jwe_pub).resolve()); (ctx / 'pools-manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8'); lines = ['FROM scratch']
     for ent in entries: lines.append('COPY pools/%s/%s.tar pools/%s/' % (args.group, ent['name'], args.group))
-    lines.append('COPY pools-manifest.json pools/%s/' % args.group); (ctx / 'Dockerfile').write_text('\n'.join(lines) + '\n', encoding='utf-8'); sh(['docker', 'build', '--provenance=false', '--sbom=false', '-t', image, str(ctx)]); return manifest
+    lines.append('COPY pools-manifest.json pools/%s/' % args.group); (ctx / 'Dockerfile').write_text('\n'.join(lines) + '\n', encoding='utf-8'); _docker_build(['docker', 'build', '--provenance=false', '--sbom=false', '-t', image, str(ctx)]); return manifest
 def ctr_enc(args, sub, capture=False): env = {'CONTAINERD_ADDRESS': args.address}; return sh([args.ctr_enc, '-a', args.address, '--namespace', 'pool'] + sub, env=env, capture=capture)
 def _plain_ctr(args, sub, capture=False):
     plain = os.environ.get('POOL_CTR_BIN')
@@ -150,7 +160,14 @@ def stage_encrypt(args, entries, image):
     ctx = Path(args.ctx) / args.group; img_tar = ctx / 'image.tar'; sh(['docker', 'save', image, '-o', str(img_tar)]); ctr_enc(args, ['images', 'import', '--no-unpack', str(img_tar)]); man = json.loads((ctx / 'pools-manifest.json').read_text(encoding='utf-8'))
     for m in man['repos']:
         if m['encrypted']: ctr_enc(args, ['images', 'encrypt', '--recipient', 'jwe:' + str(Path(args.jwe_pub).resolve()), '--platform', 'linux/amd64', '--layer', str(m['layer_index']), image])
-    info = ctr_enc(args, ['images', 'layerinfo', '--platform', 'linux/amd64', image], capture=True); man['_layerinfo'] = info; (ctx / 'pools-manifest.json').write_text(json.dumps(man, ensure_ascii=False, indent=2), encoding='utf-8'); print(info); return info
+    try:
+        info = ctr_enc(args, ['images', 'layerinfo', '--platform', 'linux/amd64', image], capture=True)
+    except (RuntimeError, SystemExit):
+        # 旧版 containerd(<=1.6) 无 images layerinfo 子命令；公开组（无加密层）可降级继续
+        man2 = json.loads((ctx / 'pools-manifest.json').read_text(encoding='utf-8'))
+        if any(m['encrypted'] for m in man2['repos']): raise
+        info = ''; print('POOL_LAYERINFO_SKIP 旧版 ctr 无 layerinfo，公开组降级')
+    man['_layerinfo'] = info; (ctx / 'pools-manifest.json').write_text(json.dumps(man, ensure_ascii=False, indent=2), encoding='utf-8'); print(info); return info
 def redline_check(layerinfo_text, manifest):
     rows = {}
     for line in layerinfo_text.splitlines():
@@ -240,7 +257,12 @@ def _docker_pull_verify(tok, repo_path, tag):
     if p.returncode != 0: raise RuntimeError('F-73 pull 终验失败 %s：%s' % (full_ref, (p.stderr or p.stdout or b'').decode(errors='replace')[-200:]))
     print('PULL_VERIFY %s OK' % full_ref)
 def stage_push(args, image, stable=None):
-    info = ctr_enc(args, ['images', 'layerinfo', '--platform', 'linux/amd64', image], capture=True)
+    try:
+        info = ctr_enc(args, ['images', 'layerinfo', '--platform', 'linux/amd64', image], capture=True)
+    except (RuntimeError, SystemExit):
+        man0 = json.loads((Path(args.ctx) / args.group / 'pools-manifest.json').read_text(encoding='utf-8'))
+        if any(m['encrypted'] for m in man0['repos']): raise
+        info = ''; print('POOL_LAYERINFO_SKIP 旧版 ctr 无 layerinfo，公开组降级（push 侧）')
     print('--- layerinfo（红线审计）---\n%s' % (info or '(空)'), flush=True)
     ctx = Path(args.ctx) / args.group
     man = json.loads((ctx / 'pools-manifest.json').read_text(encoding='utf-8'))
@@ -274,7 +296,7 @@ def stage_meta(args, entries, image, meta_image=None, meta_stable=None):
         djson = payloads / ('d-%s.json' % l['digest'].split(':')[1][:12]); djson.write_text(json.dumps(l), encoding='utf-8'); sh(['go', 'run', go_file, '--descriptor', str(djson.resolve()), '--out', str(out.resolve())], env={'GOPROXY': os.environ.get('GOPROXY', GOPROXY)}, cwd=go_cwd)
     mlines = ['FROM scratch', 'COPY payloads/ payloads/']; (ctx / 'Dockerfile.meta').write_text('\n'.join(mlines) + '\n', encoding='utf-8')
     if meta_image is None: meta_image = image + '-meta'
-    sh(['docker', 'build', '--provenance=false', '--sbom=false', '-t', meta_image, '-f', str(ctx / 'Dockerfile.meta'), str(ctx)]); sh(['docker', 'push', meta_image])
+    _docker_build(['docker', 'build', '--provenance=false', '--sbom=false', '-t', meta_image, '-f', str(ctx / 'Dockerfile.meta'), str(ctx)]); sh(['docker', 'push', meta_image])
     if meta_stable: sh(['docker', 'tag', meta_image, meta_stable]); sh(['docker', 'push', meta_stable])
     print('META_OK %s（payloads=%d）' % (meta_image, len(jwe_layers)))
 DEFAULT_TAG = time.strftime('%Y%m%d-%H%M')
