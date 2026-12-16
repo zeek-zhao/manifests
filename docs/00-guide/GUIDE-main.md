@@ -222,6 +222,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 - **工具包强制更新与离线复用**（F-99j）：安装器新增 `--force`（无条件重拉 `:kit`，绕过 digest 比对——南大等拉透代理探测失败静默复用旧工具包时用它）与 `--offline`（跳过远端 digest 探测、GHCR 访问与清单镜像 fetch，直接复用本地工具包与已落位镜像/裸仓；两者互斥）。远端 digest 探测失败不再静默：会打印「无法比对远端 digest…本次沿用本地 kit…要强制更新请 --force 或改 ghcr.io 直连」。工具包更新落盘后自动 exec 重启进新版安装器（原参数剔除 --force，防死循环）。
 - **桶缓存**（F-99m）：落位/镜像同步会在 `<落位根>/.bucket-cache/<桶>/` 按仓 tar 的 sha256 缓存已下载的仓包——同镜像 digest 重跑安装器/mirror-sync 时命中缓存，大层零网络下载（仅重验清单小请求）。该目录**不会被工具自动清理**，磁盘紧张时手动 `rm -rf <落位根>/.bucket-cache` 即可（下次重跑重新生成）。installer 落位完成后的 plan 会显示当前缓存个数与体积。
 - **检出对象本地命中**（F-99n）：checkout.sh 在 repo init 后按清单逐仓直写 `.repo/project-objects/<owner>/<name>.git.git/objects/info/alternates → <mirror>/<owner>/<name>.git/objects`（repo 的 --reference 在本落位布局下不落盘该文件，F-99k 真机实证），并预置协商 refs——**重跑 repo sync 每仓网络从 ~29MB 降到 MB 级**：sync 的网络构成 = 引用协商必联（refs 广告/钉 revision 比对，小流量）+ 对象包下载（修复后仅钉 revision 变化的仓需要）。**自查**：`cat .repo/project-objects/*/*.git.git/objects/info/alternates`（有内容且指向落位根=本地对象生效）；检出完成后脚本输出【检出统计】逐仓标注 [本地对象]/[网络回退]。镜像缺仓自动跳过走网络回退。
+- **alternates 相对路径化**（F-101）：上述 alternates 行写为**相对路径**（相对 alternates 文件所在目录解析）——工作区 `.repo` 引用本地 mirror 用相对路径，**mirror 与工作区相对位置不变即可用（两者整目录一起搬家也成立）**，不受宿主路径环境变化影响；旧的绝对路径行仍被统计块兼容识别。镜像根单独移动后重跑 `checkout.sh` 重新检出即可恢复本地命中。
 - **FAQ：提示/话术还是旧文案**（F-99j）：说明本地工具包是旧版而探测链路失效。处理：`bash pool-installer.sh --force` 重取一次工具包（更新后自动重启进新版）；网络完全不可用时下次用 `--offline` 直接复用本地落位。
 - **永不删清单**（F-99j 明示）：安装器/同步链路任何路径都不删除清单产物——落位裸仓、`:kit` 工具包镜像、`manifests.git` 种子；清理仅限人工（列表类临时文件在 `pool-tools/.trash/`）。
 - **话术优先封装脚本**（F-99h）：更新镜像 = `bash <mirror根>/mirror-sync.sh`；检出/更新工作区 = `bash <mirror根>/checkout.sh <工作区>`（自动切分支）；代理 = `bash <kit>/github-proxy-config.sh set`；裸 git/repo 命令仅作附录。
@@ -251,6 +252,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.15 | 2026-12-15 | F-100 v3.5 T6：§7.1 tag 选择改浮标优先（时间戳仅回退 + 解密失败自动回退浮标重试） |
 | v1.16 | 2026-12-16 | F-100 v3.6：§7.1 新增 [0/6] 版本自检（build-stamp vs ghcr 最新 test tag、pull 提示、DEMO_SKIP_VERSION_CHECK）+ 浮标回滚方法；密钥改 Secret POOL_MIRROR_AGE_KEY 注入；清理策略改浮标+最新 1 个时间戳 |
 | v1.17 | 2026-12-16 | F-100 v3.6.1：§7.1 注明 stamp 一律 UTC（本地 CST vs CI UTC 字符串比较错位致 CI 误判旧镜像）；run-tests 新增版本自检两分支断言（伪旧 stamp 拦截 exit10 / 真实 UTC stamp 放行）；清理脚本保护挂浮标的 version 不删 |
+| v1.18 | 2026-12-16 | F-101：§6.1 alternates 相对路径化说明（相对 alternates 所在目录解析，镜像+工作区整目录搬家仍有效；旧绝对行统计兼容；镜像根单独移动后重跑 checkout.sh） |
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |
