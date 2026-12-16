@@ -647,6 +647,14 @@ else
   printf '%s\n%s\n' "$MIRROR_ROOT_ABS" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$MARK_FILE"
   echo "落位根标记已写入: $MARK_FILE"
 fi
+# F-102 ①7 天未同步提醒（只提醒不代跑；报告不存在=首次落位不提醒）：
+# mirror-sync.sh 每轮覆写 <mirror根>/pool-sync-report.txt，mtime 即上次同步时间。
+if [ -f "$MIRROR_ROOT_ABS/pool-sync-report.txt" ]; then
+  _sync_age=$(( $(date +%s) - $(stat -c %Y "$MIRROR_ROOT_ABS/pool-sync-report.txt" 2>/dev/null || echo 0) ))
+  if [ "$_sync_age" -gt 604800 ]; then
+    echo "提示: 镜像上次同步为 $(date -d @"$(stat -c %Y "$MIRROR_ROOT_ABS/pool-sync-report.txt")" '+%Y-%m-%d %H:%M')（超过 7 天），建议先执行: bash $MIRROR_ROOT_ABS/mirror-sync.sh --repos-only"
+  fi
+fi
 if [ "$CONFIG_ONLY" = 1 ]; then
   _KEYF=""
   for _kd in "$KEY_FOUND" "$TOOLS_DIR"; do [ -f "$_kd/jwe.key" ] && { _KEYF="$_kd/jwe.key"; break; }; done
