@@ -36,7 +36,7 @@ def _render_remotes_xml(fetch: str) -> str:
 _PLATFORM_REMOTE = {'github': 'github_https', 'gitee': 'gitee_https', 'gitlab': 'gitlab_https', 'yocto': 'yoctoproject_https', 'yoctoproject': 'yoctoproject_https'}
 def remote_for_platform(platform: str) -> str: return _PLATFORM_REMOTE.get(str(platform or '').strip().lower(), DEFAULT_REMOTE)
 def _render_group_from_snapshot(group: str, snapshot: dict) -> str:
-    projects = [r for r in snapshot.get('repositories', []) if str(r.get('image') or '').strip() == group]; lines = [XML_DECL, '<manifest>']
+    projects = [r for r in snapshot.get('repositories', []) if (str(r.get('image') or r.get('groups') or '').strip() == group)]; lines = [XML_DECL, '<manifest>']
     for r in projects:
         branch = str(r.get('branch') or '').strip(); revision = 'refs/heads/%s' % branch if branch else r.get('head') or 'HEAD'; remote = remote_for_platform(r.get('platform')); attrs = [('path', r.get('path', '')), ('remote', remote), ('groups', ','.join(r.get('groups') or [])), ('name', r.get('name', '')), ('revision', revision)]
         if branch: attrs.append(('dest-branch', branch))

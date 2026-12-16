@@ -52,17 +52,21 @@ def parse_listing(text):
         name = line[4:].split(' / ')[0].strip()
         if name: out.append(name)
     return out
+def _bucket_of(r):
+    from pool_config import _bucket_of as _b; return _b(r)
+def _repo_is_private(r):
+    from pool_config import _repo_is_private as _p; return _p(r)
 def snapshot_group_listing(snapshot_path, group):
     import json; from pathlib import Path as _Path
     try: data = json.loads(_Path(snapshot_path).read_text(encoding='utf-8'))
     except (OSError, ValueError): return []
     rows = []
     for r in data.get('repositories', []):
-        if str(r.get('image') or '').strip() != group: continue
+        if _bucket_of(r) != group: continue
         full = str(r.get('name') or '').strip(); pure = full.rsplit('/', 1)[-1]
         if pure.endswith('.git'): pure = pure[:-4]
         if not pure: continue
-        purpose = str(r.get('purpose') or '').strip() or '（用途未登记）'; enc = '加密' if str(r.get('仓库属性', '')).strip() == 'private' else '明文'; rows.append('  - %s / %s / %s' % (pure, purpose, enc))
+        purpose = str(r.get('description') or '').strip() or '（用途未登记）'; enc = '加密' if _repo_is_private(r) else '明文'; rows.append('  - %s / %s / %s' % (pure, purpose, enc))
     return rows
 def _snapshot_retired(snapshot_path):
     import json; from pathlib import Path as _Path
@@ -79,7 +83,7 @@ def snapshot_active_buckets(snapshot_path):
     except (OSError, ValueError): return ([], retired)
     buckets = {}
     for r in data.get('repositories', []):
-        img = str(r.get('image') or '').strip()
+        img = _bucket_of(r)
         if img and img not in retired: buckets[img] = buckets.get(img, 0) + 1
     return (sorted(buckets), retired)
 def load_pool_stats(stats_path):
@@ -96,13 +100,13 @@ def snapshot_group_menu(snapshot_path, stats_path=None):
     except (OSError, ValueError): return {}
     stats = load_pool_stats(stats_path) if stats_path else {}; buckets = {}
     for r in data.get('repositories', []):
-        img = str(r.get('image') or '').strip()
+        img = str(r.get('groups') or '').strip()
         if img: buckets[img] = buckets.get(img, 0) + 1
     menu = {}
     for r in data.get('repositories', []):
-        g = str(r.get('image') or '').strip()
+        g = _bucket_of(r)
         if not g or g in retired: continue
-        private = str(r.get('仓库属性', '')).strip() == 'private'; item = menu.setdefault(g, {'repos': 0, 'size_mb': stats.get(g, 0.0) if isinstance(stats.get(g), (int, float)) else 0.0, 'private': 0, 'image_ref': '', 'visibility': 'unknown'})
+        private = _repo_is_private(r); item = menu.setdefault(g, {'repos': 0, 'size_mb': stats.get(g, 0.0) if isinstance(stats.get(g), (int, float)) else 0.0, 'private': 0, 'image_ref': '', 'visibility': 'unknown'})
         try: from pool_config import IMAGE_REPO as _irepo
         except Exception: _irepo = 'ghcr.io/zeek/manifests'
         if isinstance(stats.get(g), dict): item['image_ref'] = stats[g].get('image_ref') or '%s:%s' % (_irepo, g); item['visibility'] = stats[g].get('visibility', 'unknown')

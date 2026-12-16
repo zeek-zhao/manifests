@@ -47,7 +47,7 @@ def autofill_main(argv=None) -> int:
     wb = load_workbook(args.xlsx)
     ws = wb['repos']
     header = {str(ws.cell(row=1, column=c).value or '').strip(): c for c in range(1, ws.max_column + 1)}
-    FILL = ['branch', 'platform', 'description', '仓库属性']
+    FILL = ['branch', 'platform', 'description', 'groups']
     actions: list[tuple[int, str, str, object]] = []
     cache: dict[str, dict | None] = {}
     for r in range(DATA_START_ROW, ws.max_row + 1):
@@ -67,7 +67,7 @@ def autofill_main(argv=None) -> int:
         if 'branch' in empties and m.get('default_branch'): actions.append((r, name, 'branch', m['default_branch']))
         if 'platform' in empties: actions.append((r, name, 'platform', 'github'))
         if 'description' in empties and m.get('description'): actions.append((r, name, 'description', m['description']))
-        if '仓库属性' in empties: vis = 'private' if m.get('visibility') == 'private' or m.get('private') else 'public'; actions.append((r, name, '仓库属性', vis))
+        if 'groups' in empties: vis = 'private' if m.get('visibility') == 'private' or m.get('private') else 'public'; actions.append((r, name, 'groups', vis))
     if args.mark_deleted:
         deleted_path = args.xlsx.parent / 'deleted-repos.json'
         known: list[str] = []
@@ -155,7 +155,7 @@ def sync_self_main(argv=None) -> int:
         description = repo.get('description') or ''
         if str(ws.cell(row=r, column=col['description']).value or '').strip() != description.strip(): ws.cell(row=r, column=col['description']).value = description; row_changes.append('description=API')
         visibility = 'private' if repo.get('visibility') == 'private' or repo.get('private') else 'public'
-        if str(ws.cell(row=r, column=col['仓库属性']).value or '').strip() != visibility: ws.cell(row=r, column=col['仓库属性']).value = visibility; row_changes.append(f'仓库属性={visibility}')
+        if str(ws.cell(row=r, column=col['groups']).value or '').strip() != visibility: ws.cell(row=r, column=col['groups']).value = visibility; row_changes.append(f'groups={visibility}')
         if not str(ws.cell(row=r, column=col['path']).value or '').strip(): ws.cell(row=r, column=col['path']).value = 'project/' + name[len(prefix):].removesuffix('.git'); row_changes.append('path 补全')
         if row_changes: actions.append(f'row {r}: {name} 更新 ' + ', '.join(row_changes))
     new_names = [n for n in upstream if n not in seen_names]
@@ -163,7 +163,7 @@ def sync_self_main(argv=None) -> int:
         repo = upstream[name]
         r = ws.max_row + 1
         repo_short = name[len(prefix):-len('.git')]
-        defaults = {'name': name, 'path': f'project/{repo_short}', 'branch': repo.get('default_branch', ''), 'platform': 'github', 'description': repo.get('description') or '', '仓库属性': 'private' if repo.get('visibility') == 'private' or repo.get('private') else 'public'}
+        defaults = {'name': name, 'path': f'project/{repo_short}', 'branch': repo.get('default_branch', ''), 'platform': 'github', 'description': repo.get('description') or '', 'groups': 'private' if repo.get('visibility') == 'private' or repo.get('private') else 'public'}
         for (key, value) in defaults.items():
             if key in col: ws.cell(row=r, column=col[key]).value = value
         actions.append(f'row {r}: {name} 新增（API）')
@@ -181,8 +181,8 @@ def sync_self_main(argv=None) -> int:
     return 0
 SHEET = '动态统计'
 DATA_START = 3
-HEADERS = ['name', 'platform', '标签分类', '仓库属性', 'stars', 'forks', 'pushed_at']
-DOCS = {'name': '仓库全名 owner/repo.git（与 repos 表一致）', 'platform': '托管平台（github 行才有 API 指标，其余平台留空）', '标签分类': '引自 repos 表标签分类（管理统计维度）', '仓库属性': 'public/private（引自 repos 表）', 'stars': 'GitHub API stargazers_count（实时拉取）', 'forks': 'GitHub API forks_count（实时拉取）', 'pushed_at': 'GitHub API pushed_at（UTC 日期部分）'}
+HEADERS = ['name', 'platform', 'groups', 'stars', 'forks', 'pushed_at']
+DOCS = {'name': '仓库全名 owner/repo.git（与 repos 表一致）', 'platform': '托管平台（github 行才有 API 指标，其余平台留空）', 'groups': '引自 repos 表 groups 列（双轨制：自有仓=public/private 由 CI 周期任务维护、外部仓=topic；管理统计维度）', 'stars': 'GitHub API stargazers_count（实时拉取）', 'forks': 'GitHub API forks_count（实时拉取）', 'pushed_at': 'GitHub API pushed_at（UTC 日期部分）'}
 AUX_TAG_HEAD = 2
 AUX_PLAT_HEAD = 19
 AUX_VIS_ROW = 26
@@ -214,7 +214,7 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
         full = r['name']
         key = full[:-4] if full.endswith('.git') else full
         m = metrics.get(key, {})
-        vals = [full, r.get('platform') or '', r.get('标签分类') or '', r.get('仓库属性') or '', m.get('stars'), m.get('forks'), m.get('pushed_at')]
+        vals = [full, r.get('platform') or '', r.get('groups') or '', m.get('stars'), m.get('forks'), m.get('pushed_at')]
         for (c, v) in enumerate(vals, 1):
             cell = ws.cell(row, c)
             if v is not None: cell.value = v
@@ -222,26 +222,19 @@ def build_sheet(wb, repos: list[dict], metrics: dict) -> None:
     ws.freeze_panes = 'A3'
     ws.auto_filter.ref = f'A1:{get_column_letter(len(HEADERS))}{row - 1}'
     gh_rows = DATA_START + len(repos) - 1
-    stat = wb['统计']
-    tag_start = None
-    for r in range(1, stat.max_row + 1):
-        if stat.cell(r, 1).value == '标签分类体系（在此维护清单，下拉与统计自动跟随）': tag_start = r + 1; break
-    labels = []
-    if tag_start:
-        r = tag_start
-        while stat.cell(r, 1).value: labels.append(stat.cell(r, 1).value); r += 1
-    ws.cell(1, 10).value = '标签分布（图表数据源，勿手改）'
+    labels = sorted({str(r.get('groups') or '').strip() for r in repos} - {''})
+    ws.cell(1, 10).value = 'groups 分布（图表数据源，勿手改）'
     for (i, lab) in enumerate(labels): ws.cell(AUX_TAG_HEAD + i, 9).value = lab; ws.cell(AUX_TAG_HEAD + i, 10).value = f'=COUNTIF($C${DATA_START}:$C${gh_rows},I{AUX_TAG_HEAD + i})'
     platforms = sorted({r.get('platform') or '' for r in repos})
     ws.cell(18, 10).value = '平台分布（图表数据源，勿手改）'
     for (i, p) in enumerate(platforms): ws.cell(AUX_PLAT_HEAD + i, 9).value = p; ws.cell(AUX_PLAT_HEAD + i, 10).value = f'=COUNTIF($B${DATA_START}:$B${gh_rows},I{AUX_PLAT_HEAD + i})'
-    ws.cell(25, 10).value = '仓库属性（图表数据源，勿手改）'
-    for (i, v) in enumerate(('public', 'private')): ws.cell(AUX_VIS_ROW + i, 9).value = v; ws.cell(AUX_VIS_ROW + i, 10).value = f'=COUNTIF($D${DATA_START}:$D${gh_rows},I{AUX_VIS_ROW + i})'
+    ws.cell(25, 10).value = 'public/private（自有仓 groups，图表数据源，勿手改）'
+    for (i, v) in enumerate(('public', 'private')): ws.cell(AUX_VIS_ROW + i, 9).value = v; ws.cell(AUX_VIS_ROW + i, 10).value = f'=COUNTIF($C${DATA_START}:$C${gh_rows},I{AUX_VIS_ROW + i})'
     _add_charts(ws, len(labels), len(platforms))
     _auto_width(ws)
 def _add_charts(ws, n_labels: int, n_plats: int) -> None:
     bar = BarChart()
-    (bar.type, bar.style, bar.title) = ('col', 10, '标签分类分布')
+    (bar.type, bar.style, bar.title) = ('col', 10, 'groups 分布')
     bar.add_data(Reference(ws, min_col=10, min_row=AUX_TAG_HEAD, max_row=AUX_TAG_HEAD + n_labels - 1), titles_from_data=False)
     bar.set_categories(Reference(ws, min_col=9, min_row=AUX_TAG_HEAD, max_row=AUX_TAG_HEAD + n_labels - 1))
     (bar.height, bar.width, bar.legend) = (8, 18, None)

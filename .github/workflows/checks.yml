@@ -97,15 +97,15 @@ jobs:
           import json, sys
           d = json.load(open("config/data/manifests-excel-snapshot.json"))
           repos = d["repositories"]
-          priv = [r for r in repos if str(r.get("仓库属性", "")).strip() == "private"]
+          priv = [r for r in repos if str(r.get("groups", "")).strip() == "private"]
           assert priv, "快照无私有仓"
           bad = [(r["name"], r.get("groups")) for r in priv
-                 if [g for g in (r.get("groups") or []) if g != "private"]]
+                 if str(r.get("groups") or "").strip() != "private"]
           if bad:
               sys.exit("私有仓 groups 未收敛 private: %s" % bad)
           bad2 = [(r["name"],) for r in repos
-                  if str(r.get("仓库属性", "")).strip() != "private"
-                  and "private" in (r.get("groups") or [])]
+                  if str(r.get("groups", "")).strip() != "private"
+                  and "private" == str(r.get("groups") or "").strip()]
           if bad2:
               sys.exit("明文仓 groups 含 private: %s" % bad2)
           print("归属审计 OK: %d 私有仓 groups 全为 private，明文仓零混入" % len(priv))

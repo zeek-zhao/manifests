@@ -22,7 +22,7 @@ def retired_gate(snap):
         from pool_config import groups as _groups; listed = set(_groups())
     except Exception:
         listed = set()
-    used_images = {str(r.get("image") or "").strip() for r in snap.get("repositories", [])} - {""}; violations = sorted((used_images & retired) | (listed & retired))
+    used_images = {str(r.get("groups") or "").strip() for r in snap.get("repositories", [])} - {""}; violations = sorted((used_images & retired) | (listed & retired))
     if violations:
         print("FAIL 退役名泄漏到可选组/分桶清单：%s（retired_images=%s）" % (violations, sorted(retired))); return violations
     print("OK 退役名门禁通过（retired=%s 不在可选组/分桶）" % sorted(retired)); return []

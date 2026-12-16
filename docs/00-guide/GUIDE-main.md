@@ -15,6 +15,8 @@
 
 `manifests` 以 `config/data/manifests.xlsx` 为单一事实来源，生成 repo XML 清单，并提供两条消费路径：
 
+- **repos 表七列口径（F-103）**：`name | path | branch | platform | groups | linkfiles | description`。`groups` 双轨制：自有仓（OWNER 前缀）= `public/private`（由 CI 周期任务按 GitHub API 维护），外部仓 = topic 值；`path = <groups>/<仓名去 .git>`；image/topic/groups_manual/仓库属性/标签分类/purpose/note 列已退役（topic 并入 groups、三知识列合并进 description）；动态统计 sheet 的分布公式与图表挂 `groups` 列。
+
 1. **标准 repo 路径**（联网）：`repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/<owner>.xml && repo sync -j30`。
 2. **镜像池路径**（离线/受限网络）：仓库组打包为 ghcr 加密容器镜像池，curl 一个脚本即可交互选组、批量还原为本地裸仓池并一键检出。
 
@@ -283,3 +285,4 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.10 | 2026-12-14 | F-99m：§6.1 桶缓存（.bucket-cache 按 sha256 缓存仓包，同 digest 重跑零大层下载、不自动清理、手动 rm -rf 说明）；下载透明化（DL_START/DL_DONE/进度心跳）；kit 更新交互 [Y/n]（默认 Y）与 --yes 非交互 |
 | v1.11 | 2026-12-14 | F-99n：§6.1 检出对象本地命中——checkout.sh 直写 project-objects alternates（--reference 不落盘的修复）+ 协商 refs 预置（重跑 sync ~29MB/仓→MB 级）+【检出统计】逐仓 [本地对象]/[网络回退] 与 alternates 自查命令；附录裸命令改 file:// 本地镜像为主、github 真仓回退 |
 | v1.12 | 2026-12-14 | F-99p：新增交叉引用 REF-20261214-001（桶镜像还原与落位使用全解：registry v2 原理/http_blob 日志/桶缓存/离线复用/FAQ，交接向）；本手册仍为操作唯一入口 |
+| v1.20 | 2026-12-16 | F-103：§1 数据源章节增补 repos 表七列口径（groups 双轨制/path=groups/<repo>/退役列清单/动态统计挂 groups） |

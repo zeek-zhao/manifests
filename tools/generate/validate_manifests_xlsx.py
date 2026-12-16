@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-'Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11).'
+'Validate / normalize / snapshot the Excel workbook (DSN-20261128-001 §9, §11; F-103 七列口径).'
 import argparse, re, sys, zipfile
 import html as _html
 from pathlib import Path
@@ -15,16 +15,15 @@ DEFAULT_XLSX = gm.DEFAULT_XLSX
 DEFAULT_SNAPSHOT = gm.DEFAULT_SNAPSHOT
 DATA_START_ROW = 2
 (MAX_WRAP_WIDTH, MAX_PLAIN_WIDTH) = (26, 18)
-TAG_CATEGORIES = ['AI应用与工具', 'C++工具与桌面', 'DevOps与CI/CD', 'ROS与机器人', 'Yocto与嵌入式构建', '企业级项目', '元工具与工程流程', '博客与知识发布', '学习与示例', '嵌入式与驱动', '独立产品与应用', '笔记与知识库', '运维与监控', 'Web与前端']
-VISIBILITY_VALUES = ['public', 'private']
-WRAP_COLUMNS = {'name', 'path', 'groups_manual', 'linkfiles', 'description', 'purpose', 'note'}
-NARROW_COLUMNS = {'branch', 'platform', '仓库属性', '标签分类', 'suggested_action', 'value', 'key', '区块'}
+GROUPS_DOMAIN = sorted(gm.KNOWN_GROUPS)
+WRAP_COLUMNS = {'name', 'path', 'linkfiles', 'description'}
+NARROW_COLUMNS = {'branch', 'platform', 'groups', 'value', 'key', '区块'}
 HEADER_FILL = PatternFill('solid', fgColor='37474F')
 BAND_FILL_A = PatternFill('solid', fgColor='D6DEE7')
 BAND_FILL_B = PatternFill('solid', fgColor='EBEFF4')
 TITLE_FILL = PatternFill('solid', fgColor='263238')
-COLUMN_DOCS = {'repos': {'name': '仓库名 owner/repo.git（唯一键；yoctoproject 允许裸 repo.git）', 'path': '检出路径（唯一，不以 / 开头；自有行空则 sync 补 project/<repo>）', 'branch': '分支（自有行由 excel-sync 按 API default_branch 刷新）', 'platform': '托管平台 gitee/github/gitlab/yoctoproject（外键→remotes 表）', 'topic': '主题（slug 用于 by-topic 维度）', 'groups_manual': '手填同步组（逗号分隔）；派生组（platform/topic/visibility/owner）由生成时计算，不回写 Excel（B20/R15）', 'linkfiles': '软链 src:dest，多条分号分隔（人工维护，自动化永不覆盖）', 'description': '仓库描述（自有行由 excel-sync 从 API 刷新）', 'purpose': '仓库用途（人工知识列，自动化永不覆盖）', 'contents': '主要内容（人工知识列）', 'relations': '仓库间关系（人工知识列）', '仓库属性': 'public/private（自有行由 excel-sync 按 API visibility 刷新）', '标签分类': '统一标签体系（下拉可选，清单维护于统计表）', 'suggested_action': '维护建议（保留/更新/待确认/废弃，自由文本）', 'note': '备注（上游消失标注等）', 'image': '机器生成列：private/topic/other，每次生成自动覆盖，禁止人工修改'}, 'remotes': {'platform': '平台名（repos.platform 外键）', 'https_url': 'HTTPS fetch 地址', 'git_url': 'git:// fetch 地址（可空）', 'proxy_https_url': '代理 HTTPS fetch 地址（use_proxy_https=TRUE 时生效）'}, 'config': {'键': '配置键', '值': '配置值', '说明': '含义'}}
-README_ROWS = [('A.流程|1', '修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。'), ('A.流程|2', '人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。'), ('A.流程|3', '合并后人工触发 excel-sync：同步自有仓库（上游消失的行将被删除、新增仓库自动追加）→刷新动态统计与图表→确定性重建 manifests→--check→有差异才提交（[skip ci]）。'), ('A.流程|4', '自有行（name 以 config.self_owner 开头）由自动化维护：branch/platform/description/仓库属性自动刷新；人工维护 path（已有值不覆盖）与 groups_manual/topic/知识列（永不覆盖）。B20/R15：体积列已退役，构建期由 pool_build._du_mb 实测（R08）。'), ('B.结构|1', 'repos/remotes/config 三表结构（B20/R15）：第 1 行表头（下拉自第 1 行即可点选）/ 第 2 行起数据；列说明已整体迁到独立的「字段说明」sheet，机器解析无歧义。'), ('B.结构|2', '标签分类列下拉=内联枚举（14 类）+TagCategories 命名区域双保险；统计表按 public/private 与标签自动计数（COUNTIF/COUNTA）。'), ('B.字典|repos.仓库属性', 'public/private（GitHub API 实值，excel-sync 自动刷新）。'), ('B.字典|repos.topic', '主题标签，驱动 by-topic 维度文件与 groups 派生属性（TSK-010）。'), ('B.字典|动态统计', 'GitHub API 实时拉取 stars/forks/size/pushed_at，含 4 张图表（标签分布条形/平台饼/size Top15 条形/public-private 饼）；gitee/gitlab/yoctoproject 平台指标留空。'), ('C.指引|1', '双轨分工：groups/topic=manifest 拉取维度（技术栈/生态），标签分类=管理统计维度（业务属性）；两者由不同场景使用，不强行合并。'), ('C.指引|2', '文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-main.md。')]
+COLUMN_DOCS = {'repos': {'name': '仓库名 owner/repo.git（唯一键；yoctoproject 允许裸 repo.git）', 'path': '检出路径 = <groups>/<仓名去 .git>（唯一，不以 / 开头）', 'branch': '分支（自有行由 excel-sync 按 API default_branch 刷新）', 'platform': '托管平台 github/gitee/gitlab/yoctoproject（外键→remotes 表）', 'groups': '双轨制：自有仓=public/private（GitHub API 实值，CI 周期任务维护）；外部仓=topic 值（如 Robotics/linux/base）', 'linkfiles': '软链 src:dest，多条分号分隔（人工维护，自动化永不覆盖）', 'description': '仓库描述（自有行由 excel-sync 从 API 刷新）'}, 'remotes': {'platform': '平台名（repos.platform 外键）', 'https_url': 'HTTPS fetch 地址', 'git_url': 'git:// fetch 地址（可空）', 'proxy_https_url': '代理 HTTPS fetch 地址（use_proxy_https=TRUE 时生效）'}, 'config': {'键': '配置键', '值': '配置值', '说明': '含义'}}
+README_ROWS = [('A.流程|1', '修改入口：CI 人工触发 excel-validate，基于 base 分支（默认 main）创建 excel/update-<时间戳> 分支并完成校验与规范化（含下拉与统计公式刷新），产生且仅一个提交，不自动合并。'), ('A.流程|2', '人工流转：拉取该分支→本地修改 Excel→推送→合并回主分支→删除该分支。'), ('A.流程|3', '合并后人工触发 excel-sync：同步自有仓库（上游消失的行将被删除、新增仓库自动追加）→刷新动态统计与图表→确定性重建 manifests→--check→有差异才提交（[skip ci]）。'), ('A.流程|4', '自有行（name 以 config.self_owner 开头）由自动化维护：branch/platform/description/groups（public/private 实值）自动刷新；外部仓 groups=topic 值（双轨制）。F-103：repos 表 7 列（name/path/branch/platform/groups/linkfiles/description）。'), ('B.结构|1', 'repos/remotes/config 三表结构：第 1 行表头（下拉自第 1 行即可点选）/ 第 2 行起数据；列说明见独立的「字段说明」sheet，机器解析无歧义。'), ('B.结构|2', 'groups 列下拉=值域（public/private + 外部 topic）；统计表按 groups 与平台自动计数（COUNTIF/COUNTA）。'), ('B.字典|repos.groups', '双轨制：自有仓=public/private 由 CI 周期任务维护、外部仓=topic。'), ('B.字典|动态统计', 'GitHub API 实时拉取 stars/forks/pushed_at，含 groups 分布图表；非 github 平台指标留空。'), ('C.指引|1', 'groups 是唯一分组维度（manifest include/group-<groups>.xml 与动态统计共用）。'), ('C.指引|2', '文档目录与命名规范见 AGENTS.md §6；完整使用说明见 docs/00-guide/GUIDE-main.md。')]
 def _style_sheet(ws, header, band=False):
     ws.freeze_panes = f'A{DATA_START_ROW}'
     for cell in ws[1]: cell.fill = HEADER_FILL; cell.font = Font(bold=True, color='FFFFFF')
@@ -45,22 +44,22 @@ def _tight_widths(ws):
 def _rebuild_stats(wb, header, platform_values):
     if '统计' in wb.sheetnames: del wb['统计']
     ws = wb.create_sheet('统计')
-    L = {n: get_column_letter(header.index(n) + 1) for n in ('仓库属性', '标签分类', 'platform')}
+    L = {n: get_column_letter(header.index(n) + 1) for n in ('groups', 'platform')}
     ws['A1'].value = '清单统计（公式随 repos 数据自动更新，勿手改公式）'
     ws['A1'].font = Font(bold=True, size=13, color='FFFFFF')
     ws['A1'].fill = TITLE_FILL
     (ws['A3'], ws['B3']) = ('仓库总数', '=COUNTA(repos!$A:$A)-2')
-    (ws['A4'], ws['B4']) = ('public', f"""=COUNTIF(repos!${L['仓库属性']}:${L['仓库属性']},"public")""")
-    (ws['A5'], ws['B5']) = ('private', f"""=COUNTIF(repos!${L['仓库属性']}:${L['仓库属性']},"private")""")
+    (ws['A4'], ws['B4']) = ('public', f"""=COUNTIF(repos!${L['groups']}:${L['groups']},"public")""")
+    (ws['A5'], ws['B5']) = ('private', f"""=COUNTIF(repos!${L['groups']}:${L['groups']},"private")""")
     (ws['A6'], ws['B6']) = ('public 占比', '=IF(B3=0,0,B4/B3)')
     ws['B6'].number_format = '0.0%'
     ws['A8'] = '平台分布'
     ws['A8'].font = Font(bold=True)
     row = 9
     for plat in platform_values: ws.cell(row=row, column=1).value = plat; ws.cell(row=row, column=2).value = f"=COUNTIF(repos!${L['platform']}:${L['platform']},A{row})"; row += 1
-    tag_head = row + 1; ws.cell(row=tag_head, column=1).value = '标签分类体系（在此维护清单，下拉与统计自动跟随）'; ws.cell(row=tag_head, column=1).font = Font(bold=True)
-    for (i, tag) in enumerate(TAG_CATEGORIES): r = tag_head + 1 + i; ws.cell(row=r, column=1).value = tag; ws.cell(row=r, column=2).value = f"=COUNTIF(repos!${L['标签分类']}:${L['标签分类']},A{r})"
-    (ws.column_dimensions['A'].width, ws.column_dimensions['B'].width) = (46, 12); return (tag_head + 1, tag_head + len(TAG_CATEGORIES))
+    grp_head = row + 1; ws.cell(row=grp_head, column=1).value = 'groups 值域（在此维护清单，下拉与统计自动跟随）'; ws.cell(row=grp_head, column=1).font = Font(bold=True)
+    for (i, grp) in enumerate(GROUPS_DOMAIN): r = grp_head + 1 + i; ws.cell(row=r, column=1).value = grp; ws.cell(row=r, column=2).value = f"=COUNTIF(repos!${L['groups']}:${L['groups']},A{r})"
+    (ws.column_dimensions['A'].width, ws.column_dimensions['B'].width) = (46, 12); return (grp_head + 1, grp_head + len(GROUPS_DOMAIN))
 def _refresh_readme(wb):
     ws = wb['readme']
     if ws.max_row > 1: ws.delete_rows(2, ws.max_row - 1)
@@ -90,15 +89,15 @@ def _apply_formatting(path, platform_values):
     wb = load_workbook(path); dd_state = {'idx': 0}
     try:
         if '下拉源' in wb.sheetnames: wb.remove(wb['下拉源'])
-        for n in [n for n in wb.defined_names if n.startswith('DD')]: del wb.defined_names[n]
-        repos = wb['repos']; header = [c.value for c in repos[1]]; (tag_start, tag_end) = _rebuild_stats(wb, header, platform_values); _rebuild_total_row(repos)
+        for n in [n for n in wb.defined_names if n.startswith('DD') or n in ('TagCategories', 'GroupsDomain')]: del wb.defined_names[n]
+        repos = wb['repos']; header = [c.value for c in repos[1]]; (grp_start, grp_end) = _rebuild_stats(wb, header, platform_values); _rebuild_total_row(repos)
         for name in _SHEETS: _style_sheet(wb[name], [c.value for c in wb[name][1]], band=True); _tight_widths(wb[name])
         _refresh_readme(wb)
         for name in _SHEETS:
             ws = wb[name]
             for dv in list(ws.data_validations.dataValidation): ws.data_validations.dataValidation.remove(dv)
             ws.auto_filter.ref = f'A1:{get_column_letter(ws.max_column)}{ws.max_row}'
-        values_by_sheet = {n: _collect_values(wb[n]) for n in ('remotes', 'config', 'readme')}; repo_vals = _collect_values(repos); (repo_vals['仓库属性'], repo_vals['标签分类']) = (VISIBILITY_VALUES, list(TAG_CATEGORIES))
+        values_by_sheet = {n: _collect_values(wb[n]) for n in ('remotes', 'config', 'readme')}; repo_vals = _collect_values(repos); repo_vals['groups'] = GROUPS_DOMAIN
         if platform_values: repo_vals['platform'] = platform_values
         for col_name in header:
             vals = repo_vals.get(col_name)
@@ -117,7 +116,7 @@ def _apply_formatting(path, platform_values):
             ref = wb[name].auto_filter.ref
             if not ref or not ref.startswith('A1:'): raise ValueError(f'{name}: AutoFilter ref 缺失或未自第 1 行起: {ref!r}')
             if not wb[name].auto_filter.ref: wb[name].auto_filter.ref = wb[name].dimensions
-        wb.defined_names['TagCategories'] = DefinedName('TagCategories', attr_text=f'统计!$A${tag_start}:$A${tag_end}'); wb.save(path); _sanitize_dropdowns(path); _verify_dropdowns(path)
+        wb.defined_names['GroupsDomain'] = DefinedName('GroupsDomain', attr_text=f'统计!$A${grp_start}:$A${grp_end}'); wb.save(path); _sanitize_dropdowns(path); _verify_dropdowns(path)
     finally:
         wb.close()
 def _sanitize_dropdowns(path):
@@ -169,5 +168,5 @@ def main():
     except (ValueError, RuntimeError) as exc: print(exc); return 1
     if args.normalize: _apply_formatting(args.xlsx, sorted(merged['remotes'])); print(f'normalized: {args.xlsx}')
     if args.export_json: gm.export_snapshot(merged, Path(args.export_json)); print(f'snapshot: {args.export_json}')
-    print(f"OK: {len(merged['repositories'])} repositories, {len(merged['remotes'])} platforms, owners={sorted(merged['owners'])}"); return 0
+    print(f"OK: {len(merged['repositories'])} repositories, {len(merged['remotes'])} platforms"); return 0
 if __name__ == '__main__': raise SystemExit(main())

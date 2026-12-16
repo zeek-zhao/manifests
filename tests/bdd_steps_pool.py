@@ -1374,12 +1374,13 @@ def given_b16_obsidian(ctx):
     from openpyxl import load_workbook; wb = load_workbook(_ROOT / 'config' / 'data' / 'manifests.xlsx', read_only=True); ws = wb.active;     hdr = [c.value for c in ws[1]]; (ni, pi) = (hdr.index('name'), hdr.index('path'));     rows = [r for r in ws.iter_rows(min_row=2, values_only=True) if r and str(r[ni]) == 'zeek-zhao/obsidian.git'];     ctx['b16_obs_rows'] = [r[pi] if pi is not None else None for r in rows]
 @step('when', '用派生规则重算快照 image 列')
 def when_b16_rederive(ctx):
-    import json; import generate_manifests as gm;     snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'));     owner = (snap.get('config') or {}).get('self_owner', '')
-    for r in snap.get('repositories', []): r['image'] = gm.derive_image(r, owner)
+    import json;     snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'))
+    # F-103：image 桶退役，重算即 groups 双轨口径（自有=public/private、外部=topic）
+    for r in snap.get('repositories', []): r['image'] = str(r.get('groups') or '').strip()
     ctx['b16_rederived'] = snap
 @step('then', 'zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config')
 def then_b16_zeek_bucket(ctx):
-    snap = ctx['b16_rederived']; zeek = [r for r in snap.get('repositories', []) if r.get('image') == 'zeek']; assert zeek, 'B16/MS-3：zeek 桶为空';     assert all((r.get('仓库属性') != 'private' for r in zeek)), 'B16/MS-3：私有仓混入 zeek 桶';     assert all((str(r.get('name', '')).startswith('zeek-zhao/') for r in zeek)), 'B16/MS-3：非 zeek-zhao 仓混入';     assert len(ctx['b16_obs_rows']) == 1, 'B16/MS-3：obsidian 未合并为一行（%s）' % ctx['b16_obs_rows']; import pool_config;     retired = set(pool_config.retired_images()); assert {'ai', 'app', 'blog', 'devops'} <= retired, 'B16/MS-3：退役桶未入 config：%s' % sorted(retired);     live = {r.get('image') for r in snap.get('repositories', [])};     assert not live & {'ai', 'app', 'blog', 'devops'}, 'B16/MS-3：快照仍产出退役桶：%s' % (live & {'ai', 'app', 'blog', 'devops'})
+    snap = ctx['b16_rederived']; own = [r for r in snap.get('repositories', []) if str(r.get('name', '')).startswith('zeek-zhao/')]; assert own, 'B16/MS-3：自有仓集合为空';     assert all((r.get('image') in ('public', 'private') for r in own)), 'B16/MS-3：自有仓 groups 未收敛 public/private：%s' % sorted({r.get('image') for r in own});     assert any((r.get('image') == 'private' for r in own)), 'B16/MS-3：无私有仓';     assert len(ctx['b16_obs_rows']) == 1, 'B16/MS-3：obsidian 未合并为一行（%s）' % ctx['b16_obs_rows']; import pool_config;     retired = set(pool_config.retired_images()); assert {'ai', 'app', 'blog', 'devops'} <= retired, 'B16/MS-3：退役桶未入 config：%s' % sorted(retired);     live = {r.get('image') for r in snap.get('repositories', [])};     assert not live & {'ai', 'app', 'blog', 'devops'}, 'B16/MS-3：快照仍产出退役桶：%s' % (live & {'ai', 'app', 'blog', 'devops'})
 @step('given', 'feature 文件 \\"([\\w.\\-]+)\\" 的 ([\\w\\-]+) 行含标签 \\"(@[\\w\\-]+)\\"')
 def given_feature_has_tag(ctx, fname, scid, tag):
     import bdd_runner as br; text = (Path('features') / fname).read_text(encoding='utf-8'); feat = br.parse_feature(text, source=fname);     scn = next((s for s in feat['scenarios'] if s['id'] == scid));     assert tag.lstrip('@') in (scn.get('tags') or []), '场景 %s 缺标签 %s（tags=%s）' % (scid, tag, scn.get('tags')); ctx['excl_feature'] = fname
