@@ -3,7 +3,7 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.16 → v1.17 |
+| 版本 | v1.18 → v1.19 |
 | 日期 | 2026-12-14 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
@@ -168,6 +168,16 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 
 **demo 产物说明**：检出工作区 `work/.repo` 引用本地镜像用**相对路径**（alternates 相对化，v3.6.2）——整目录 `work/` 拷到宿主后，只要相对结构不变（`work/.repo` 与 `plain-mirror` 同父目录），git 可直接用（pull/log 均正常）；验证完成后 demo 产物可手动删除（`rm -rf pool-demo`）。
 
+**加密组一键测试（demo-enc，v3.6.3）**：带 `-e DEMO_GROUP=demo-enc` 即切换到加密组，落位 `enc-mirror`，解密走镜像内置 demo 私钥（无需自备密钥），其余命令形态与 demo-plain 完全一致：
+
+```bash
+docker pull ghcr.io/zeek-zhao/manifests:test
+docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=demo-enc ghcr.io/zeek-zhao/manifests:test demo
+```
+
+断言集与 demo-plain 完全相同（形态一致口径：6 步输出、本地命中统计、alternates 相对化、git pull 幂等、落位仓 `git fsck --full`+`rev-parse HEAD`+`log -1` 完整性三连、产物属主）；产物验证完可手动删除。
+
 完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥，含 v3.5 静态断言、demo 一键真跑与产物属主断言）：`bash tools/docker/run-tests.sh`。
 
 > tag 选择：**浮标优先**——先探测 `:demo-plain` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `demo-plain-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。所有 `test-`/`demo-*-` 时间戳 stamp **一律 UTC**（本地与 CI 同口径，字符串比较才可靠）。
@@ -263,7 +273,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | v1.17 | 2026-12-16 | F-100 v3.6.1：§7.1 注明 stamp 一律 UTC（本地 CST vs CI UTC 字符串比较错位致 CI 误判旧镜像）；run-tests 新增版本自检两分支断言（伪旧 stamp 拦截 exit10 / 真实 UTC stamp 放行）；清理脚本保护挂浮标的 version 不删 |
 | v1.18 | 2026-12-16 | F-101：§6.1 alternates 相对路径化说明（相对 alternates 所在目录解析，镜像+工作区整目录搬家仍有效；旧绝对行统计兼容；镜像根单独移动后重跑 checkout.sh） |
 | v1.19 | 2026-12-16 | F-102：§6.1 mirror-sync 定位声明（手动触发=唯一正式同步入口；安装器仅 7 天未同步提醒不代跑）+ WSL 两轮幂等验收命令示例 |
-| v1.19 | 2026-12-16 | F-100 v3.6.2：§7.1 demo 产物说明——检出 work/.repo alternates 相对路径化（拷回宿主同结构可直接 git 用，验证完可手动删）
+| v1.19 | 2026-12-16 | F-100 v3.6.2/3：§7.1 demo 产物 alternates 相对路径化说明（拷回宿主同结构可直接 git 用，验证完可手动删）+「加密组一键测试」（DEMO_GROUP=demo-enc）+ 落位仓完整性三连固化（fsck/rev-parse/log）
 | v1.4 | 2026-12-13 | F-99d：§6 GH_PAT 私有仓认证注入 + --stats；§6.1 一键转分支姿势（checkout-branch.sh）、FAIL 带真实 stderr |
 | v1.5 | 2026-12-13 | F-99e：§6 GIT_URL_PREFIX 下线→github-proxy-config.sh 全局 insteadOf 代理；§6.1 sync 即分支（自动切 dest-branch→origin/HEAD→main/master）+ 工作区/裸镜像对照表 |
 | v1.6 | 2026-12-13 | F-99f：§6 GHCR 镜像源改编号菜单制（1=直连默认，2~6 国内代理，POOL_PROXIES 追加，写回 env 持久化，取消连通性探测）；§6.1 checkout-branch.sh 三级查找序 |

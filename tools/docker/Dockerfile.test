@@ -291,6 +291,17 @@ while read -r path _ name; do
     break
   done
 done < <(repo list 2>/dev/null)
+# F-100 T10「形态一致」三连：对落位裸仓逐仓 git fsck --full / rev-parse HEAD / log -1 --oneline
+FSCK_N=0
+for r in "$MDIR"/*/*.git; do
+  [ -d "$r" ] || continue
+  git -C "$r" fsck --full >/dev/null 2>&1 || { echo "[FATAL] fsck --full 失败: $r"; exit 6; }
+  git -C "$r" rev-parse HEAD >/dev/null 2>&1 || { echo "[FATAL] rev-parse HEAD 失败: $r"; exit 6; }
+  git -C "$r" log -1 --oneline >/dev/null 2>&1 || { echo "[FATAL] log -1 失败: $r"; exit 6; }
+  echo "  [fsck] OK $(basename "$r") HEAD=$(git -C "$r" rev-parse --short HEAD)"
+  FSCK_N=$((FSCK_N+1))
+done
+[ "$FSCK_N" -ge 1 ] || { echo "[FATAL] 落位目录无裸仓: $MDIR"; exit 6; }
 own "$MDIR" "$PD/work"
 echo
 echo "================【DEMO PASS】================"
@@ -300,6 +311,7 @@ echo " 整包 sha256:   $SHA"
 echo " 裸仓镜像:      $MDIR（$(find "$MDIR" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 仓，$(du -sh "$MDIR" | cut -f1)）"
 echo " 检出工作区:    $PD/work（仓 $REPO_N，branch=main，本地对象命中 ${LOCAL_HITS:-0}）"
 echo " git pull 幂等: $PULL_N 仓全部通过 + symbolic-ref=refs/heads/main + alternates 相对化断言通过"
+echo " 完整性 fsck: $FSCK_N 仓 OK（fsck --full + rev-parse + log 三连）"
 echo " 产物属主:      $UID_GID"
 echo "============================================="
 echo "总耗时 $((SECONDS-T0_ALL))s"
