@@ -43,7 +43,7 @@ if [ -z "$KEY" ]; then
     docker create --name "$CID" "$TEST_IMG" >/dev/null 2>&1 || { echo "测试镜像不可用（$TEST_IMG）；demo 组请 -k 指定私钥" >&2; exit 2; }
     docker cp "$CID:/opt/keys/pool-mirror.key" "$KEYTMP" >/dev/null && docker rm -f "$CID" >/dev/null
     chmod 600 "$KEYTMP"; KEY="$KEYTMP"; trap 'rm -f "${KEYTMP:-}"' EXIT
-    echo '使用测试镜像内置 demo 私钥（仅测试）'
+    echo '使用测试镜像内置测试私钥（仅测试）'
   else
     echo "缺 age 私钥（-k <文件>）；镜像为整包加密，无法解包" >&2; exit 2
   fi
@@ -67,24 +67,26 @@ fi
 tar xzf "$TMP/pool.tar.gz" -C "$TMP"
 NEW=0; REUSE=0
 cd "$TMP/mirror"
-# F-105 布局：repos/ 裸仓逐仓增量落位（只增不减）
-for repo in $(find repos -name '*.git' -type d 2>/dev/null | sed 's#^\./##'); do
-  if [ -d "/out/repos/$repo" ]; then
-    git -C "/out/repos/$repo" remote update --prune --quiet >/dev/null 2>&1 || true   # 离线/无凭据时 fetch 失败不阻断复用
-    echo "UNPACK_REUSE $repo @ $(git -C "/out/repos/$repo" rev-parse --short HEAD 2>/dev/null || echo '-')"
+# F-105 布局：repos/ 裸仓逐仓增量落位（只增不减；repo --reference 需 <name>.git.git 别名符号链接）
+for repo in $(find repos -name '*.git' -type d 2>/dev/null); do
+  r="${repo#repos/}"
+  if [ -d "/out/repos/$r" ]; then
+    git -C "/out/repos/$r" remote update --prune --quiet >/dev/null 2>&1 || true   # 离线/无凭据时 fetch 失败不阻断复用
+    echo "UNPACK_REUSE $r @ $(git -C "/out/repos/$r" rev-parse --short HEAD 2>/dev/null || echo '-')"
     REUSE=$((REUSE+1))
   else
-    mkdir -p "/out/repos/$(dirname "$repo")"
-    cp -a "$repo" "/out/repos/$repo"
-    echo "UNPACK_NEW $repo @ $(git -C "/out/repos/$repo" rev-parse --short HEAD)"
+    mkdir -p "/out/repos/$(dirname "$r")"
+    cp -a "$repo" "/out/repos/$r"
+    echo "UNPACK_NEW $r @ $(git -C "/out/repos/$r" rev-parse --short HEAD)"
     NEW=$((NEW+1))
   fi
+  b="$(basename "$r")"; [ -e "/out/repos/$r.git" ] || ln -s "$b" "/out/repos/$r.git"   # repo 2.45 reference 约定：<name>.git.git（name 已含 .git）
 done
 # manifests 清单仓（唯一 manifest 源）：已存在→ff 增量更新；tools/README：随包刷新
 if [ -d manifests ] && [ -d manifests/.git ]; then
   if [ -d "/out/manifests/.git" ]; then
     git -C /out/manifests fetch --quiet origin && git -C /out/manifests merge --ff-only --quiet FETCH_HEAD 2>/dev/null || true
-    echo "UNPACK_REUSE manifests（增量 ff 更新，不覆盖）"
+    echo "UNPACK_REUSE manifests（增量 ff 更新，不覆盖）"; REUSE=$((REUSE+1))
   else
     cp -a manifests /out/manifests; echo "UNPACK_NEW manifests（清单仓本体）"; NEW=$((NEW+1))
   fi

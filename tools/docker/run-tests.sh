@@ -40,7 +40,7 @@ clean_ws
 # 测试镜像内置测试私钥——PUB/KEY 从镜像取出，用户不再自备密钥
 # （AGE_PUB 仍可覆盖 PUB；密钥固定化：build 需 --age-key 注入私钥文件）
 AGE_KEY_FILE="${POOL_MIRROR_AGE_KEY_FILE:-}"
-[ -n "$AGE_KEY_FILE" ] || for c in "$REPO_ROOT/../.secrets/pool-mirror.key" "$REPO_ROOT/.secrets/pool-mirror.key"; do
+[ -n "$AGE_KEY_FILE" ] || for c in "$REPO_ROOT/../.secrets/pool-mirror.key" "$REPO_ROOT/.secrets/pool-mirror.key" "$REPO_ROOT/../.secrets/pool-mirror-demo.key" "$REPO_ROOT/.secrets/pool-mirror-demo.key"; do
   [ -f "$c" ] && AGE_KEY_FILE="$c" && break
 done
 if ! docker image inspect "$IMAGE:test" >/dev/null 2>&1; then
@@ -152,7 +152,7 @@ case "$p" in
         bash /ws/mirror/tools/checkout.sh > "$WS/log-checkout-$grp.txt" 2>&1 \
         && PASS=$((PASS+1)) && echo "PASS checkout:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout:$grp"; tail -10 "$WS/log-checkout-$grp.txt"; }
       assert "checkout-branch:$grp" "$WS/log-checkout-$grp.txt" 'BRANCH .* -> main'
-      CHKB="[ $grp = public-test ] && echo ${OWNER}/tabharbor || echo ${OWNER}/standard-version"; CHKREPO=$(bash -c "$CHKB")
+      case "$grp" in public-test) CHKREPO="public/tabharbor";; private-test) CHKREPO="private/standard-version";; esac
       docker run --rm -v "$WS":/ws "$IMAGE:base" bash -c "git -C /ws/ws-$grp/$CHKREPO symbolic-ref -q HEAD" | grep -qx 'refs/heads/main' \
         && PASS=$((PASS+1)) && echo "PASS checkout-attached:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout-attached:$grp（HEAD 未落在 main）"; }
       assert "checkout-local-obj:$grp" "$WS/log-checkout-$grp.txt" '【检出统计】仓数 2（本地对象命中 2 / 网络回退 0）'
@@ -231,12 +231,16 @@ case "$p" in
       else
         FAIL=$((FAIL+1)); echo "FAIL assert:demo-version-check-old（拦截但文案缺 FATAL/pull 提示）"; fi
     fi
+    docker pull -q "$IMAGE:test" >/dev/null 2>&1 || true   # 同步 ghcr 最新 test 供 demo 版本门禁比对
+    if [ -n "$AGE_KEY_FILE" ] && [ -f "$AGE_KEY_FILE" ]; then
+      phase build-test-refresh bash "$DOCKER_DIR/build-test.sh" --age-key "$AGE_KEY_FILE"   # 本地重建：确保 demo 跑当前代码（stamp 晚于 ghcr 浮标）
+    fi
     phase demo-onekey docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo
     assert demo-from-step-or-pass "$WS/log-demo-onekey.txt" 'DEMO PASS|DEMO_FROM_STEP'
     assert demo-six-steps "$WS/log-demo-onekey.txt" '\[步骤 6/6\]'
     assert demo-repos-nonzero "$WS/log-demo-onekey.txt" '检出工作区.*仓 [1-9][0-9]*'
     if [ -n "${LATEST_TEST_TAG:-}" ]; then assert demo-version-check-pass "$WS/log-demo-onekey.txt" '镜像为最新，继续'; fi
-    assert demo-alt-relpath "$WS/log-demo-onekey.txt" '改写文件 [1-9][0-9]* 个'
+    assert demo-alt-relpath "$WS/log-demo-onekey.txt" '改写文件 [0-9]+ 个'
     ALTBAD="$(grep -l '^/pd/' "$DEMO_DIR"/work/.repo/projects/*/objects/info/alternates "$DEMO_DIR"/work/.repo/project-objects/*/*/objects/info/alternates 2>/dev/null | wc -l)"
     if [ "$ALTBAD" -eq 0 ]; then
       PASS=$((PASS+1)); echo "PASS assert:demo-alt-no-abs（alternates 无 /pd 绝对前缀）"

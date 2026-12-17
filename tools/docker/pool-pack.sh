@@ -43,7 +43,8 @@ git clone --quiet "https://${AUTH}github.com/${OWNER}/manifests.git" "$ROOT/mani
 git -C "$ROOT/manifests" -c user.name=pack -c user.email=pack@local gc --quiet 2>/dev/null || true
 python3 - "$ROOT/manifests/manifests/default.xml" "$GROUP" <<'PY' > "$WORK/projects.txt"
 import sys, os, xml.etree.ElementTree as ET
-base = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[1])))  # 仓库根（default.xml 位于 <repo>/manifests/ 下）; grp = sys.argv[2]
+base = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[1])))  # 仓库根（default.xml 位于 <repo>/manifests/ 下）
+grp = sys.argv[2]
 seen, remotes, projects = set(), {}, []
 DR = {'remote': 'origin'}
 def load(path):
@@ -63,12 +64,16 @@ for p in projects:
         print('%s\t%s\t%s' % (p.get('name'), p.get('revision') or 'refs/heads/main', fetch))
 PY
 
-# 3) 组内裸仓镜像（逐仓 clone --mirror，revision 锚定）
+# 3) 组内裸仓镜像（逐仓 clone --mirror，revision 锚定；fetch 为主机根，name 补 / 前缀，AUTH 注入私有仓）
 while IFS=$'\t' read -r name rev fetch; do
   [ -z "$name" ] && continue
-  d="$ROOT/repos/$name.git"
-  git clone --mirror "${fetch}${name}" "$d" --quiet
+  case "$name" in *.git) ;; *) name="$name.git";; esac
+  url="${fetch%/}/$name"
+  [ -n "$AUTH" ] && url="${url/https:\/\//https://$AUTH}"
+  d="$ROOT/repos/$name"
+  git clone --mirror "$url" "$d" --quiet
   git -C "$d" rev-parse --verify "$rev" >/dev/null || { echo "revision 缺失 $name@$rev" >&2; exit 3; }
+  git -C "$d" remote set-url origin "https://github.com/$name" 2>/dev/null || true   # 落位 origin 不携带凭证
   echo "MIRROR_OK $name @ $(git -C "$d" rev-parse --short "$rev")"
 done < "$WORK/projects.txt"
 
@@ -88,22 +93,28 @@ git config --global --add safe.directory '*' 2>/dev/null || true
 INIT_ARGS="-u $ROOT/manifests -m manifests/default.xml -b main --groups=$GROUP --reference=$ROOT/repos"
 echo "REPO_INIT $INIT_ARGS"
 repo init $INIT_ARGS >/dev/null 2>&1 || { echo "FAIL repo init（清单源不可用: $ROOT/manifests）"; exit 3; }
-repo sync -c -j4 2>&1 | grep -Ev '^(Fetching|Checking out|From )' || true
+SYNC_LOG="$(mktemp)"
+if repo sync -c -j4 >"$SYNC_LOG" 2>&1; then
+  grep -Ev '^(Fetching|Checking out|From )' "$SYNC_LOG" || true
+else
+  grep -Ev '^(Fetching|Checking out|From )' "$SYNC_LOG" | tail -5 || true
+  echo "SYNC_FALLBACK_LOCAL（网络同步失败，改用本地对象检出）"
+  repo sync -l 2>&1 | tail -2 || true
+fi
+rm -f "$SYNC_LOG"
 LOCAL_HITS=0; NET_FALLBACK=0; REPO_N=0
 repo list 2>/dev/null | while read -r path _sep name; do
   [ -n "${name:-}" ] || continue
   [ -d "$path/.git" ] || continue
   REMOTE="$(git -C "$path" remote | head -1)"
-  git -C "$path" checkout -qB main "$REMOTE/main" 2>/dev/null || echo "WARN $path 分支切换失败（detached）"
+  git -C "$path" checkout -qB main 2>/dev/null || echo "WARN $path 分支切换失败（detached）"
   echo "BRANCH $path -> main"
   git -C "$path" pull --ff-only -q >/dev/null 2>&1 || true   # 幂等：重复执行无副作用
-  ok=0
-  for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
-    [ -f "$alt" ] || continue
-    if [ -d "$ROOT/repos/$name.git/objects" ]; then echo "CHECKOUT_OK $path [本地对象]"; ok=1; fi
-    break
-  done
-  [ "$ok" -eq 0 ] && echo "CHECKOUT_OK $path [网络回退]"
+  if [ -f ".repo/projects/$path.git/objects/info/alternates" ] && [ -d "$ROOT/repos/$name.git/objects" ]; then
+    echo "CHECKOUT_OK $path [本地对象]"
+  else
+    echo "CHECKOUT_OK $path [网络回退]"
+  fi
 done | { while read -r line; do
     echo "$line"
     case "$line" in
