@@ -45,7 +45,7 @@ if [ -z "$KEY" ]; then
     docker create --name "$CID" "$TEST_IMG" >/dev/null 2>&1 || { echo "测试镜像不可用（$TEST_IMG）；demo 组请 -k 指定私钥" >&2; exit 2; }
     docker cp "$CID:/opt/keys/pool-mirror.key" "$KEYTMP" >/dev/null && docker rm -f "$CID" >/dev/null
     chmod 600 "$KEYTMP"; KEY="$KEYTMP"; trap 'rm -f "${KEYTMP:-}"' EXIT
-    echo '使用测试镜像内置测试私钥（仅测试）'
+    echo '使用测试镜像内置 demo 私钥（仅测试）'
   else
     echo "缺 age 私钥（-k <文件>）；镜像为整包加密，无法解包" >&2; exit 2
   fi
