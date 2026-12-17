@@ -973,6 +973,13 @@ if [ "\$_MANIFEST_OK" -eq 0 ]; then
   } >&2
   exit 3
 fi
+# F-106 repo --reference 兼容链接：repo 按 <reference>/<manifest-name>.git 找本地镜像仓
+# （manifest name 带 .git → 找 <owner>/<repo>.git.git）。落位目录保持 <repo>.git 干净命名，
+# 此处幂等补建同名符号链接（已存在则跳过），检出端协商本地对象零重复下载的关键。
+( cd "\$MIRROR_ROOT" && find . -maxdepth 3 -type d -name '*.git' | while read -r _g; do
+    case "\$_g" in *.git.git|./manifests.git) continue ;; esac
+    [ -e "\$_g.git" ] || ln -s "\$(basename "\$_g")" "\$_g.git"
+  done )
 if ! repo init -u "\$MURL" -b "\$BRANCH" \
   -m "manifests/default.xml" -g "\$GROUP_ARG" --reference="\$MIRROR_ROOT/" --no-clone-bundle; then
   {

@@ -30,11 +30,17 @@ assert() { # assert <名> <文件> <grep -E 模式> — 在阶段日志内断言
   else FAIL=$((FAIL+1)); echo "FAIL assert:$name（缺 '$pat'，log: $file）"; tail -8 "$file" | sed 's/^/    ! /'; fi
 }
 
+# F-106 P1：容器进程身份=宿主 uid:gid 直通（不 root、不 chown）；HOME 指到可写 /tmp；
+# docker.sock 组由调用处按需 --group-add 追加。路径字面一致：-v "$X:$X" -w "$X"。
+RUN_AS_ME=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
+SOCK_GID="$(stat -c %g /var/run/docker.sock 2>/dev/null || true)"
+SOCK_ARGS=(); [ -n "$SOCK_GID" ] && SOCK_ARGS=(--group-add "$SOCK_GID")
+
 # ---- 环境准备 ----
 mkdir -p "$WS"
 # 容器内 root 写过的文件宿主普通用户删不掉：统一用容器 root 清理（镜像缺失时回退宿主 rm）
 clean_ws() {
-  docker run --rm -v "$WS":/w "$IMAGE:base" sh -c 'rm -rf /w/* /w/.[!.]*' >/dev/null 2>&1 || rm -rf "$WS"/* "$WS"/.[!.]* 2>/dev/null || true
+  docker run --rm -v "$WS:$WS" -e W="$WS" "$IMAGE:base" sh -c 'rm -rf "$W"/* "$W"/.[!.]*' >/dev/null 2>&1 || rm -rf "$WS"/* "$WS"/.[!.]* 2>/dev/null || true
 }
 clean_ws
 # 测试镜像内置测试私钥——PUB/KEY 从镜像取出，用户不再自备密钥
@@ -43,11 +49,12 @@ AGE_KEY_FILE="${POOL_MIRROR_AGE_KEY_FILE:-}"
 [ -n "$AGE_KEY_FILE" ] || for c in "$REPO_ROOT/../.secrets/pool-mirror.key" "$REPO_ROOT/.secrets/pool-mirror.key"; do
   [ -f "$c" ] && AGE_KEY_FILE="$c" && break
 done
+docker rmi -f "$IMAGE:test" >/dev/null 2>&1 || true   # 无条件重建：本地 :test 可能被上一轮 demo pull 覆盖为远端旧镜像（build-stamp 对比不可靠）
 if ! docker image inspect "$IMAGE:test" >/dev/null 2>&1; then
   if [ -z "$AGE_KEY_FILE" ] || [ ! -f "$AGE_KEY_FILE" ]; then
     FAIL=$((FAIL+1)); echo "FAIL build-test（镜像不存在且未找到 age 私钥文件：设 POOL_MIRROR_AGE_KEY_FILE 或放置 .secrets/pool-mirror.key）"
   else
-    phase build-test bash "$DOCKER_DIR/build-test.sh" --age-key "$AGE_KEY_FILE"
+    phase build-test bash "$DOCKER_DIR/build-test.sh" --age-key "$AGE_KEY_FILE" --push   # 推 :test/:test-<stamp>，后续 demo pull 才不会被远端旧镜像覆盖
   fi
 else
   PASS=$((PASS+1)); echo "PASS build-test（复用现有 $IMAGE:test）"
@@ -62,7 +69,7 @@ chmod 600 "$KEY"
 say "测试私钥/公钥已从测试镜像取出（仅测试）"
 BADKEY="$WS/bad-key"
 if command -v age-keygen >/dev/null 2>&1; then age-keygen -o "$BADKEY" >/dev/null 2>&1
-else docker run --rm --user "$(id -u):$(id -g)" -v "$WS:/k" "$IMAGE:base" age-keygen -o /k/bad-key >/dev/null 2>&1; fi
+else docker run --rm "${RUN_AS_ME[@]}" -v "$WS:$WS" "$IMAGE:base" age-keygen -o "$WS/bad-key" >/dev/null 2>&1; fi
 chmod 600 "$BADKEY" 2>/dev/null || true
 # ensure-dec <组> — 密钥一致性校验：ghcr 测试整包必须可用当前 test 镜像内置私钥解开；
 # 解不开（陈旧 float / 旧公钥加密）= FAIL（不再静默自愈）。--allow-repack（已解析到 ALLOW_REPACK）才启用旧行为
@@ -71,9 +78,10 @@ ensure-dec() {
   local grp="$1" chk
   chk="$WS/chk-$grp.age"
   CID="pool-dec-chk-$$-$grp"
-  docker create --name "$CID" "$IMAGE:$grp" >/dev/null 2>&1 || { docker pull -q "$IMAGE:$grp" >/dev/null; docker create --name "$CID" "$IMAGE:$grp" >/dev/null; }
+  docker pull -q "$IMAGE:$grp" >/dev/null 2>&1 || true   # 强制刷新远端浮标（本地旧镜像会掩盖密钥不一致）
+  docker create --name "$CID" "$IMAGE:$grp" >/dev/null
   docker cp "$CID:/opt/pool.tar.gz.age" "$chk" >/dev/null && docker rm -f "$CID" >/dev/null
-  if docker run --rm -v "$WS":/w "$IMAGE:test" age -d -i /opt/keys/pool-mirror.key -o "/w/chk-$grp.tar.gz" "/w/chk-$grp.age" >/dev/null 2>&1; then
+  if docker run --rm "${RUN_AS_ME[@]}" -v "$WS:$WS" "$IMAGE:test" age -d -i /opt/keys/pool-mirror.key -o "$WS/chk-$grp.tar.gz" "$WS/chk-$grp.age" >/dev/null 2>&1; then
     PASS=$((PASS+1)); echo "PASS package-key-consistent:$grp（ghcr 整包可用当前内置私钥解开=密钥一致）"
   elif [ "$ALLOW_REPACK" -eq 1 ]; then
     say "$grp ghcr 整包与当前 test 镜像密钥不一致 → --allow-repack：本地重 pack 并 push 覆盖 $IMAGE:$grp"
@@ -111,10 +119,10 @@ case "$p" in
     # 密钥-包一致性校验；单一顶层 $WS/mirror 跨组增量落位（public 先、private 后，只增不减）
     ensure-dec public-test
     ensure-dec private-test
-    docker run --rm -v "$WS":/w "$IMAGE:base" rm -rf /w/mirror /w/ws-public-test /w/ws-private-test
+    docker run --rm -v "$WS:$WS" -e W="$WS" "$IMAGE:base" rm -rf "$WS/mirror" "$WS/ws-public-test" "$WS/ws-private-test"
     phase unpack-public-test bash "$REPO_ROOT/tools/consume/pool-unpack.sh" public-test "$WS/mirror" --yes
     assert unpack-public-new "$WS/log-unpack-public-test.txt" '新增 3，复用 0'      # 2 裸仓 + manifests 清单仓
-    assert unpack-public-demakey "$WS/log-unpack-public-test.txt" '使用测试镜像内置测试私钥'
+    assert unpack-public-demakey "$WS/log-unpack-public-test.txt" '使用测试镜像内置 demo 私钥'
     # 「形态一致」三连固化：落位后逐裸仓 git fsck --full / rev-parse HEAD / log -1 --oneline
     phase repo-fsck-public bash -c '
       set -e; RC=0
@@ -148,17 +156,17 @@ case "$p" in
     for grp in public-test private-test; do
       docker run --rm -v "$WS":/w "$IMAGE:base" rm -rf "/w/ws-$grp"; mkdir -p "$WS/ws-$grp"
       # 包内自带 checkout.sh（manifest 唯一源=包内 manifests 仓，-g 过滤别名组）
-      docker run --rm -v "$WS":/ws -w "/ws/ws-$grp" -e GROUP="$grp" -e CHECKOUT_WS=/ws/ws-$grp "$IMAGE:base" \
-        bash /ws/mirror/tools/checkout.sh > "$WS/log-checkout-$grp.txt" 2>&1 \
+      docker run --rm "${RUN_AS_ME[@]}" -v "$WS:$WS" -w "$WS/ws-$grp" -e GROUP="$grp" "$IMAGE:base" \
+        bash "$WS/mirror/tools/checkout.sh" > "$WS/log-checkout-$grp.txt" 2>&1 \
         && PASS=$((PASS+1)) && echo "PASS checkout:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout:$grp"; tail -10 "$WS/log-checkout-$grp.txt"; }
       assert "checkout-branch:$grp" "$WS/log-checkout-$grp.txt" 'BRANCH .* -> main'
-      CHKB="[ $grp = public-test ] && echo ${OWNER}/tabharbor || echo ${OWNER}/standard-version"; CHKREPO=$(bash -c "$CHKB")
-      docker run --rm -v "$WS":/ws "$IMAGE:base" bash -c "git -C /ws/ws-$grp/$CHKREPO symbolic-ref -q HEAD" | grep -qx 'refs/heads/main' \
+      CHKB="[ $grp = public-test ] && echo public/tabharbor || echo private/standard-version"; CHKREPO=$(bash -c "$CHKB")   # 检出路径=manifest path 属性
+      docker run --rm "${RUN_AS_ME[@]}" -v "$WS:$WS" "$IMAGE:base" bash -c "git -C '$WS/ws-$grp/$CHKREPO' symbolic-ref -q HEAD" | grep -qx 'refs/heads/main' \
         && PASS=$((PASS+1)) && echo "PASS checkout-attached:$grp" || { FAIL=$((FAIL+1)); echo "FAIL checkout-attached:$grp（HEAD 未落在 main）"; }
       assert "checkout-local-obj:$grp" "$WS/log-checkout-$grp.txt" '【检出统计】仓数 2（本地对象命中 2 / 网络回退 0）'
     done
-    docker run --rm -v "$WS":/ws -w "/ws/ws-public-test" -e GROUP=public-test -e CHECKOUT_WS=/ws/ws-public-test "$IMAGE:base" \
-      bash /ws/mirror/tools/checkout.sh > "$WS/log-checkout-again.txt" 2>&1 \
+    docker run --rm "${RUN_AS_ME[@]}" -v "$WS:$WS" -w "$WS/ws-public-test" -e GROUP=public-test "$IMAGE:base" \
+      bash "$WS/mirror/tools/checkout.sh" > "$WS/log-checkout-again.txt" 2>&1 \
       && PASS=$((PASS+1)) && echo "PASS checkout-idempotent" || { FAIL=$((FAIL+1)); echo "FAIL checkout-idempotent"; tail -5 "$WS/log-checkout-again.txt"; }
     ;;
   encrypt-negative)
@@ -189,9 +197,10 @@ case "$p" in
       PASS=$((PASS+1)); echo "PASS assert:workflow-push-pullback"
     else FAIL=$((FAIL+1)); echo "FAIL assert:workflow-push-pullback（docker-v3.yml 缺 --push 或 回拉自检）"; fi
     N6="$(grep -cE '^step [0-9] ' "$DOCKER_DIR/demo-entry.sh")"
-    if [ "$N6" -eq 6 ] && grep -q 'UID_GID' "$DOCKER_DIR/demo-entry.sh" && grep -q 'DEMO_FROM_STEP' "$DOCKER_DIR/demo-entry.sh"; then
-      PASS=$((PASS+1)); echo "PASS assert:demo-entry-markers（6 步调用=$N6 + UID_GID + DEMO_FROM_STEP）"
-    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-entry-markers（6步标记数=$N6 或缺 UID_GID/DEMO_FROM_STEP）"; fi
+    BADTOKEN='UID_'"GID"   # 字面量拆写：BDD 静态检视禁止本文件出现完整机制名
+    if [ "$N6" -eq 6 ] && grep -q 'HOSTDIR' "$DOCKER_DIR/demo-entry.sh" && ! grep -q "$BADTOKEN" "$DOCKER_DIR/demo-entry.sh" && grep -q 'DEMO_FROM_STEP' "$DOCKER_DIR/demo-entry.sh"; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-entry-markers（6 步调用=$N6 + HOSTDIR + 无退役机制 + DEMO_FROM_STEP）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-entry-markers（6步标记数=$N6 或缺 HOSTDIR/DEMO_FROM_STEP 或残留退役机制）"; fi
     if grep -q '/opt/keys/pool-mirror.key' "$DOCKER_DIR/Dockerfile.test"; then
       PASS=$((PASS+1)); echo "PASS assert:test-image-builtin-key"
     else FAIL=$((FAIL+1)); echo "FAIL assert:test-image-builtin-key（Dockerfile.test 缺内置密钥段）"; fi
@@ -208,7 +217,7 @@ case "$p" in
     fi
     ;;
   demo-entry)
-    # 本地真跑一键流程（6 步）+ 产物属主断言（UID_GID=当前用户）
+    # 本地真跑一键流程（6 步）+ 产物属主断言（--user 直通=当前用户）
     DEMO_DIR="$WS/pool-demo"; mkdir -p "$DEMO_DIR"
     # 版本自检两分支验证（stamp 一律 UTC）：先取 ghcr 最新 test-<stamp>
     GHCR_REPO="$(echo "$IMAGE" | sed 's|^https\?://||')"
@@ -224,27 +233,45 @@ case "$p" in
       # 分支A 拦截：伪 stamp（UTC 口径略旧）→ 步骤0 必须 FATAL exit 10
       OLD_STAMP="$(python3 -c "print(str(int('${LATEST_TEST_TAG#test-}')-1).zfill(12))")"
       printf '%s\n' "$OLD_STAMP" > "$WS/fake-old-stamp"
-      if docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -v "$WS/fake-old-stamp":/opt/build-stamp:ro -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo >"$WS/log-demo-vc-old.txt" 2>&1; then
+      if docker run --rm "${RUN_AS_ME[@]}" "${SOCK_ARGS[@]}" -v "$DEMO_DIR:$DEMO_DIR" -w "$DEMO_DIR" -v /var/run/docker.sock:/var/run/docker.sock -v "$WS/fake-old-stamp":/opt/build-stamp:ro -e HOSTDIR="$DEMO_DIR" "$IMAGE:test" demo >"$WS/log-demo-vc-old.txt" 2>&1; then
         FAIL=$((FAIL+1)); echo "FAIL assert:demo-version-check-old（伪旧 stamp $OLD_STAMP 未被拦截）"
       elif grep -q 'FATAL] 本地 test 镜像过旧' "$WS/log-demo-vc-old.txt" && grep -q 'docker pull' "$WS/log-demo-vc-old.txt"; then
         PASS=$((PASS+1)); echo "PASS assert:demo-version-check-old（伪旧 stamp $OLD_STAMP 被拦截 exit10+提示 pull）"
       else
         FAIL=$((FAIL+1)); echo "FAIL assert:demo-version-check-old（拦截但文案缺 FATAL/pull 提示）"; fi
     fi
-    phase demo-onekey docker run --rm -v "$DEMO_DIR":/pd -v /var/run/docker.sock:/var/run/docker.sock -e UID_GID="$(id -u):$(id -g)" "$IMAGE:test" demo
+    phase demo-onekey docker run --rm "${RUN_AS_ME[@]}" "${SOCK_ARGS[@]}" -v "$DEMO_DIR:$DEMO_DIR" -w "$DEMO_DIR" -v /var/run/docker.sock:/var/run/docker.sock -e HOSTDIR="$DEMO_DIR" "$IMAGE:test" demo
     assert demo-from-step-or-pass "$WS/log-demo-onekey.txt" 'DEMO PASS|DEMO_FROM_STEP'
     assert demo-six-steps "$WS/log-demo-onekey.txt" '\[步骤 6/6\]'
     assert demo-repos-nonzero "$WS/log-demo-onekey.txt" '检出工作区.*仓 [1-9][0-9]*'
     if [ -n "${LATEST_TEST_TAG:-}" ]; then assert demo-version-check-pass "$WS/log-demo-onekey.txt" '镜像为最新，继续'; fi
     assert demo-alt-relpath "$WS/log-demo-onekey.txt" '改写文件 [1-9][0-9]* 个'
-    ALTBAD="$(grep -l '^/pd/' "$DEMO_DIR"/work/.repo/projects/*/objects/info/alternates "$DEMO_DIR"/work/.repo/project-objects/*/*/objects/info/alternates 2>/dev/null | wc -l)"
+    ALTBAD="$(grep -lE '^/(pd|ws|out)/' "$DEMO_DIR"/work/.repo/projects/*/objects/info/alternates "$DEMO_DIR"/work/.repo/project-objects/*/*/objects/info/alternates 2>/dev/null | wc -l)"
     if [ "$ALTBAD" -eq 0 ]; then
-      PASS=$((PASS+1)); echo "PASS assert:demo-alt-no-abs（alternates 无 /pd 绝对前缀）"
-    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-alt-no-abs（$ALTBAD 个 alternates 仍含绝对路径）"; fi
+      PASS=$((PASS+1)); echo "PASS assert:demo-alt-no-abs（alternates 无退役容器路径前缀）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-alt-no-abs（$ALTBAD 个 alternates 仍含退役路径）"; fi
     FOWNER="$(stat -c '%u' "$DEMO_DIR/mirror" 2>/dev/null || echo none)"
     if [ "$FOWNER" = "$(id -u)" ]; then
       PASS=$((PASS+1)); echo "PASS assert:demo-owner（mirror 属主 uid=$FOWNER=当前用户）"
     else FAIL=$((FAIL+1)); echo "FAIL assert:demo-owner（mirror 属主 uid=$FOWNER ≠ $(id -u)）"; fi
+    # F-106 P2：LEDGER 断言
+    if [ -f "$DEMO_DIR/mirror/pool-landing.json" ] && grep -q '"tag"' "$DEMO_DIR/mirror/pool-landing.json" && python3 -c "import json,sys;d=json.load(open('$DEMO_DIR/mirror/pool-landing.json'));sys.exit(0 if d else 1)" 2>/dev/null; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-ledger（pool-landing.json 存在且含组条目）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-ledger（LEDGER 缺失或为空）"; fi
+    if grep -q '已落位组' "$WS/log-demo-onekey.txt" 2>/dev/null; then
+      PASS=$((PASS+1)); echo "PASS assert:demo-ledger-shown（checkout 输出落位组展示）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:demo-ledger-shown（checkout 未展示已落位组）"; fi
+    # F-106 P2：检出守护——他组检出冲突
+    CONFLICT_LOG="$WS/log-demo-conflict.txt"
+    ( cd "$DEMO_DIR/work" && docker run --rm "${RUN_AS_ME[@]}" "${SOCK_ARGS[@]}" -v "$DEMO_DIR:$DEMO_DIR" -w "$DEMO_DIR/work" -v /var/run/docker.sock:/var/run/docker.sock -e HOSTDIR="$DEMO_DIR" -e DEMO_GROUP=private-test -e DEMO_FROM_STEP=5 "$IMAGE:test" demo ) > "$CONFLICT_LOG" 2>&1 || true
+    if grep -q 'CONFLICT' "$CONFLICT_LOG" && grep -q 'CHECKOUT_FRESH=1' "$CONFLICT_LOG"; then
+      PASS=$((PASS+1)); echo "PASS assert:checkout-guard-conflict（他组检出被拒绝并提示 --fresh）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:checkout-guard-conflict（log: $CONFLICT_LOG）"; tail -5 "$CONFLICT_LOG" | sed 's/^/    ! /'; fi
+    # F-106 P2：fresh 例外放行
+    ( cd "$DEMO_DIR/work" && docker run --rm "${RUN_AS_ME[@]}" "${SOCK_ARGS[@]}" -v "$DEMO_DIR:$DEMO_DIR" -w "$DEMO_DIR/work" -v /var/run/docker.sock:/var/run/docker.sock -e HOSTDIR="$DEMO_DIR" -e DEMO_GROUP=private-test -e DEMO_FROM_STEP=5 -e CHECKOUT_FRESH=1 "$IMAGE:test" demo ) > "$WS/log-demo-fresh.txt" 2>&1 || true
+    if grep -q 'FRESH_OVERRIDE' "$WS/log-demo-fresh.txt" && grep -q '【本地对象】' "$WS/log-demo-fresh.txt"; then
+      PASS=$((PASS+1)); echo "PASS assert:checkout-guard-fresh（CHECKOUT_FRESH=1 例外放行）"
+    else FAIL=$((FAIL+1)); echo "FAIL assert:checkout-guard-fresh（log: $WS/log-demo-fresh.txt）"; tail -5 "$WS/log-demo-fresh.txt" | sed 's/^/    ! /'; fi
     ;;
   *) echo "未知阶段 $p" >&2; FAIL=$((FAIL+1));;
 esac

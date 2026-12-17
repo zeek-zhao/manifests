@@ -2119,7 +2119,7 @@ def then_f100_alt_relpath(ctx):
 def then_f100_rt_assert(ctx):
     s = ctx['f100']['rt']
     assert 'demo-alt-relpath' in s and 'demo-alt-no-abs' in s, 'run-tests 缺 alternates 断言'
-    assert "^/pd/" in s, 'run-tests 缺 /pd 绝对前缀检查'
+    assert "^/(pd|ws|out)/" in s, 'run-tests 缺退役容器路径前缀检查（F-106：pd/ws/out 全退役）'
 
 @step('then', 'GUIDE 应说明相对路径拷回宿主可直接使用')
 def then_f100_guide(ctx):

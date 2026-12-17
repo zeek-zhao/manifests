@@ -5,7 +5,9 @@
 #   <目录>  落位目录（裸仓根；已存在仓增量复用 fetch，不覆盖删除——只增不减）
 #   -k      age 私钥（加密镜像必填；私钥 600 本地保存，不提交不进镜像）
 #   --tag   钉版本（默认浮标 :<组>）；--registry-base 换源（如 ghcr.nju.edu.cn）；--yes 跳过更新询问
-# 统计: 输出 NEW_X REUSE_X 落位统计行 + 每仓来源。
+# 统计: 输出 NEW_X REUSE_X 落位统计行 + 每仓来源；落位根写 pool-landing.json（F-106 LEDGER，
+# groups→{tag,digest,last_at,repos} 幂等合并，同组更新不删他组）。
+# F-106：容器进程=宿主 uid:gid 直通（--user + HOME=/tmp，不 root 不 chown）；挂载路径字面一致。
 set -euo pipefail
 OWNER="${OWNER:-zeek-zhao}"; IMAGE_BASE="ghcr.io/${OWNER}/manifests"
 GROUP=""; DIR=""; KEY=""; TAG=""; RB=""; YES=0; FRESH=0
@@ -53,12 +55,14 @@ chmod 600 "$KEY" 2>/dev/null || true
 mkdir -p "$DIR"
 KABS="$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")"; DABS="$(cd "$DIR" && pwd)"
 docker run --rm -i \
-  -v "$KABS":/run/pool.key:ro -v "$DABS":/out \
-  -e UNPACK_GROUP="$GROUP" \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$KABS":/run/pool.key:ro -v "$DABS:$DABS" -w "$DABS" \
+  -e UNPACK_GROUP="$GROUP" -e UNPACK_OUT="$DABS" \
   "$REF" bash -s <<'UNPACK'
 set -e
 umask 022
 git config --global --add safe.directory '*' 2>/dev/null || true
+OUT="$UNPACK_OUT"
 TMP=$(mktemp -d /tmp/unpack.XXXXXX)
 if ! age -d -i /run/pool.key /opt/pool.tar.gz.age > "$TMP/pool.tar.gz" 2>"$TMP/age.err"; then
   echo "UNPACK_FAIL age 解密失败（私钥错误或镜像损坏）；原文: $(tail -1 "$TMP/age.err")" >&2
@@ -68,30 +72,61 @@ tar xzf "$TMP/pool.tar.gz" -C "$TMP"
 NEW=0; REUSE=0
 cd "$TMP/mirror"
 # F-105 布局：repos/ 裸仓逐仓增量落位（只增不减）
-for repo in $(find repos -name '*.git' -type d 2>/dev/null | sed 's#^\./##'); do
-  if [ -d "/out/repos/$repo" ]; then
-    git -C "/out/repos/$repo" remote update --prune --quiet >/dev/null 2>&1 || true   # 离线/无凭据时 fetch 失败不阻断复用
-    echo "UNPACK_REUSE $repo @ $(git -C "/out/repos/$repo" rev-parse --short HEAD 2>/dev/null || echo '-')"
+for repo in $(find repos -name '*.git' -type d 2>/dev/null | sed 's#^repos/##'); do
+  DEST="$OUT/repos/$repo"
+  if [ -d "$DEST" ]; then
+    git -C "$DEST" remote update --prune --quiet >/dev/null 2>&1 || true   # 离线/无凭据时 fetch 失败不阻断复用
+    echo "UNPACK_REUSE $repo @ $(git -C "$DEST" rev-parse --short HEAD 2>/dev/null || echo '-')"
     REUSE=$((REUSE+1))
   else
-    mkdir -p "/out/repos/$(dirname "$repo")"
-    cp -a "$repo" "/out/repos/$repo"
-    echo "UNPACK_NEW $repo @ $(git -C "/out/repos/$repo" rev-parse --short HEAD)"
+    mkdir -p "$OUT/repos/$(dirname "$repo")"
+    cp -a "repos/$repo" "$DEST"
+    echo "UNPACK_NEW $repo @ $(git -C "$DEST" rev-parse --short HEAD)"
     NEW=$((NEW+1))
   fi
 done
+# repo --reference 兼容链接（幂等补建，旧镜像也补）：<ref>/<manifest-name>.git → <owner>/<repo>.git
+( cd "$OUT/repos" 2>/dev/null && find . -type d -name '*.git' | while read -r g; do
+    case "$g" in *.git.git) continue ;; esac
+    ln -sfn "$(basename "$g")" "${g}.git"
+  done )
 # manifests 清单仓（唯一 manifest 源）：已存在→ff 增量更新；tools/README：随包刷新
 if [ -d manifests ] && [ -d manifests/.git ]; then
-  if [ -d "/out/manifests/.git" ]; then
-    git -C /out/manifests fetch --quiet origin && git -C /out/manifests merge --ff-only --quiet FETCH_HEAD 2>/dev/null || true
-    echo "UNPACK_REUSE manifests（增量 ff 更新，不覆盖）"
+  if [ -d "$OUT/manifests/.git" ]; then
+    git -C "$OUT/manifests" fetch --quiet origin && git -C "$OUT/manifests" merge --ff-only --quiet FETCH_HEAD 2>/dev/null || true
+    echo "UNPACK_REUSE manifests（增量 ff 更新，不覆盖）"; REUSE=$((REUSE+1))
   else
-    cp -a manifests /out/manifests; echo "UNPACK_NEW manifests（清单仓本体）"; NEW=$((NEW+1))
+    cp -a manifests "$OUT/manifests"; echo "UNPACK_NEW manifests（清单仓本体）"; NEW=$((NEW+1))
   fi
 fi
-[ -d tools ] && mkdir -p /out/tools && cp -a tools/. /out/tools/
-[ -f README.txt ] && cp -a README.txt /out/README.txt
+[ -d tools ] && mkdir -p "$OUT/tools" && cp -a tools/. "$OUT/tools/"
+[ -f README.txt ] && cp -a README.txt "$OUT/README.txt"
 rm -rf "$TMP"
 echo "落位统计（$UNPACK_GROUP）: 新增 $NEW，复用 $REUSE（只增不减）"
 UNPACK
 echo "UNPACK_DONE $GROUP -> $DIR"
+
+# F-106 LEDGER：落位根 pool-landing.json 幂等合并（python3 stdlib，无 jq 依赖）
+LDBG="$DIR/pool-landing.json"
+[ -f "$LDBG" ] || echo '{}' > "$LDBG"
+IMGNAME="$(docker image inspect --format '{{index .RepoDigests 0}}' "$REF" 2>/dev/null || echo "$REF")"
+REPOS_JSON="$(python3 - "$DIR/repos" <<'PYLED'
+import json, os, sys
+root = sys.argv[1]
+out = []
+for dirpath, dirnames, filenames in os.walk(root):
+    if dirpath.endswith('.git') or '.git' in dirnames:
+        if '.git' in dirnames or os.path.basename(dirpath).endswith('.git'):
+            out.append(os.path.relpath(dirpath, root).replace(os.sep, '/'))
+    dirnames[:] = [d for d in dirnames if d != '.git']
+print(json.dumps(sorted(set(out))))
+PYLED
+)"
+python3 - "$LDBG" "$GROUP" "$TAG" "$IMGNAME" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REPOS_JSON" <<'PYLED'
+import json, sys
+led, grp, tag, digest, ts, repos = sys.argv[1:7]
+d = json.load(open(led, encoding='utf-8'))
+d[grp] = {"tag": tag, "digest": digest, "last_at": ts, "repos": json.loads(repos)}
+json.dump(d, open(led, 'w', encoding='utf-8'), ensure_ascii=False, indent=2, sort_keys=True)
+PYLED
+echo "LEDGER_UPDATED $LDBG"
