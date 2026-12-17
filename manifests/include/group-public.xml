@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-    <project path="public/manifests" remote="github_https" groups="public" name="zeek-zhao/manifests.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="public/manifests" remote="github_https" groups="public,public-test" name="zeek-zhao/manifests.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/attachments" remote="github_https" groups="public" name="zeek-zhao/attachments.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/obsidian-sample" remote="github_https" groups="public" name="zeek-zhao/obsidian-sample.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/jenkins-shared-library" remote="github_https" groups="public" name="zeek-zhao/jenkins-shared-library.git" dest-branch="main" revision="refs/heads/main" />
@@ -16,7 +16,7 @@
     <project path="public/ai-mcp" remote="github_https" groups="public" name="zeek-zhao/ai-mcp.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/jenkins-Shared-Library1" remote="github_https" groups="public" name="zeek-zhao/jenkins-Shared-Library1.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/ros_21_tutorials" remote="github_https" groups="public" name="zeek-zhao/ros_21_tutorials.git" dest-branch="master" revision="refs/heads/master" />
-    <project path="public/tabharbor" remote="github_https" groups="public" name="zeek-zhao/tabharbor.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="public/tabharbor" remote="github_https" groups="public,public-test" name="zeek-zhao/tabharbor.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/HuiYan" remote="github_https" groups="public" name="zeek-zhao/HuiYan.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/OmniGame" remote="github_https" groups="public" name="zeek-zhao/OmniGame.git" dest-branch="main" revision="refs/heads/main" />
     <project path="public/agent-harness" remote="github_https" groups="public" name="zeek-zhao/agent-harness.git" dest-branch="main" revision="refs/heads/main" />

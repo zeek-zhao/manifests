@@ -20,6 +20,10 @@ QUICKSTART_EXAMPLES = {'manifests/examples/quickstart-https.xml': {'repo_name': 
 # F-103c：repos 表 7 列（groups 双轨制：自有仓=public/private 由 CI 周期任务维护；外部仓=topic 值）
 REPO_COLUMNS = ['name', 'path', 'branch', 'platform', 'groups', 'linkfiles', 'description']
 KNOWN_GROUPS = {'public', 'private', '100askTeam', 'QT', 'Robotics', 'UI', 'apollo', 'base', 'linux', 'log', 'tools', 'firefly-linux'}
+# F-105：测试别名组（复合 groups 主段,别名段；别名只允许依附同源主组）
+TEST_ALIAS = {'public': 'public-test', 'private': 'private-test'}
+def groups_segments(groups) -> List[str]:
+    return [s.strip() for s in str(groups).split(',') if s.strip()]
 REMOTE_COLUMNS = ['platform', 'https_url', 'git_url', 'proxy_https_url']
 VALID_PROTOCOLS = {'', 'https', 'git'}
 NAME_RE = re.compile('^[^/\\s]+(/[^/\\s]+)?\\.git$')
@@ -51,8 +55,14 @@ def data_gate(repositories: List[Dict], self_owner: str='') -> List[str]:
         else:
             seen_path[path] = i
         if not groups: errors.append('row %d: groups 为空：%s' % (i, origin))
-        elif is_own and groups not in ('public', 'private'): errors.append('row %d: 自有仓 groups 必须为 public/private，实际 %s：%s' % (i, groups, origin))
-        elif not is_own and groups not in KNOWN_GROUPS: errors.append("row %d: groups '%s' 不在值域（自有 public/private + 外部 topic）：%s" % (i, groups, origin))
+        elif is_own:
+            segs = groups_segments(groups)
+            if not segs or segs[0] not in ('public', 'private'): errors.append('row %d: 自有仓 groups 主段必须为 public/private，实际 %s：%s' % (i, groups, origin))
+            elif len(segs) != len(set(segs)): errors.append('row %d: groups 段重复：%s：%s' % (i, groups, origin))
+            else:
+                for extra in segs[1:]:
+                    if extra != TEST_ALIAS.get(segs[0]): errors.append("row %d: groups 别名段 '%s' 不合法（只允许 %s 依附 %s）：%s" % (i, extra, TEST_ALIAS.get(segs[0]), segs[0], origin))
+        elif not is_own and (groups not in KNOWN_GROUPS or ',' in groups): errors.append("row %d: groups '%s' 不在值域（自有 public/private[,别名] + 外部 topic 单值）：%s" % (i, groups, origin))
     return errors
 def load_from_excel(xlsx_path: Path, skip_gate: bool=False) -> Dict:
     if _load_xlsx is None: raise RuntimeError('openpyxl is required for --excel mode (pip install openpyxl)')
@@ -96,7 +106,7 @@ def load_from_excel(xlsx_path: Path, skip_gate: bool=False) -> Dict:
     finally:
         wb.close()
 def get_effective_protocol(config: Dict, repo: Dict, requested_protocol: str=None) -> str: return DEFAULT_PROTOCOL
-def build_groups(repo: Dict) -> List[str]: return [repo['groups']]
+def build_groups(repo: Dict) -> List[str]: return groups_segments(repo['groups'])
 def project_name(repo: Dict) -> str:
     # yoctoproject remote fetch=git.yoctoproject.org，官方仓在 org 根下：name 剥掉 yoctoproject/ 前缀
     name = repo['name']
@@ -129,7 +139,7 @@ def build_render_plan(config: Dict) -> Dict[str, str]:
     plan: Dict[str, str] = {}; by_group: Dict[str, List[Dict]] = defaultdict(list)
     for repo in config.get('repositories', []):
         project = build_project_entry(config, repo)
-        by_group[repo['groups']].append(project)
+        by_group[groups_segments(repo['groups'])[0]].append(project)
     plan['manifests/remotes/remotes-public.xml'] = render_remotes(config); plan['manifests/remotes/remotes-local.xml'] = render_remotes_local(); plan['manifests/_remotes.xml'] = render_remotes(config); plan['manifests/_base.xml'] = render_hooks()
     for (group, projects) in sorted(by_group.items()): plan[f'manifests/include/group-{group}.xml'] = _shared_render_manifest(projects, headers=())
     for (path, example) in _quickstart_examples(config).items():
