@@ -18,7 +18,6 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | private/ai-tools | private | 据名称与分组推断/待核：AI 辅助开发脚本与工具集合 |
 | private/ai-workflow | private | bash + WSL 可组合的 Git / 开发 / 合入工作流脚本集；Git/开发/合入工作流脚本集；保留 |
 | private/backup | private | 据名称与分组推断/待核：配置与数据的备份归档仓 |
-| private/base-sample | private | base-sample；编程基础示例仓；保留 |
 | private/cpp-sample | private | C++ 示例工程；保留 |
 | private/database-sample | private | 数据库示例工程；保留 |
 | private/devops | private | DevOps 配置杂项（shell 脚本与配置，待整理并入 orgflow 体系）；DevOps 配置杂项仓；待确认：无 README，补充说明或并入 orgflow 体系 |
@@ -45,9 +44,10 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | private/rust-sample | private | Rust 示例工程；保留 |
 | private/src800-bootloader | private | SRC800 bootloader 项目；保留 |
 | private/srvkit | private | Ansible-based batch Linux server inspection/maintenance tool: 15 types of collection, change ops, HTML reports, alerts and agent second phase；Linux 服务器批量巡检/维护工具；保留 |
-| private/standard-version | private | standard-version 语义化版本管理演示；语义化版本管理演示；保留 |
 | private/vue-sample | private | Vue 示例工程；保留 |
 | private/wf4-selftest | private | WF4 工作流自检仓库（issue→分支→验收→PR→合并 全链路验证，可随时删除）；工程流程自检：验证 issue→分支→验收→PR→合并全链路（上游描述：验证完可删除） |
+| private/base-sample | private,private-test | base-sample；编程基础示例仓；保留 |
+| private/standard-version | private,private-test | standard-version 语义化版本管理演示；语义化版本管理演示；保留 |
 | public/HuiYan | public |   |
 | public/OmniGame | public | Flutter + C++ cross-platform game framework (memory match & snake) with Docker dev workflow |
 | public/ROS-Academy-for-Beginners | public | 中国大学MOOC《机器人操作系统入门》课程代码示例；教学参考：保存中国大学MOOC《机器人操作系统入门》课程配套代码，作为 ROS 学习基准副本（自有同步） |
@@ -60,14 +60,14 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | public/hexo-engine | public | Hexo 博客装配车间：消费 ai-obsidian 内容过滤构建，CI 自动推送 github.io；博客装配车间（Hexo 构建引擎）；保留 |
 | public/jenkins-Shared-Library1 | public | 旧版 Jenkins 共享库（已归档，现行版本见 jenkins-shared-library）；历史归档：旧版 Jenkins Pipeline 共享库，仅供追溯，勿在此继续演进（上游描述：已归档，现行版本见 jenkins-shared-library） |
 | public/jenkins-shared-library | public | Jenkins 共享库（现行版本）；Jenkins 共享库（现行版）；保留 |
-| public/manifests | public | repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单；全组织多仓检出的唯一事实源与清单工程主仓；保留 |
 | public/obsidian-sample | public | Obsidian 插件示例工程；Obsidian 插件开发示例；保留 |
 | public/orgflow-devops | public | 企业 DevOps 平台引导：Jenkins 编排 + LDAP + Caddy + Nexus；企业 DevOps 平台引导工程（orgflow 主入口）；保留 |
 | public/product-sample | public | 产品示例工程；产品原型示例仓；保留 |
 | public/ros_21_tutorials | public | 《古月 · ROS入门21讲》课件&源码；教学参考：《古月·ROS入门21讲》课件与源码的自有同步副本 |
-| public/tabharbor | public | TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环；个人产品：TabHarbor v2 —— Chrome MV3 标签管理扩展（窗口/分组/标签三层树·严格实时同步） |
 | public/yp-distro | public | Yocto 多版本（dunfell/kirkstone/scarthgap/wrynose）× 双 variant 的容器化构建流水线：kas 版本锁、BATS 门禁、GHCR 构建镜像、SBOM/CVE/FOSS 合规采集。；Yocto 多版本×双 variant 容器化构建工程；保留 |
 | public/zeek-zhao.github.io | public | 个人主页 / 博客产物仓库（Hexo 构建产物自动发布）；个人主页/博客产物仓（发布层）；保留 |
+| public/manifests | public,public-test | repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单；全组织多仓检出的唯一事实源与清单工程主仓；保留 |
+| public/tabharbor | public,public-test | TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环；个人产品：TabHarbor v2 —— Chrome MV3 标签管理扩展（窗口/分组/标签三层树·严格实时同步） |
 
 ## 清单明细 (123)
 
@@ -135,7 +135,7 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | private/ai-tools | zeek-zhao/ai-tools.git | main | github | private |
 | private/ai-workflow | zeek-zhao/ai-workflow.git | main | github | private |
 | private/backup | zeek-zhao/backup.git | main | github | private |
-| private/base-sample | zeek-zhao/base-sample.git | main | github | private |
+| private/base-sample | zeek-zhao/base-sample.git | main | github | private,private-test |
 | private/cpp-sample | zeek-zhao/cpp-sample.git | main | github | private |
 | private/database-sample | zeek-zhao/database-sample.git | main | github | private |
 | private/devops | zeek-zhao/devops.git | main | github | private |
@@ -162,7 +162,7 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | private/rust-sample | zeek-zhao/rust-sample.git | main | github | private |
 | private/src800-bootloader | zeek-zhao/src800-bootloader.git | main | github | private |
 | private/srvkit | zeek-zhao/srvkit.git | main | github | private |
-| private/standard-version | zeek-zhao/standard-version.git | main | github | private |
+| private/standard-version | zeek-zhao/standard-version.git | main | github | private,private-test |
 | private/vue-sample | zeek-zhao/vue-sample.git | main | github | private |
 | private/wf4-selftest | zeek-zhao/wf4-selftest.git | main | github | private |
 | public/HuiYan | zeek-zhao/HuiYan.git | main | github | public |
@@ -177,12 +177,12 @@ Attributes are maintained in the Excel workbook (self rows are refreshed by `too
 | public/hexo-engine | zeek-zhao/hexo-engine.git | main | github | public |
 | public/jenkins-Shared-Library1 | zeek-zhao/jenkins-Shared-Library1.git | main | github | public |
 | public/jenkins-shared-library | zeek-zhao/jenkins-shared-library.git | main | github | public |
-| public/manifests | zeek-zhao/manifests.git | main | github | public |
+| public/manifests | zeek-zhao/manifests.git | main | github | public,public-test |
 | public/obsidian-sample | zeek-zhao/obsidian-sample.git | main | github | public |
 | public/orgflow-devops | zeek-zhao/orgflow-devops.git | main | github | public |
 | public/product-sample | zeek-zhao/product-sample.git | main | github | public |
 | public/ros_21_tutorials | zeek-zhao/ros_21_tutorials.git | master | github | public |
-| public/tabharbor | zeek-zhao/tabharbor.git | main | github | public |
+| public/tabharbor | zeek-zhao/tabharbor.git | main | github | public,public-test |
 | public/yp-distro | zeek-zhao/yp-distro.git | main | github | public |
 | public/zeek-zhao.github.io | zeek-zhao/zeek-zhao.github.io.git | main | github | public |
 | tools/PowerVim | youngyangyang04/PowerVim.git | master | github | tools |

@@ -7,7 +7,7 @@
 | 日期 | 2026-12-12 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao（已确认，m07037：①-64%≤4000行 ②tests≤2500 ③tools/mirror 误提交删除 ④忽略并行任务） |
-| 状态 | P5 待收尾 |
+| 状态 | 已归档/冻结（F-105 T4） |
 | 分支 | refactor/v2-slim（FF 回 main） |
 
 ## 1. 任务目标（F-98 瘦身重构）
