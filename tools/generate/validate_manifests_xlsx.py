@@ -15,7 +15,7 @@ DEFAULT_XLSX = gm.DEFAULT_XLSX
 DEFAULT_SNAPSHOT = gm.DEFAULT_SNAPSHOT
 DATA_START_ROW = 2
 (MAX_WRAP_WIDTH, MAX_PLAIN_WIDTH) = (26, 18)
-GROUPS_DOMAIN = sorted(gm.KNOWN_GROUPS)
+GROUPS_DOMAIN = sorted(gm.KNOWN_GROUPS) + ['public-test', 'private-test']
 WRAP_COLUMNS = {'name', 'path', 'linkfiles', 'description'}
 NARROW_COLUMNS = {'branch', 'platform', 'groups', 'value', 'key', '区块'}
 HEADER_FILL = PatternFill('solid', fgColor='37474F')

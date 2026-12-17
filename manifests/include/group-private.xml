@@ -18,8 +18,8 @@
     <project path="private/database-sample" remote="github_https" groups="private" name="zeek-zhao/database-sample.git" dest-branch="main" revision="refs/heads/main" />
     <project path="private/vue-sample" remote="github_https" groups="private" name="zeek-zhao/vue-sample.git" dest-branch="main" revision="refs/heads/main" />
     <project path="private/rust-sample" remote="github_https" groups="private" name="zeek-zhao/rust-sample.git" dest-branch="main" revision="refs/heads/main" />
-    <project path="private/standard-version" remote="github_https" groups="private" name="zeek-zhao/standard-version.git" dest-branch="main" revision="refs/heads/main" />
-    <project path="private/base-sample" remote="github_https" groups="private" name="zeek-zhao/base-sample.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="private/standard-version" remote="github_https" groups="private,private-test" name="zeek-zhao/standard-version.git" dest-branch="main" revision="refs/heads/main" />
+    <project path="private/base-sample" remote="github_https" groups="private,private-test" name="zeek-zhao/base-sample.git" dest-branch="main" revision="refs/heads/main" />
     <project path="private/python-sample" remote="github_https" groups="private" name="zeek-zhao/python-sample.git" dest-branch="main" revision="refs/heads/main" />
     <project path="private/go-sample" remote="github_https" groups="private" name="zeek-zhao/go-sample.git" dest-branch="main" revision="refs/heads/main" />
     <project path="private/java-sample" remote="github_https" groups="private" name="zeek-zhao/java-sample.git" dest-branch="main" revision="refs/heads/main" />
