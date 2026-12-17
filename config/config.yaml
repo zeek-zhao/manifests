@@ -61,6 +61,8 @@ lists:
     - log
     - private                       # 自有私有桶（GitHub API 实值）
     - public                        # 自有公开桶（GitHub API 实值）
+    - public-test                   # F-105 T1：测试别名组（依附 public 主段，见 manifests.xlsx 4 测试仓）
+    - private-test                  # F-105 T1：测试别名组（依附 private 主段）
     - tools
   # B2/D13：unpublished_groups 已删除——verify-images 改为矩阵内镜像必须存在，缺失即 fail。
   # B7-5/B20：旧大仓白名单与 D7 自动拆桶均已退役（B20/R08 改为单仓硬上限 repo_max_gb）。

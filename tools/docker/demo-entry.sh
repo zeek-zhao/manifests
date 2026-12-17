@@ -1,13 +1,15 @@
 #!/bin/bash
-# demo-entry.sh — F-100 v3.5 demo 一键入口（镜像内安装为 /usr/local/bin/demo）。
+# demo-entry.sh — F-105：测试一键入口（镜像内安装为 /usr/local/bin/demo）。
 # 严格 6+1 步：[0]版本自检 [1]拉镜像 [2]取包 [3]解密 [4]落位 [5]检出 [6]验证；每步打印详情与耗时，失败即停
 # 并提示 DEMO_FROM_STEP=<n> 从失败步骤重跑（已完成产物保留）。
-# 密钥契约：统一读 /opt/keys/pool-mirror.key —— 内置 demo 私钥或 -v 挂载覆盖，脚本零分支差异。
-# ⚠ 内置 demo 私钥仅限测试；真实组请挂载覆盖 /opt/keys/pool-mirror.key。
+# F-105 定案：manifest 唯一（包内 manifests/ 即 manifests 仓本体，default.xml 随仓，-g 过滤别名组
+# public-test / private-test）；落位统一单一顶层 mirror/（repos 裸仓 + manifests + tools + README），
+# 多组先后落位只增不减，已存在仓/清单永不覆盖（跨组增量叠加）。
+# 密钥契约：统一读 /opt/keys/pool-mirror.key —— 内置测试私钥或 -v 挂载覆盖，脚本零分支差异。
 # 注意：本文件在 Dockerfile.test 中以逐字 heredoc 内嵌（构建上下文不含本文件），
 #       修改本脚本必须同步 Dockerfile.test 内嵌副本。
 set -euo pipefail
-GROUP="${DEMO_GROUP:-demo-plain}"
+GROUP="${DEMO_GROUP:-public-test}"
 FROM_STEP="${DEMO_FROM_STEP:-1}"
 OWNER="${GHCR_OWNER:-zeek-zhao}"
 IMAGE_BASE="ghcr.io/${OWNER}/manifests"
@@ -22,19 +24,18 @@ SHA="(未执行)"
 REPO_N=0
 
 case "$GROUP" in
-  demo-plain) MDIR="$PD/plain-mirror";;
-  demo-enc)   MDIR="$PD/enc-mirror";;
-  *) echo "[FATAL] DEMO_GROUP 仅支持 demo-plain / demo-enc（当前: $GROUP）"; exit 2;;
+  public-test|private-test) MDIR="$PD/mirror";;
+  *) echo "[FATAL] DEMO_GROUP 仅支持 public-test / private-test（当前: $GROUP）"; exit 2;;
 esac
 WORK="$(mktemp -d /tmp/demo-entry.XXXXXX)"
 trap 'rc=$?; rm -rf "$WORK"; if [ $rc -ne 0 ] && [ "$CUR_STEP" -gt 0 ]; then echo >&2; echo "[FATAL] 步骤 [$CUR_STEP/$TOTAL] 失败，已中止。已完成的落位/检出产物保留，可设置环境变量 DEMO_FROM_STEP=$CUR_STEP 从该步重跑。" >&2; fi' EXIT
 
-echo "== demo 一键入口 | 组 $GROUP | 从步骤 $FROM_STEP/$TOTAL 开始 =="
+echo "== 测试一键入口 | 组 $GROUP | 从步骤 $FROM_STEP/$TOTAL 开始 =="
 if [ -z "$UID_GID" ]; then
   echo "[提示] UID_GID 未设置，产物将以 root 属主落盘；建议 docker run 追加 -e UID_GID=\"\$(id -u):\$(id -g)\""
   UID_GID="0:0"
 fi
-echo "[提示] 内置 demo 私钥仅限测试；真实组请挂载覆盖 /opt/keys/pool-mirror.key"
+echo "[提示] 内置测试私钥仅限测试；真实组请挂载覆盖 /opt/keys/pool-mirror.key"
 [ -f "$KEY" ] || { echo "[FATAL] 私钥不存在: $KEY"; exit 1; }
 docker version --format 'docker server {{.Server.Version}}' || { echo "[FATAL] 宿主 docker daemon 不可达（请挂载 -v /var/run/docker.sock:/var/run/docker.sock）"; exit 1; }
 
@@ -77,7 +78,7 @@ TAG=""
 LOCAL_TAGS="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^${IMAGE_BASE}:${GROUP}-[0-9]{12}$" | sed "s|^${IMAGE_BASE}:||" | sort -u || true)"
 RT="$(curl -fsS --max-time 20 "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER}/manifests:pull" 2>/dev/null | jq -r .token 2>/dev/null || true)"
 if [ -n "${RT:-}" ] && [ "$RT" != "null" ]; then
-  # n=1000：ghcr tags/list 默认分页仅前 100（demo-* 按字典序排后会被截掉，WSL 真机首跑 FATAL 根因）
+  # n=1000：ghcr tags/list 默认分页仅前 100（*-test 组按字典序排后会被截掉，WSL 真机首跑 FATAL 根因）
   TAGS_HTTP="$(curl -sS --max-time 30 -w $'\n%{http_code}' -H "Authorization: Bearer $RT" "https://ghcr.io/v2/${OWNER}/manifests/tags/list?n=1000" 2>/dev/null || true)"
   TAGS_CODE="${TAGS_HTTP##*$'\n'}"; TAGS_BODY="${TAGS_HTTP%$'\n'*}"
   REMOTE_TAGS="$(echo "$TAGS_BODY" | jq -r '.tags[]?' 2>/dev/null | grep -E "^${GROUP}-[0-9]{12}$" | sort -u || true)"
@@ -139,22 +140,23 @@ if ! age -d -i "$KEY" -o "$WORK/pool.tar.gz" "$WORK/pool.tar.gz.age" 2>/dev/null
     echo "[FATAL] age 解密失败（包与内置/挂载私钥不匹配）"; exit 5
   fi
 fi
-REPOS="$(tar tzf "$WORK/pool.tar.gz" | grep -E '^mirror/.*/[^/]+\.git/$' | sed 's|^mirror/||; s|/$||' | sort -u)"
+REPOS="$(tar tzf "$WORK/pool.tar.gz" | grep -E '^mirror/repos/.*/[^/]+\.git/$' | sed 's|^mirror/repos/||; s|/$||' | sort -u)"
 echo "解密成功，内容清单（裸仓镜像）:"
 echo "$REPOS" | sed 's/^/  - /'
-echo "共 $(echo "$REPOS" | grep -c .) 仓"
+echo "共 $(echo "$REPOS" | grep -c .) 仓（另含 manifests/ 清单仓 + tools/ 同步脚本 + README.txt）"
 elapsed
 fi
 
-# ---------- [4/6] 落位：解包到 $PD/{plain,enc}-mirror（只增不减） ----------
+# ---------- [4/6] 落位：解包到 $PD/mirror 单一顶层（只增不减；跨组增量叠加，已存在仓永不覆盖） ----------
 if [ "$FROM_STEP" -le 4 ]; then
 step 4 "落位"
 mkdir -p "$MDIR"
 tar xzf "$WORK/pool.tar.gz" -C "$WORK"
 N_ADD=0; N_UPD=0
-for src in "$WORK"/mirror/*/*.git; do
+# repos 裸仓：已存在→增量 fetch（内容不变），缺失→新增
+for src in "$WORK"/mirror/repos/*/*.git; do
   [ -d "$src" ] || continue
-  rel="${src#"$WORK"/mirror/}"; dst="$MDIR/$rel"
+  rel="${src#"$WORK"/mirror/repos/}"; dst="$MDIR/repos/$rel"
   if [ -d "$dst" ]; then
     git -C "$dst" fetch --quiet --tags "$src" '+refs/heads/*:refs/heads/*' || { echo "[FATAL] 增量 fetch 失败: $rel"; exit 4; }
     N_UPD=$((N_UPD+1)); echo "  已存在→增量 fetch: $rel"
@@ -163,25 +165,36 @@ for src in "$WORK"/mirror/*/*.git; do
     N_ADD=$((N_ADD+1)); echo "  新增: $rel"
   fi
 done
+# manifests 清单仓（唯一 manifest 源）：已存在→ff 增量更新（不覆盖工作区），缺失→整体放入
+if [ -d "$MDIR/manifests/.git" ]; then
+  git -C "$MDIR/manifests" fetch --quiet origin && git -C "$MDIR/manifests" merge --ff-only --quiet FETCH_HEAD 2>/dev/null || true
+  echo "  manifests/ 已存在→增量更新（ff-only，不覆盖）"
+elif [ -d "$WORK/mirror/manifests" ]; then
+  cp -a "$WORK/mirror/manifests" "$MDIR/manifests"
+  echo "  manifests/ 新增（清单仓本体，唯一 manifest 源）"
+fi
+# tools 同步脚本 + README（交付物，随包刷新）
+[ -d "$WORK/mirror/tools" ] && cp -a "$WORK/mirror/tools/." "$MDIR/tools/" 2>/dev/null || true
+[ -f "$WORK/mirror/README.txt" ] && cp -a "$WORK/mirror/README.txt" "$MDIR/README.txt" 2>/dev/null || true
 own "$MDIR"
-echo "落位 $MDIR：裸仓 $(find "$MDIR" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 个（新增 $N_ADD / 增量 $N_UPD），体积 $(du -sh "$MDIR" | cut -f1)"
+echo "落位 $MDIR：裸仓 $(find "$MDIR/repos" -mindepth 2 -maxdepth 2 -name '*.git' 2>/dev/null | wc -l) 个（新增 $N_ADD / 增量 $N_UPD），体积 $(du -sh "$MDIR" | cut -f1)"
 elapsed
 fi
 
-# ---------- [5/6] 检出：离线 repo init + sync + checkout 切分支到 /pd/work ----------
+# ---------- [5/6] 检出：离线 repo init（manifests/ 本体 + -g 别名组过滤）+ sync + 切分支到 /pd/work ----------
 if [ "$FROM_STEP" -le 5 ]; then
 step 5 "检出"
 WS="$PD/work"
 mkdir -p "$WS"; cd "$WS"
 export HOME="$WORK/home"; mkdir -p "$HOME"
 git config --global --add safe.directory '*' 2>/dev/null || true
-FIXTURE="/opt/fixtures/$GROUP.git"
-[ -d "$FIXTURE" ] || { echo "[FATAL] 镜像内 fixture 缺失: $FIXTURE"; exit 5; }
-echo "repo init -u $FIXTURE -m default-test.xml -b main --groups=$GROUP --reference=$MDIR"
-repo init -u "$FIXTURE" -m default-test.xml -b main --groups="$GROUP" --reference="$MDIR" >/dev/null 2>&1 || { echo "[FATAL] repo init 失败（fixture=$FIXTURE reference=$MDIR）"; exit 5; }
+MSRC="$MDIR/manifests"
+[ -d "$MSRC" ] || { echo "[FATAL] 落位目录缺 manifests/ 清单仓（唯一 manifest 源）: $MSRC"; exit 5; }
+echo "repo init -u $MSRC -m manifests/default.xml -b main --groups=$GROUP --reference=$MDIR/repos"
+repo init -u "$MSRC" -m manifests/default.xml -b main --groups="$GROUP" --reference="$MDIR/repos" >/dev/null 2>&1 || { echo "[FATAL] repo init 失败（manifest=$MSRC reference=$MDIR/repos）"; exit 5; }
 repo sync -c -j4 2>&1 | grep -Ev '^(Fetching|Checking out|From )' || true
 # ---------- [5/6.5] alternates 相对路径化（F-100 T9）----------
-# repo --reference 生成的 objects/info/alternates 写的是容器绝对路径（/pd/plain-mirror/...），
+# repo --reference 生成的 objects/info/alternates 写的是容器绝对路径（/pd/mirror/repos/...），
 # 整目录拷回宿主后 git pull 报「unable to normalize alternate object path」。
 # git 官方支持相对引用（相对其所在 objects 目录解析），故统一改写为相对路径；
 # 仅对新检出生效，不做旧迁移。os.path.relpath 纯路径运算，不解析符号链接。
@@ -227,7 +240,7 @@ while read -r path _ name; do
   ok=0
   for alt in "$path/.git/objects/info/alternates" ".repo/projects/$path.git.git/objects/info/alternates"; do
     [ -f "$alt" ] || continue
-    if [ -d "$MDIR/$name.git/objects" ]; then echo "  $path [本地对象]"; ok=1; fi
+    if [ -d "$MDIR/repos/$name.git/objects" ]; then echo "  $path [本地对象]"; ok=1; fi
     break
   done
   if [ "$ok" -eq 1 ]; then LOCAL_HITS=$((LOCAL_HITS+1)); else NET_FALLBACK=$((NET_FALLBACK+1)); echo "  $path [网络回退]"; fi
@@ -264,7 +277,7 @@ while read -r path _ name; do
 done < <(repo list 2>/dev/null)
 # F-100 T10「形态一致」三连：对落位裸仓逐仓 git fsck --full / rev-parse HEAD / log -1 --oneline
 FSCK_N=0
-for r in "$MDIR"/*/*.git; do
+for r in "$MDIR"/repos/*/*.git; do
   [ -d "$r" ] || continue
   git -C "$r" fsck --full >/dev/null 2>&1 || { echo "[FATAL] fsck --full 失败: $r"; exit 6; }
   git -C "$r" rev-parse HEAD >/dev/null 2>&1 || { echo "[FATAL] rev-parse HEAD 失败: $r"; exit 6; }
@@ -272,14 +285,15 @@ for r in "$MDIR"/*/*.git; do
   echo "  [fsck] OK $(basename "$r") HEAD=$(git -C "$r" rev-parse --short HEAD)"
   FSCK_N=$((FSCK_N+1))
 done
-[ "$FSCK_N" -ge 1 ] || { echo "[FATAL] 落位目录无裸仓: $MDIR"; exit 6; }
+[ "$FSCK_N" -ge 1 ] || { echo "[FATAL] 落位目录无裸仓: $MDIR/repos"; exit 6; }
 own "$MDIR" "$PD/work"
 echo
 echo "================【DEMO PASS】================"
 echo " 组:            $GROUP"
 echo " 镜像:          $IMG"
 echo " 整包 sha256:   $SHA"
-echo " 裸仓镜像:      $MDIR（$(find "$MDIR" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 仓，$(du -sh "$MDIR" | cut -f1)）"
+echo " 落位顶层:      $MDIR（manifests/ + repos/ + tools/ + README.txt）"
+echo " 裸仓镜像:      $MDIR/repos（$(find "$MDIR/repos" -mindepth 2 -maxdepth 2 -name '*.git' | wc -l) 仓，$(du -sh "$MDIR/repos" | cut -f1)）"
 echo " 检出工作区:    $PD/work（仓 $REPO_N，branch=main，本地对象命中 ${LOCAL_HITS:-0}）"
 echo " git pull 幂等: $PULL_N 仓全部通过 + symbolic-ref=refs/heads/main + alternates 相对化断言通过"
 echo " 完整性 fsck: $FSCK_N 仓 OK（fsck --full + rev-parse + log 三连）"

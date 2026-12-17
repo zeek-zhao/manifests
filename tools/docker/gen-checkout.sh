@@ -20,7 +20,7 @@ set -u
 cd "\${CHECKOUT_WS:-\$PWD}"
 git config --global --add safe.directory '*' 2>/dev/null || true
 FIXTURE_URL="$MURL_ABS"; GROUP="$GROUP"; REFERENCE="$REF_ABS"
-INIT_ARGS="-u \$FIXTURE_URL -m default-test.xml -b main --groups=\$GROUP"
+INIT_ARGS="-u \$FIXTURE_URL -m manifests/default.xml -b main --groups=\$GROUP"
 [ -n "\$REFERENCE" ] && [ -d "\$REFERENCE" ] && INIT_ARGS="\$INIT_ARGS --reference=\$REFERENCE"
 echo "REPO_INIT \$INIT_ARGS"
 repo init \$INIT_ARGS >/dev/null 2>&1 || { echo "FAIL repo init（manifest 源不可用: \$FIXTURE_URL）"; exit 3; }

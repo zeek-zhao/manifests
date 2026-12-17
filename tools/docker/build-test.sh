@@ -6,7 +6,7 @@
 #   默认 base 取 ghcr.io/$OWNER/manifests:base（本地无则拉取）；
 #   产出 <image>:test-<YYYYMMDDHHmm> + 浮标 :test；公钥可 docker run --rm <test> cat /opt/keys/pool-mirror.pub 取出。
 #   镜像内含 /opt/build-stamp（构建时间 YYYYMMDDHHmm），demo 入口据此做版本自检。
-# ⚠ 仅测试链路（demo-plain/demo-enc）；真实组绝不使用内置私钥。
+# ⚠ 仅测试链路（public-test/private-test）；真实组绝不使用内置私钥。
 set -euo pipefail
 OWNER="${OWNER:-zeek-zhao}"; IMAGE="ghcr.io/${OWNER}/manifests"
 BASE_REF="$IMAGE:base"; PUSH=0; AGE_KEY_FILE="${POOL_MIRROR_AGE_KEY:-}"
@@ -19,8 +19,6 @@ docker image inspect "$BASE_REF" >/dev/null 2>&1 || docker pull -q "$BASE_REF" >
 TS="$(date -u +%Y%m%d%H%M)"; CTX="$(mktemp -d)"   # stamp 一律 UTC
 trap 'rm -rf "$CTX"' EXIT
 cp "$(dirname "$0")/Dockerfile.test" "$CTX/Dockerfile"
-cp "$(dirname "$0")/fixtures/default-test.xml" "$CTX/default-test.xml"
-cp "$(dirname "$0")/demo_filter.py" "$CTX/demo_filter.py"
 # build-arg POOL_MIRROR_AGE_KEY：私钥内容注入（CI 由 GitHub Secret 同名变量传参）
 docker build -q --build-arg BASE_IMAGE="$BASE_REF" --build-arg POOL_MIRROR_AGE_KEY="$(cat "$AGE_KEY_FILE")" --build-arg BUILD_STAMP="$TS" -t "$IMAGE:test-$TS" -t "$IMAGE:test" "$CTX" >/dev/null
 PUB="$(docker run --rm "$IMAGE:test" cat /opt/keys/pool-mirror.pub)"

@@ -228,7 +228,7 @@ def then_readme_list(ctx, kw, row):
 def then_readme_no_old(ctx): assert 'manifests-pool-' not in ctx['readme']
 @step('then', '组集合与快照全集一致')
 def then_groups_match(ctx):
-    snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'));     expected = sorted({str(r.get('groups', '')).strip() for r in snap.get('repositories', []) if str(r.get('groups', '')).strip()});     assert set(_M19['file_groups']) == set(expected), '组清单与快照全集不一致: %s vs %s' % (_M19['file_groups'], expected)
+    snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'));     expected = sorted({seg.strip() for r in snap.get('repositories', []) for seg in str(r.get('groups', '')).split(',') if seg.strip()});     assert set(_M19['file_groups']) == set(expected), '组清单与快照全集不一致: %s vs %s' % (_M19['file_groups'], expected)
 @step('given', '白名单文本 (.+)')
 def given_whitelist(ctx, txt): _M19['wl_txt'] = txt.strip('"').encode().decode('unicode_escape')
 @step('when', '解析白名单')
@@ -1376,8 +1376,8 @@ def given_b16_obsidian(ctx):
 @step('when', '用派生规则重算快照 image 列')
 def when_b16_rederive(ctx):
     import json;     snap = json.loads((_ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json').read_text(encoding='utf-8'))
-    # F-103：image 桶退役，重算即 groups 双轨口径（自有=public/private、外部=topic）
-    for r in snap.get('repositories', []): r['image'] = str(r.get('groups') or '').strip()
+    # F-103：image 桶退役，重算即 groups 双轨口径（自有=public/private、外部=topic；复合组取主段）
+    for r in snap.get('repositories', []): r['image'] = str(r.get('groups') or '').strip().split(',')[0].strip()
     ctx['b16_rederived'] = snap
 @step('then', 'zeek 桶为公开 zeek 仓全集 且 ai app blog devops 四桶退役入 config')
 def then_b16_zeek_bucket(ctx):
@@ -1939,7 +1939,7 @@ def then_b23_reprompt(ctx):
     assert ctx['pty_out'].count('选择组编号') >= 2, '越界编号未重问（可能直接崩溃）'; assert '越界' in ctx['pty_out'] or '无效' in ctx['pty_out'], '无可读错误提示'
 @step('then', 'PTY all 展开仅含公开组')
 def then_b23_all(ctx):
-    m = re.search('all → 仅公开组：([^\\r\\n]+)', ctx['pty_out']); assert m, '未找到 all 展开行'; expanded = [g for g in re.split('[,，]', m.group(1)) if g];     assert expanded, 'all 未展开任何组'; public = [r['group'] for r in ctx['b23_menu'] if r['tail'].split()[-1] == '公开组'];     assert set(expanded) <= set(public), '展开含非公开组：%s' % expanded
+    m = re.search('all → 仅公开组：([^\\r\\n]+)', ctx['pty_out']); assert m, '未找到 all 展开行'; expanded = {g.strip() for g in re.split('[,，]', m.group(1)) if g.strip()};     assert expanded, 'all 未展开任何组'; public = {seg.strip() for r in ctx['b23_menu'] if r['tail'].split()[-1] == '公开组' for seg in str(r['group']).split(',')};     assert expanded <= public, '展开含非公开组：%s' % sorted(expanded - public)
 @step('then', 'PTY 解析失败提示可读且含非交互指引')
 def then_b23_readable(ctx): assert '组选择解析失败' in ctx['pty_out'], '无可读解析失败提示'; assert '--group' in ctx['pty_out'], '未含非交互指引'
 @step('then', '交互解析直读 MENU_TSV 首列且回退 .groups.txt')
@@ -2127,17 +2127,17 @@ def then_f100_guide(ctx):
     g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
     assert '相对路径' in g and '拷到宿主' in g, 'GUIDE §7.1 缺相对路径拷回宿主说明'
 
-# ---- F-100 T10（形态一致三连固化 + demo-enc 一键文档化）静态检视 ----
+# ---- F-100 T10（形态一致三连固化 + private-test 一键文档化）静态检视 ----
 @step('then', 'run-tests 与 demo 步骤6 应固化落位仓完整性三连')
 def then_f100_fsck_triple(ctx):
     rt = ctx['f100']['rt']; s = ctx['f100']['demo']
-    for name in ('repo-fsck-plain', 'repo-fsck-enc'):
+    for name in ('repo-fsck-public', 'repo-fsck-all'):
         assert name in rt, 'run-tests 缺断言 %s' % name
     assert 'fsck --full' in rt and 'rev-parse HEAD' in rt, 'run-tests 缺 fsck 三连'
     assert 'fsck --full' in s and 'rev-parse HEAD' in s and '完整性 fsck:' in s, 'demo 步骤6 缺 fsck 三连/PASS 行'
 
-@step('then', 'GUIDE 应给出 demo-enc 加密组一键命令')
+@step('then', 'GUIDE 应给出 private-test 加密组一键命令')
 def then_f100_guide_enc(ctx):
     root = Path(__file__).resolve().parents[1]
     g = (root / 'docs' / '00-guide' / 'GUIDE-main.md').read_text(encoding='utf-8')
-    assert 'DEMO_GROUP=demo-enc' in g and '加密组一键测试' in g, 'GUIDE 缺 demo-enc 一键命令'
+    assert 'DEMO_GROUP=private-test' in g and '加密组一键测试' in g, 'GUIDE 缺 private-test 一键命令'

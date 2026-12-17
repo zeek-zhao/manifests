@@ -9,12 +9,13 @@ def _snapshot_repos(snapshot_path=None):
     snap = Path(snapshot_path) if snapshot_path else ROOT / 'config' / 'data' / 'manifests-excel-snapshot.json'
     try: return json.loads(Path(snap).read_text(encoding='utf-8')).get('repositories', [])
     except Exception: return []
-def _snapshot_images(snapshot_path=None): imgs = sorted({str(r.get('groups') or '').strip() for r in _snapshot_repos(snapshot_path) if str(r.get('groups') or '').strip()}); return imgs
+def _snapshot_images(snapshot_path=None): imgs = sorted({seg.strip() for r in _snapshot_repos(snapshot_path) for seg in str(r.get('groups') or '').split(',') if seg.strip()}); return imgs
 def _snapshot_image_enc(snapshot_path=None):
     out = {}
     for r in _snapshot_repos(snapshot_path):
-        im = str(r.get('groups') or '').strip()
-        if im: out[im] = out.get(im, False) or str(r.get('groups', '')).strip() == 'private'
+        segs = [s.strip() for s in str(r.get('groups') or '').split(',') if s.strip()]
+        enc = 'private' in segs or str(r.get('仓库属性', '')).strip() == 'private'
+        for g in segs: out[g] = out.get(g, False) or enc
     return out
 def parse_groups(text): return [g.strip() for line in text.splitlines() for g in line.split('#', 1)[0].strip().split(',') if g.strip()]
 def plan(groups_env, tag_env):
