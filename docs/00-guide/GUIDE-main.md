@@ -3,31 +3,18 @@
 | 文档属性 | 内容 |
 |---|---|
 | 编号 | GUIDE-main |
-| 版本 | v1.18 → v1.19 |
-| 日期 | 2026-12-14 |
+| 版本 | v1.20 → v2.0 |
+| 日期 | 2026-12-18 |
 | 编制 | AI Agent (zeek.zhao) |
 | 审核 | zeek.zhao |
 | 状态 | 生效中 |
 
 本文是活跃期唯一使用手册，覆盖 v2 精简架构下的全部使用流程；历史手册（repo 下载同步/一键还原/Excel 更新/配置参考等 6 本）已冻结归档于 `docs/90-archive/00-guide/`，仅供追溯。逐项配置字典见 `config/config.yaml` 注释与 `tools/common/pool_config.py`；架构细节见 `docs/20-design/DSN-overview.md`。
+本文是活跃期唯一使用手册（**纯使用向**，F-106 起）：一键还原（旧桶链）+ Docker v3 链 + mirror 同步/代理 + 检出更新姿势。工程架构与维护者流程章节已归档 `docs/90-archive/00-guide/GUIDE-eng-v2-f98-f103-v1.0.md`；工具级参考见 `docs/60-reference/REF-tools-guide.md`；逐项配置字典见 `config/config.yaml` 注释与 `tools/common/pool_config.py`；设计细节见 `docs/20-design/DSN-overview.md`。
 
-## 1. 工程是什么
+## 1. 镜像池一键还原（主路径，F-95/96/97 语义）
 
-`manifests` 以 `config/data/manifests.xlsx` 为单一事实来源，生成 repo XML 清单，并提供两条消费路径：
-
-- **repos 表七列口径（F-103）**：`name | path | branch | platform | groups | linkfiles | description`。`groups` 双轨制：自有仓（OWNER 前缀）= `public/private`（由 CI 周期任务按 GitHub API 维护），外部仓 = topic 值；`path = <groups>/<仓名去 .git>`；image/topic/groups_manual/仓库属性/标签分类/purpose/note 列已退役（topic 并入 groups、三知识列合并进 description）；动态统计 sheet 的分布公式与图表挂 `groups` 列。
-
-1. **标准 repo 路径**（联网）：`repo init -u https://github.com/zeek-zhao/manifests.git -b main -m manifests/generated/by-owner/<owner>.xml && repo sync -j30`。
-2. **镜像池路径**（离线/受限网络）：仓库组打包为 ghcr 加密容器镜像池，curl 一个脚本即可交互选组、批量还原为本地裸仓池并一键检出。
-
-## 2. v2 精简架构速览（F-98 后）
-
-- 工具代码收敛为单体：`tools/engine/support.py`（sync/accept_restore/ci_matrix/stats/autofill 等支撑逻辑）；消费链入口为 `tools/consume/pool-installer.sh`（薄壳启动器，交互与编排）；构建链 `tools/build/pool_build.py` + `pool_scan.py` + `pool_cleanup.py`；生成链 `tools/generate/*`；共享库 `tools/common/*`（config/manifest/registry/lfs/installer/kit）。
-- 全部可调参数集中于 `config/config.yaml`，脚本统一经 `tools/common/pool_config.py` 读取；BDD 场景（features/ + tests/bdd_steps_pool.py）是行为验收锚。
-
-## 3. 镜像池一键还原（主路径，F-95/96/97 语义）
-
-### 3.1 下载与运行
+### 1.1 下载与运行
 
 ```bash
 mkdir -p ~/pool && cd ~/pool
@@ -40,19 +27,19 @@ bash pool-installer.sh --dry-run [--plan-only]   # 零下载出计划
 
 前置：Linux/WSL 原生目录（Windows 挂载盘会 PermissionError）、`curl`/`python3`/`git`，建议 `openssl`；还原 private 仓需 JWE 私钥（`--key <file>`，离线分发，不在 kit 内）。管道/CI 无输入（stdin EOF）时打印用法并退出 0。
 
-### 3.2 选组：交互菜单与 -g/--group 累积只增不减（F-95）
+### 1.2 选组：交互菜单与 -g/--group 累积只增不减（F-95）
 
 - 交互菜单按桶口径列出活跃组（快照 image − retired），支持多选编号、`all`、越界重问。
 - `-g/--group` 与菜单选择写入 `pool-groups.txt`，**多次安装取累积并集、只增不减**（合法组保留；无效条目跳过并告警，不再流入 `repo -g`）。想缩小范围须手工编辑 `pool-groups.txt` 后重跑。
 
-### 3.3 两阶段还原
+### 1.3 两阶段还原
 
 1. **阶段一（配置）**：`bash pool-installer.sh --configure-only --group tools` —— 选组 + 落位参数写入 `<landing-root>/pool-restore.env`（零下载退出）。
 2. **阶段二（落位）**：`bash pool-tools/restore-run.sh .repo-mirror/pool-restore.env` —— 按 POOL_GROUPS 批量：ghcr 拉组镜像 →（private 层 JWE 解密）→ 解包为本地裸仓 `projects/<origin>.git`，本地 mirror 可直接 `file://` 同步。
 
 交互模式 = 两阶段一次跑完。`--fresh` 强制全量重还原；断连退避重试；`--registry-base/--mirror` 可指定 registry 代理前缀；`--date` 指定池镜像日期 tag。
 
-### 3.4 检出：真仓清单直连 + 本地镜像优先（F-96/97）
+### 1.4 检出：真仓清单直连 + 本地镜像优先（F-96/97）
 
 还原完成后生成 `<landing-root>/checkout.sh`：
 
@@ -63,7 +50,7 @@ bash pool-installer.sh --dry-run [--plan-only]   # 零下载出计划
 
 更新已有工作区：`bash <landing-root>/checkout.sh <目标目录>` 或手动 `repo sync`（加 `--reference` 加速）。
 
-### 3.5 凭证口径
+### 1.5 凭证口径
 
 | 环节 | JWE 私钥 | GH_PAT | GH_TOKEN |
 |---|---|---|---|
@@ -73,7 +60,7 @@ bash pool-installer.sh --dry-run [--plan-only]   # 零下载出计划
 | 构建推送 / packages 清理 | 不需要 | 需要（delete:packages） | 不需要 |
 | REST 回填/统计 | 不需要 | 不需要 | 需要 |
 
-## 4. kit 消费套件
+## 2. kit 消费套件
 
 ghcr `manifests:kit`（+ `:kit-YYYYMMDD` 日期 tag）打包消费工具（清单见 `config.yaml kit.files`，随包 checksums 与 README.txt）：
 
@@ -83,28 +70,9 @@ python3 kit_pull.py ghcr.io/zeek-zhao/manifests:kit ./pool-kit   # registry API 
 
 离线分步：先 curl 安装器 → 安装器自动从 `:kit` 解包 pool-tools（pool_restore/pool_mirror/kit_pull 等）→ 按上面 §3 流程走。kit 内自带 `GUIDE-curl-restore.md` 与镜像清单 README.txt。
 
-## 5. 维护者流程（生成/校验/构建）
+## 3. Docker v3 链路（F-100，分支 refactor/docker-v3）
 
-```bash
-python3 tools/generate/generate_manifests.py --excel [--check]   # Excel → manifests XML
-python3 tools/generate/validate_manifests_xlsx.py                # Excel 结构规则校验
-python3 tools/generate/catalog_to_markdown.py                    # 重生成 docs/90-archive/catalog.md
-GH_TOKEN=<PAT> python3 tools/sync/sync_self_repos.py --dry-run   # GitHub 事实同步
-GH_TOKEN=<PAT> python3 tools/sync/stats_report.py                # 统计 sheet 与图表
-python3 tools/build/pool_build.py --group <g>                    # fetch→build→encrypt→push→meta
-```
-
-日常改动入口：CI 人工触发 `excel-validate`（excel/update-<时间戳> 分支，单提交）→ 合并 → `excel-sync` 自动刷新与重建（差异才提交）。周更分发走 `bundle-build` 手动 dispatch；`release-pool` 周六定时全量构建、`restore-pool` 抽验、`mirror-use` 工具行为验证。
-
-## 6. 文档与门禁
-
-- 活跃文档仅两份：本手册 + `docs/20-design/DSN-overview.md`；命名与文档头规范见 `AGENTS.md` §6。
-- `docs/90-archive/` 冻结历史文档（含旧 GUIDE，带三处版本一致性门禁）；任务书在 `docs/10-task/`，操作日志在 `docs/40-log/`。
-- 行为验收：`cd tests && python3 -m unittest test_bdd_features`（259 场景）；静态门禁见 `.github/workflows/checks.yml`。
-
-## 7. Docker v3 链路（F-100，分支 refactor/docker-v3）
-
-与旧桶链（§3/§4/§5）**过渡期并存**：旧链仍走 ghcr 桶镜像 + installer；v3 把「裸仓镜像 + 工具」整体封进 Docker 镜像，消费侧只需 docker。原理与命令详解见 `docs/60-reference/REF-20261214-002-*-docker-v3*.md`。
+与旧桶链（§1/§2）**过渡期并存**（工程/维护者章节已归档 `90-archive/00-guide/GUIDE-eng-v2-f98-f103-v1.0.md`）：旧链仍走 ghcr 桶镜像 + installer；v3 把「裸仓镜像 + 工具」整体封进 Docker 镜像，消费侧只需 docker。原理与命令详解见 `docs/60-reference/REF-20261214-002-*-docker-v3*.md`。
 
 ```bash
 # 私钥（一次；公钥需配成 GitHub Secrets 的 POOL_MIRROR_AGE_PUB）
@@ -128,15 +96,16 @@ bash work/checkout.sh                              # repo init+sync（--referenc
 - 产物核对：`pool-digests.txt`（仓根，`<类型>\t<tag>\tdigest\t日期`）；落位统计/检出统计逐行可见（[本地对象]/[网络回退]）。
 - 密钥只放 `.secrets/`（已 gitignore）；镜像整包 age 加密，私钥错误在 unpack 阶段明确报 `UNPACK_FAIL`。
 
-### 7.1 demo 一键（v3.6 最终形态：一键命令 + 版本自检 + 6 步输出 + 断点重跑）
+### 3.1 demo 一键（v3.6 最终形态：一键命令 + 版本自检 + 6 步输出 + 断点重跑）
 
 > ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 public-test / private-test 测试链路**（v3.6 起由 GitHub Secret `POOL_MIRROR_AGE_KEY` 构建期注入，不再随机生成）；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
 
 **一键命令**（复制即用；宿主机只需 docker，无需自备密钥，产物落当前目录）：
 
 ```bash
-docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
-  -e UID_GID="$(id -u):$(id -g)" ghcr.io/zeek-zhao/manifests:test demo
+docker run --rm --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock -e HOME=/tmp \
+  -v "$PWD:$PWD" -w "$PWD" ghcr.io/zeek-zhao/manifests:test demo
 ```
 
 **6 步输出**：入口严格按编号执行并逐段打印详情与耗时，失败即停——
@@ -163,12 +132,14 @@ docker tag ghcr.io/zeek-zhao/manifests:test-<上一个stamp> ghcr.io/zeek-zhao/m
 **私钥同路径覆盖规则**：脚本统一读容器内固定路径 `/opt/keys/pool-mirror.key`——内置 demo 私钥（仅测试）或 `-v` 挂载覆盖，脚本零分支差异。真实组把线下私钥挂到同一路径即可：
 
 ```bash
-docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
+docker run --rm --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock -e HOME=/tmp \
+  -v "$PWD:$PWD" -w "$PWD" \
   -v ~/.pool/pool-mirror.key:/opt/keys/pool-mirror.key:ro \
-  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=<真实组> ghcr.io/zeek-zhao/manifests:test demo
+  -e DEMO_GROUP=<真实组> ghcr.io/zeek-zhao/manifests:test demo
 ```
 
-**产物属主**：容器默认 root 落盘；务必带 `-e UID_GID="$(id -u):$(id -g)"`，入口在落位/检出/验证各步收尾 `chown -R` 回当前用户，`/pd/mirror` 与 `/pd/work` 属主=宿主当前用户（未设置时提示 root 风险并按 0:0 落盘）。
+**产物属主（F-106）**：容器进程身份=宿主 uid:gid 直通（`--user` + docker.sock 组追加，**非 root、无 chown**），`mirror/`、`work/` 落盘属主天然=宿主当前用户；镜像预置可写 `HOME=/tmp`（容器内 `git config --global` 正常）。**不带 `--user` 运行（不推荐）时产物属主为镜像内置用户**。另注意挂载路径字面一致：`-v "$PWD:$PWD" -w "$PWD"`（容器内外按同一字面路径解析，alternates 等绝对引用不漂移）。
 
 **demo 产物说明**：检出工作区 `work/.repo` 引用本地镜像用**相对路径**（alternates 相对化，v3.6.2）——整目录 `work/` 拷到宿主后，只要相对结构不变（`work/.repo` 与 `mirror` 同父目录），git 可直接用（pull/log 均正常）；验证完成后 demo 产物可手动删除（`rm -rf pool-demo`）。
 
@@ -176,8 +147,9 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 
 ```bash
 docker pull ghcr.io/zeek-zhao/manifests:test
-docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
-  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=private-test ghcr.io/zeek-zhao/manifests:test demo
+docker run --rm --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock -e HOME=/tmp \
+  -v "$PWD:$PWD" -w "$PWD" -e DEMO_GROUP=private-test ghcr.io/zeek-zhao/manifests:test demo
 ```
 
 断言集与 public-test 完全相同（形态一致口径：6 步输出、本地命中统计、alternates 相对化、git pull 幂等、落位仓 `git fsck --full`+`rev-parse HEAD`+`log -1` 完整性三连、产物属主）；产物验证完可手动删除。
@@ -186,9 +158,7 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 
 > tag 选择：**浮标优先**——先探测 `:<组>` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `<组>-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。所有 `test-`/`*-test-` 时间戳 stamp **一律 UTC**（本地与 CI 同口径，字符串比较才可靠）。
 
-
-
-## 6. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）
+## 4. mirror 本地增量同步与代理/镜像源配置（F-99/F-99e）
 
 落位根不是一次性产物：`tools/consume/mirror-sync.sh` 提供日常增量同步与镜像层校验（kit 内随包分发）：
 
@@ -224,7 +194,7 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
                   # config、不落盘；仅 github 源参与注入，gitee 等镜像源不受影响
 ```
 
-### 6.1 更新代码与分支姿势（repo sync 即分支，F-99b/F-99e）
+### 4.1 更新代码与分支姿势（repo sync 即分支，F-99b/F-99e）
 
 - **更新** = 先 `mirror-sync.sh` 刷新本地裸镜像 → 再重跑 `checkout.sh`：repo sync 把工作区挪到 manifest 新钉的 revision，**sync 成功后 checkout.sh 自动调用 checkout-branch.sh** 把各仓切上远端默认分支，无需手动二次调用（脚本找不到 checkout-branch.sh 时会提示手动执行）。
 - **默认分支解析序**（逐仓）：manifest XML（`.repo/manifests/*.xml`，含 include 递归）里该 project 的 `dest-branch` 优先 → `origin/HEAD` 符号引用 → 回退 `main`/`master`。
@@ -262,10 +232,15 @@ GH_PAT=           # 私有仓（如 manifests.git）非交互 fetch 认证：git
 | 更新方式 | mirror-sync 后重跑 checkout.sh（钉新 revision），或仓内 git pull | mirror-sync.sh（fetch 只增不减） |
 | ahead/behind | checkout-branch 逐仓报告 | 不适用（bare 无工作分支概念，报告只看 OK/FAIL/digest） |
 
+## 5. 文档与门禁
+
+- 活跃人工文档仅两份：本手册 + `docs/20-design/DSN-overview.md`；其余冻结于 `docs/90-archive/`（索引 `90-archive/catalog.md`）。
+- 行为验收：`cd tests && python3 -m unittest test_bdd_features`；静态门禁见 `.github/workflows/checks.yml`。
 ## 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| v2.0 | 2026-12-18 | F-106：砍到纯使用向（工程章节迁出归档 GUIDE-eng-v2-f98-f103-v1.0）；demo 命令改 --user/--group-add 身份直通 + HOME=/tmp + 路径字面一致挂载（UID_GID/chown 机制退役）；新增 REF-tools-guide.md 工具参考 |
 | v1.0 | 2026-12-12 | 首版：F-98 P4 按 v2 精简架构重写，合并归档 6 本旧 GUIDE 的活跃内容 |
 | v1.1 | 2026-12-12 | F-99：新增 §6 mirror 增量同步与 GIT_URL_PREFIX/GHCR_BASE 前缀开关 |
 | v1.2 | 2026-12-12 | F-99b：§6.1 更新代码正确姿势（repo sync/detached HEAD 语义）+ 直连超时排障提示 |
