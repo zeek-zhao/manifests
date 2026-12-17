@@ -191,6 +191,10 @@ def main(argv=None):
         if args.from_restore:
             src = Path(args.from_restore) / _proj_rel(entry)
             if not src.is_dir(): return ('failed', None, 'MIRROR_SKIP %s：还原产物缺 %s' % (origin, _proj_rel(entry)))
+            if dest.exists() and (not args.fresh):
+                _got = _git_head(dest)
+                if (not head) or (_got == head): return ('reused', {'origin': origin, 'head': _got or head}, 'SKIP_MIRROR %s（离线已落位同 HEAD，保留不覆盖）' % origin)
+                return ('reused', {'origin': origin, 'head': _got}, 'SKIP_KEEP %s：已落位 HEAD=%s 与镜像 %s 不同，已落位内容保留不覆盖（如需更新请 --fresh）' % (origin, (_got or '?')[:12], head[:12]))
             if dest.exists(): shutil.rmtree(dest)
             dest.parent.mkdir(parents=True, exist_ok=True); shutil.move(str(src), str(dest))
             try:
@@ -214,7 +218,12 @@ def main(argv=None):
                 if getattr(e, 'errno', None) == 28: return ('failed', None, 'MIRROR_ENOSPC %s：磁盘空间不足（不是网络/密钥问题）；请换 --landing-root 到大盘或清理空间后重跑，已落位仓会自动续做' % origin)
                 return ('failed', None, 'MIRROR_SKIP %s：%s' % (origin, str(e)[:160]))
             except RuntimeError as e: return ('failed', None, 'MIRROR_SKIP %s：%s' % (origin, str(e)[:160]))
-            _materialize(dec_tar, dest, m.get('head', '')); return ('done', {'origin': origin, 'dest': str(dest), 'head': m.get('head', '')}, 'MIRROR_OK %s -> %s' % (origin, dest))
+            _new_head = m.get('head', '')
+            if dest.exists() and (not args.fresh):
+                _got = _git_head(dest)
+                if (not _new_head) or (_got == _new_head): return ('reused', {'origin': origin, 'head': _got or _new_head}, 'SKIP_MIRROR %s（已落位同 HEAD，保留不覆盖）' % origin)
+                return ('reused', {'origin': origin, 'head': _got}, 'SKIP_KEEP %s：已落位 HEAD=%s 与镜像 %s 不同，已落位内容保留不覆盖（如需更新请 --fresh）' % (origin, (_got or '?')[:12], _new_head[:12]))
+            _materialize(dec_tar, dest, _new_head); return ('done', {'origin': origin, 'dest': str(dest), 'head': _new_head}, 'MIRROR_OK %s -> %s' % (origin, dest))
         finally:
             shutil.rmtree(repo_work, ignore_errors=True)
     route = {}

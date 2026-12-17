@@ -1,7 +1,7 @@
 #!/bin/bash
 # pool-unpack.sh — F-100 v3 M3：拉取组镜像 → digest 比对（有新版 tty 询问 [Y/n]）→ 容器内 age 解密解包 → 增量落位。
 # 用法: bash tools/consume/pool-unpack.sh <组> <目录> [-k 私钥] [--tag <tag>] [--registry-base <前缀>] [--yes] [--fresh]
-#   <组>    demo-plain / demo-enc / 真实组
+#   <组>    public-test / private-test / 真实组
 #   <目录>  落位目录（裸仓根；已存在仓增量复用 fetch，不覆盖删除——只增不减）
 #   -k      age 私钥（加密镜像必填；私钥 600 本地保存，不提交不进镜像）
 #   --tag   钉版本（默认浮标 :<组>）；--registry-base 换源（如 ghcr.nju.edu.cn）；--yes 跳过更新询问
@@ -35,8 +35,8 @@ fi
 
 # 解密解包 + 增量落位（容器内）
 if [ -z "$KEY" ]; then
-  if [ "${GROUP#demo-}" != "$GROUP" ]; then
-    # F-100b：demo 测试组缺省取测试镜像内置私钥（仅测试；真实组仍必须 -k）
+  if [ "${GROUP#*-test}" != "$GROUP" ]; then
+    # F-105：测试组缺省取测试镜像内置私钥（仅测试；真实组仍必须 -k）
     TEST_IMG="${TEST_IMAGE:-$IMG:test}"
     KEYTMP="$(mktemp "${TMPDIR:-/tmp}/pool-demo-key.XXXXXX")"
     CID="pool-key-extract-$$"
@@ -67,18 +67,30 @@ fi
 tar xzf "$TMP/pool.tar.gz" -C "$TMP"
 NEW=0; REUSE=0
 cd "$TMP/mirror"
-for repo in $(find . -name '*.git' -type d | sed 's#^\./##'); do
-  if [ -d "/out/$repo" ]; then
-    git -C "/out/$repo" remote update --prune --quiet >/dev/null 2>&1 || true   # 离线/无凭据时 fetch 失败不阻断复用
-    echo "UNPACK_REUSE $repo @ $(git -C "/out/$repo" rev-parse --short HEAD 2>/dev/null || echo '-')"
+# F-105 布局：repos/ 裸仓逐仓增量落位（只增不减）
+for repo in $(find repos -name '*.git' -type d 2>/dev/null | sed 's#^\./##'); do
+  if [ -d "/out/repos/$repo" ]; then
+    git -C "/out/repos/$repo" remote update --prune --quiet >/dev/null 2>&1 || true   # 离线/无凭据时 fetch 失败不阻断复用
+    echo "UNPACK_REUSE $repo @ $(git -C "/out/repos/$repo" rev-parse --short HEAD 2>/dev/null || echo '-')"
     REUSE=$((REUSE+1))
   else
-    mkdir -p "/out/$(dirname "$repo")"
-    cp -a "$repo" "/out/$repo"
-    echo "UNPACK_NEW $repo @ $(git -C "/out/$repo" rev-parse --short HEAD)"
+    mkdir -p "/out/repos/$(dirname "$repo")"
+    cp -a "$repo" "/out/repos/$repo"
+    echo "UNPACK_NEW $repo @ $(git -C "/out/repos/$repo" rev-parse --short HEAD)"
     NEW=$((NEW+1))
   fi
 done
+# manifests 清单仓（唯一 manifest 源）：已存在→ff 增量更新；tools/README：随包刷新
+if [ -d manifests ] && [ -d manifests/.git ]; then
+  if [ -d "/out/manifests/.git" ]; then
+    git -C /out/manifests fetch --quiet origin && git -C /out/manifests merge --ff-only --quiet FETCH_HEAD 2>/dev/null || true
+    echo "UNPACK_REUSE manifests（增量 ff 更新，不覆盖）"
+  else
+    cp -a manifests /out/manifests; echo "UNPACK_NEW manifests（清单仓本体）"; NEW=$((NEW+1))
+  fi
+fi
+[ -d tools ] && mkdir -p /out/tools && cp -a tools/. /out/tools/
+[ -f README.txt ] && cp -a README.txt /out/README.txt
 rm -rf "$TMP"
 echo "落位统计（$UNPACK_GROUP）: 新增 $NEW，复用 $REUSE（只增不减）"
 UNPACK

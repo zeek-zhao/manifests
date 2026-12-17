@@ -2,12 +2,12 @@
 
   @SC-F104-01
   场景: 浮标 version 永不删除
-    假如 pool-tag-cleanup 脚本已就位且 ghcr version 集合 [{"id": 1, "tags": ["demo-plain", "demo-plain-202612151734"]}, {"id": 2, "tags": ["demo-plain-202612151727"]}] 类型 "demo-plain" 保留 1
+    假如 pool-tag-cleanup 脚本已就位且 ghcr version 集合 [{"id": 1, "tags": ["public-test", "public-test-202612151734"]}, {"id": 2, "tags": ["public-test-202612151727"]}] 类型 "public-test" 保留 1
     那么 可删清单为 "[]"
 
   @SC-F104-02
   场景: 仅保留最新 1 个时间戳 version 其余进入删除清单
-    假如 pool-tag-cleanup 脚本已就位且 ghcr version 集合 [{"id": 1, "tags": ["demo-plain-202612151734"]}, {"id": 2, "tags": ["demo-plain-202612151727"]}, {"id": 3, "tags": ["demo-plain-202612151726"]}] 类型 "demo-plain" 保留 1
+    假如 pool-tag-cleanup 脚本已就位且 ghcr version 集合 [{"id": 1, "tags": ["public-test-202612151734"]}, {"id": 2, "tags": ["public-test-202612151727"]}, {"id": 3, "tags": ["public-test-202612151726"]}] 类型 "public-test" 保留 1
     那么 可删清单为 "[[202612151727, 2], [202612151726, 3]]"
 
   @SC-F104-03

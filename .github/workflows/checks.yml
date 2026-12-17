@@ -95,20 +95,24 @@ jobs:
         run: |
           python3 - <<'EOF'
           import json, sys
+          ALIAS = {"public": "public-test", "private": "private-test"}
           d = json.load(open("config/data/manifests-excel-snapshot.json"))
           repos = d["repositories"]
-          priv = [r for r in repos if str(r.get("groups", "")).strip() == "private"]
+          def main_seg(g): return str(g or "").strip().split(",")[0].strip()
+          priv = [r for r in repos if main_seg(r.get("groups")) == "private"]
           assert priv, "快照无私有仓"
-          bad = [(r["name"], r.get("groups")) for r in priv
-                 if str(r.get("groups") or "").strip() != "private"]
+          bad = []
+          for r in repos:
+              segs = [s.strip() for s in str(r.get("groups") or "").split(",") if s.strip()]
+              main = segs[0] if segs else ""
+              if main == "private":
+                  for extra in segs[1:]:
+                      if extra != ALIAS["private"]: bad.append((r["name"], r.get("groups")))
+              elif "private" in segs[1:]:
+                  bad.append((r["name"], r.get("groups")))
           if bad:
-              sys.exit("私有仓 groups 未收敛 private: %s" % bad)
-          bad2 = [(r["name"],) for r in repos
-                  if str(r.get("groups", "")).strip() != "private"
-                  and "private" == str(r.get("groups") or "").strip()]
-          if bad2:
-              sys.exit("明文仓 groups 含 private: %s" % bad2)
-          print("归属审计 OK: %d 私有仓 groups 全为 private，明文仓零混入" % len(priv))
+              sys.exit("私有仓 groups 未收敛 private[,private-test]: %s" % bad)
+          print("归属审计 OK: %d 私有仓主段全为 private（别名仅 private-test），明文仓零混入" % len(priv))
           EOF
 
   panel:

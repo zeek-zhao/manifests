@@ -113,13 +113,15 @@ age-keygen -y .secrets/pool-mirror.key > .secrets/pool-mirror.pub
 
 # 维护侧：base 镜像（哈希一致自动 SKIP）→ 按组打包加密镜像
 bash tools/ci/build-base.sh                     # → manifests:base-<YYYYMMDDHHmm> + 浮标 base
-bash tools/docker/pool-pack.sh demo-plain --push   # → manifests:demo-plain-<分钟>；digest 记 pool-digests.txt；同类型保留最新 3 tag
-bash tools/docker/pool-tag-cleanup.sh demo-plain           # 清理旧版本 tag（默认 dry-run；保留浮标+最新1个时间戳）
-bash tools/docker/pool-tag-cleanup.sh demo-plain --apply   # 真删
+bash tools/docker/pool-pack.sh public-test --push   # → manifests:public-test-<分钟>；digest 记 pool-digests.txt；同类型保留最新 3 tag
+bash tools/docker/pool-pack.sh private-test --push  # 加密组（私有仓，整包 age）
+bash tools/docker/pool-tag-cleanup.sh public-test           # 清理旧版本 tag（默认 dry-run；保留浮标+最新1个时间戳）
+bash tools/docker/pool-tag-cleanup.sh public-test --apply   # 真删
 
 # 消费侧：解包落位 → 生成检出器 → 离线检出（可 save/load 全离线）
-bash tools/consume/pool-unpack.sh demo-plain /path/mirror -k .secrets/pool-mirror.key   # 有新版 tty 询问 [Y/n]，--yes 自动更新
-bash tools/docker/gen-checkout.sh -m file://<fixture或manifests.git> -g demo-plain --reference /path/mirror -o work
+bash tools/consume/pool-unpack.sh public-test /path/mirror -k .secrets/pool-mirror.key   # 有新版 tty 询问 [Y/n]，--yes 自动更新
+bash tools/docker/gen-checkout.sh -m /path/mirror/manifests -g public-test --reference /path/mirror/repos -o work
+# 或直接用包内自带检出器（F-105，manifest 唯一源=包内 manifests 仓）: GROUP=public-test bash /path/mirror/tools/checkout.sh
 bash work/checkout.sh                              # repo init+sync（--reference 吃本地对象）→ 自动切分支 → 幂等
 ```
 
@@ -128,7 +130,7 @@ bash work/checkout.sh                              # repo init+sync（--referenc
 
 ### 7.1 demo 一键（v3.6 最终形态：一键命令 + 版本自检 + 6 步输出 + 断点重跑）
 
-> ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 demo-plain / demo-enc 测试链路**（v3.6 起由 GitHub Secret `POOL_MIRROR_AGE_KEY` 构建期注入，不再随机生成）；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
+> ⚠ **测试镜像（`:test`）内嵌的 age 私钥仅限 public-test / private-test 测试链路**（v3.6 起由 GitHub Secret `POOL_MIRROR_AGE_KEY` 构建期注入，不再随机生成）；真实组密钥走 GitHub Secrets（`POOL_MIRROR_AGE_PUB` 公钥）与线下私钥分发，**绝不内嵌镜像**。
 
 **一键命令**（复制即用；宿主机只需 docker，无需自备密钥，产物落当前目录）：
 
@@ -145,8 +147,8 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
 | [1/6] 拉镜像 | 浮标优先 + 时间戳回退（见下），本地已有同 tag 跳过 pull |
 | [2/6] 取包 | `docker create`+`docker cp` 取出加密整包，打印体积与 sha256 |
 | [3/6] 解密 | `age -d -i /opt/keys/pool-mirror.key`，打印裸仓清单；时间戳包解密失败自动回退浮标重试一次 |
-| [4/6] 落位 | 解包到 `/pd/plain-mirror`（已存在则增量 fetch，只增不减） |
-| [5/6] 检出 | repo init（镜像内 fixture，离线）+ sync + 自动切 main，逐仓标注 [本地对象]/[网络回退] |
+| [4/6] 落位 | 解包到 `/pd/mirror` 单一顶层（repos/ 裸仓增量 fetch + manifests/ ff 更新 + tools/README 刷新；跨组只增不减，已存在内容永不覆盖） |
+| [5/6] 检出 | repo init（manifest 唯一源=包内 manifests 仓本体，`-g public-test/private-test` 别名组过滤）+ sync + 自动切 main，逐仓标注 [本地对象]/[网络回退] |
 | [6/6] 验证 | 逐仓 `git pull --ff-only` 幂等 + symbolic-ref=refs/heads/main 断言，末尾【DEMO PASS】汇总 |
 
 **回滚方法**：若新镜像有问题，把上一个时间戳 tag 回滚为浮标即可（一条命令，推完即生效）：
@@ -166,23 +168,23 @@ docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
   -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=<真实组> ghcr.io/zeek-zhao/manifests:test demo
 ```
 
-**产物属主**：容器默认 root 落盘；务必带 `-e UID_GID="$(id -u):$(id -g)"`，入口在落位/检出/验证各步收尾 `chown -R` 回当前用户，`/pd/plain-mirror` 与 `/pd/work` 属主=宿主当前用户（未设置时提示 root 风险并按 0:0 落盘）。
+**产物属主**：容器默认 root 落盘；务必带 `-e UID_GID="$(id -u):$(id -g)"`，入口在落位/检出/验证各步收尾 `chown -R` 回当前用户，`/pd/mirror` 与 `/pd/work` 属主=宿主当前用户（未设置时提示 root 风险并按 0:0 落盘）。
 
-**demo 产物说明**：检出工作区 `work/.repo` 引用本地镜像用**相对路径**（alternates 相对化，v3.6.2）——整目录 `work/` 拷到宿主后，只要相对结构不变（`work/.repo` 与 `plain-mirror` 同父目录），git 可直接用（pull/log 均正常）；验证完成后 demo 产物可手动删除（`rm -rf pool-demo`）。
+**demo 产物说明**：检出工作区 `work/.repo` 引用本地镜像用**相对路径**（alternates 相对化，v3.6.2）——整目录 `work/` 拷到宿主后，只要相对结构不变（`work/.repo` 与 `mirror` 同父目录），git 可直接用（pull/log 均正常）；验证完成后 demo 产物可手动删除（`rm -rf pool-demo`）。
 
-**加密组一键测试（demo-enc，v3.6.3）**：带 `-e DEMO_GROUP=demo-enc` 即切换到加密组，落位 `enc-mirror`，解密走镜像内置 demo 私钥（无需自备密钥），其余命令形态与 demo-plain 完全一致：
+**加密组一键测试（private-test，F-105）**：带 `-e DEMO_GROUP=private-test` 即切换到加密组（真私有仓整包 age），落位同一 `mirror` 顶层（与 public-test 增量叠加，只增不减），解密走镜像内置测试私钥（无需自备密钥），其余命令形态完全一致：
 
 ```bash
 docker pull ghcr.io/zeek-zhao/manifests:test
 docker run --rm -v "$PWD":/pd -v /var/run/docker.sock:/var/run/docker.sock \
-  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=demo-enc ghcr.io/zeek-zhao/manifests:test demo
+  -e UID_GID="$(id -u):$(id -g)" -e DEMO_GROUP=private-test ghcr.io/zeek-zhao/manifests:test demo
 ```
 
-断言集与 demo-plain 完全相同（形态一致口径：6 步输出、本地命中统计、alternates 相对化、git pull 幂等、落位仓 `git fsck --full`+`rev-parse HEAD`+`log -1` 完整性三连、产物属主）；产物验证完可手动删除。
+断言集与 public-test 完全相同（形态一致口径：6 步输出、本地命中统计、alternates 相对化、git pull 幂等、落位仓 `git fsck --full`+`rev-parse HEAD`+`log -1` 完整性三连、产物属主）；产物验证完可手动删除。
 
 完整 E2E（CI 与本地同一入口，自动构建/复用 test 镜像，无需自备密钥，含 v3.5 静态断言、demo 一键真跑与产物属主断言）：`bash tools/docker/run-tests.sh`。
 
-> tag 选择：**浮标优先**——先探测 `:demo-plain` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `demo-plain-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。所有 `test-`/`demo-*-` 时间戳 stamp **一律 UTC**（本地与 CI 同口径，字符串比较才可靠）。
+> tag 选择：**浮标优先**——先探测 `:<组>` 浮标（与最新 test 镜像密钥一致）；浮标不可用才回退最新 `<组>-<YYYYMMDDHHmm>` 时间戳 tag（debug 行打印「选中: 浮标/时间戳 <tag>」）；时间戳包解密失败时自动改拉浮标重试一次（「时间戳包密钥不一致，回退浮标」）。所有 `test-`/`*-test-` 时间戳 stamp **一律 UTC**（本地与 CI 同口径，字符串比较才可靠）。
 
 
 

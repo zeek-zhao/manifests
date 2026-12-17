@@ -1,6 +1,6 @@
 {
-  "source_digest": "sha256:6556ce7f11910afb21db6b1c9219998dc6000d097c80f3e58b159549be849cc4",
-  "generated_at": "2026-12-16T09:53:08Z",
+  "source_digest": "sha256:f22ce2f79509f4e42fc7d23b9a0f5b6cfaa86ef22e7022b4a976a7c5f8b300e1",
+  "generated_at": "2026-12-17T05:26:06Z",
   "repositories": [
     {
       "name": "100askTeam/100ask_imx6ull_NoosProgramProject.git",
@@ -502,7 +502,7 @@
       "path": "public/manifests",
       "branch": "main",
       "platform": "github",
-      "groups": "public",
+      "groups": "public,public-test",
       "linkfiles": [],
       "description": "repo manifest 多仓库清单管理工程：catalogs/*.json 生成多维度 XML 清单；全组织多仓检出的唯一事实源与清单工程主仓；保留"
     },
@@ -691,7 +691,7 @@
       "path": "private/standard-version",
       "branch": "main",
       "platform": "github",
-      "groups": "private",
+      "groups": "private,private-test",
       "linkfiles": [],
       "description": "standard-version 语义化版本管理演示；语义化版本管理演示；保留"
     },
@@ -700,7 +700,7 @@
       "path": "private/base-sample",
       "branch": "main",
       "platform": "github",
-      "groups": "private",
+      "groups": "private,private-test",
       "linkfiles": [],
       "description": "base-sample；编程基础示例仓；保留"
     },
@@ -1023,7 +1023,7 @@
       "path": "public/tabharbor",
       "branch": "main",
       "platform": "github",
-      "groups": "public",
+      "groups": "public,public-test",
       "linkfiles": [],
       "description": "TabHarbor v2 — Chrome MV3 标签管理扩展：窗口/分组/标签三层树 · 严格实时同步 · TDD+BDD 闭环；个人产品：TabHarbor v2 —— Chrome MV3 标签管理扩展（窗口/分组/标签三层树·严格实时同步）"
     },
@@ -1164,7 +1164,17 @@
       "ai",
       "app",
       "blog",
-      "devops"
+      "devops",
+      "openharmony",
+      "other",
+      "qt",
+      "vue",
+      "zeek",
+      "embedded",
+      "rk-bsp",
+      "rk-docs",
+      "robot-auto",
+      "robot-ros"
     ]
   }
 }

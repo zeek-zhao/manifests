@@ -73,7 +73,8 @@ def _repo_is_private(repo):
     r = repo or {}
     g = r.get('groups')
     if isinstance(g, (list, tuple)): g = ','.join((str(x) for x in g))
-    if str(g or '').strip() == 'private': return True
+    segs = {s.strip() for s in str(g or '').split(',') if s.strip()}
+    if 'private' in segs: return True
     return str(r.get('仓库属性', '')).strip() == 'private'
 def image_encryption_map(repositories):
     out = {}
